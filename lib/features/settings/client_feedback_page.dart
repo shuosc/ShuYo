@@ -4,6 +4,7 @@ import '../../data/models/client_backend.dart';
 import '../../data/repositories/client_backend_repository.dart';
 import '../../data/services/student_identity_service.dart';
 import '../../shared/compact_number.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -59,66 +60,72 @@ class _ClientFeedbackPageState extends State<ClientFeedbackPage> {
           ),
         ],
       ),
-      body: FutureBuilder<List<ClientFeedbackTicket>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-                child: CircularProgressIndicator(strokeWidth: 3));
-          }
-          if (snapshot.hasError) {
-            return EmptyState(
-              icon: Icons.feedback_outlined,
-              title: '加载失败',
-              message: snapshot.error.toString(),
-              action: TextButton.icon(
-                onPressed: () => _refresh(force: true),
-                icon: const Icon(Icons.refresh),
-                label: const Text('重试'),
-              ),
-            );
-          }
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<List<ClientFeedbackTicket>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3));
+            }
+            if (snapshot.hasError) {
+              return EmptyState(
+                icon: Icons.feedback_outlined,
+                title: '加载失败',
+                message: snapshot.error.toString(),
+                action: TextButton.icon(
+                  onPressed: () => _refresh(force: true),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('重试'),
+                ),
+              );
+            }
 
-          final tickets = snapshot.data ?? const <ClientFeedbackTicket>[];
-          final colors = context.shuyoColors;
-          return RefreshIndicator(
-            onRefresh: () => _refresh(force: true),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              children: [
-                _ComposerCard(
-                  formKey: _formKey,
-                  titleController: _titleController,
-                  contentController: _contentController,
-                  contactController: _contactController,
-                  submitting: _submitting,
-                  onSubmit: () => _submit(),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  '我的反馈',
-                  style: ShuYoTextStyles.sectionTitle(
-                    color: colors.textPrimary,
+            final tickets = snapshot.data ?? const <ClientFeedbackTicket>[];
+            final colors = context.shuyoColors;
+            final bottomInset = usesExpandedLayout(context)
+                ? MediaQuery.paddingOf(context).bottom
+                : 0.0;
+            return RefreshIndicator(
+              onRefresh: () => _refresh(force: true),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottomInset),
+                children: [
+                  _ComposerCard(
+                    formKey: _formKey,
+                    titleController: _titleController,
+                    contentController: _contentController,
+                    contactController: _contactController,
+                    submitting: _submitting,
+                    onSubmit: () => _submit(),
                   ),
-                ),
-                const SizedBox(height: 10),
-                if (tickets.isEmpty)
-                  const _EmptyTicketState()
-                else
-                  ...tickets.map(
-                    (ticket) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _TicketTile(
-                        ticket: ticket,
-                        onTap: () => _openDetail(ticket),
-                      ),
+                  const SizedBox(height: 18),
+                  Text(
+                    '我的反馈',
+                    style: ShuYoTextStyles.sectionTitle(
+                      color: colors.textPrimary,
                     ),
                   ),
-              ],
-            ),
-          );
-        },
+                  const SizedBox(height: 10),
+                  if (tickets.isEmpty)
+                    const _EmptyTicketState()
+                  else
+                    ...tickets.map(
+                      (ticket) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _TicketTile(
+                          ticket: ticket,
+                          onTap: () => _openDetail(ticket),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -258,33 +265,38 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
           ),
         ],
       ),
-      body: FutureBuilder<ClientFeedbackTicket>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-                child: CircularProgressIndicator(strokeWidth: 3));
-          }
-          if (snapshot.hasError) {
-            return EmptyState(
-              icon: Icons.feedback_outlined,
-              title: '加载失败',
-              message: snapshot.error.toString(),
-              action: TextButton.icon(
-                onPressed: _refresh,
-                icon: const Icon(Icons.refresh),
-                label: const Text('重试'),
-              ),
-            );
-          }
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<ClientFeedbackTicket>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3));
+            }
+            if (snapshot.hasError) {
+              return EmptyState(
+                icon: Icons.feedback_outlined,
+                title: '加载失败',
+                message: snapshot.error.toString(),
+                action: TextButton.icon(
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('重试'),
+                ),
+              );
+            }
 
-          final ticket = snapshot.data!;
-          final colors = context.shuyoColors;
-          return RefreshIndicator(
-            onRefresh: _refresh,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            final ticket = snapshot.data!;
+            final colors = context.shuyoColors;
+            final bottomInset = usesExpandedLayout(context)
+                ? MediaQuery.paddingOf(context).bottom
+                : 0.0;
+            return RefreshIndicator(
+              onRefresh: _refresh,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottomInset),
               children: [
                 _Section(
                   title: '反馈信息',
@@ -376,6 +388,7 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
             ),
           );
         },
+        ),
       ),
     );
   }

@@ -13,11 +13,14 @@ import '../../core/app_tab.dart';
 import '../../core/campus_system.dart';
 import '../../core/client_update_policy.dart';
 import '../../data/models/announcement_source.dart';
+import '../../data/models/home_layout.dart';
 import '../../data/repositories/client_backend_repository.dart';
 import '../../data/services/academic_schedule_notification_service.dart';
 import '../../data/services/app_store_version_service.dart';
 import '../../data/services/client_settings_service.dart';
 import '../../data/services/student_identity_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_split_view.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -26,17 +29,29 @@ import '../../shared/widgets/client_update_prompt.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/legacy_material_bridge.dart';
 import '../../shared/widgets/webvpn_toggle.dart';
+import '../home/home_layout_page.dart';
 import 'client_feedback_page.dart';
 import 'contributors_page.dart';
 import 'privacy_data_page.dart';
 import 'third_party_licenses_page.dart';
 import '../onboarding/startup_onboarding.dart';
 
-class ClientSettingsPage extends StatelessWidget {
+enum _SettingsSection {
+  theme,
+  defaultAnnouncement,
+  startupDisplay,
+  webVpn,
+  privacy,
+  about,
+}
+
+class ClientSettingsPage extends StatefulWidget {
   const ClientSettingsPage({
     super.key,
     required this.settingsService,
     this.onOpenHomeLayout,
+    this.homeLayout,
+    this.onHomeLayoutChanged,
     required this.scheduleNotificationService,
     required this.backendRepository,
     required this.selectedThemeId,
@@ -59,6 +74,8 @@ class ClientSettingsPage extends StatelessWidget {
 
   final ClientSettingsService settingsService;
   final VoidCallback? onOpenHomeLayout;
+  final HomeLayout? homeLayout;
+  final Future<void> Function(HomeLayout)? onHomeLayoutChanged;
   final AcademicScheduleNotificationService scheduleNotificationService;
   final ClientBackendRepository backendRepository;
   final String selectedThemeId;
@@ -79,104 +96,282 @@ class ClientSettingsPage extends StatelessWidget {
   final Future<void> Function()? onExitDemo;
 
   @override
+  State<ClientSettingsPage> createState() => _ClientSettingsPageState();
+}
+
+class _ClientSettingsPageState extends State<ClientSettingsPage> {
+  final GlobalKey<NavigatorState> _detailNavigatorKey =
+      GlobalKey<NavigatorState>();
+  _SettingsSection _selectedSection = _SettingsSection.theme;
+
+  bool get _showHomeLayout =>
+      widget.onOpenHomeLayout != null ||
+      widget.homeLayout != null ||
+      widget.onHomeLayoutChanged != null;
+
+  Future<void> _saveHomeLayout(HomeLayout layout) async {
+    if (widget.onHomeLayoutChanged != null) {
+      await widget.onHomeLayoutChanged!(layout);
+    } else {
+      await widget.settingsService.saveHomeLayout(
+        layout,
+        isDemo: widget.isDemo,
+      );
+    }
+  }
+
+  Future<void> _openHomeLayout(BuildContext context) async {
+    if (widget.onOpenHomeLayout != null) {
+      widget.onOpenHomeLayout!();
+      return;
+    }
+    final initialLayout = widget.homeLayout ??
+        await widget.settingsService.loadHomeLayout(isDemo: widget.isDemo);
+    if (!context.mounted) return;
+    await Navigator.of(context).push<void>(
+      shuyoRoute(
+        builder: (_) => HomeLayoutPage(
+          initialLayout: initialLayout,
+          onChanged: _saveHomeLayout,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionPage(_SettingsSection section, {bool embedded = false}) {
+    return switch (section) {
+      _SettingsSection.theme => _ThemeSettingsPage(
+          settingsService: widget.settingsService,
+          selectedThemeId: widget.selectedThemeId,
+          followSystemTheme: widget.followSystemTheme,
+          onThemeChanged: widget.onThemeChanged,
+          onFollowSystemThemeChanged: widget.onFollowSystemThemeChanged,
+          customBackground: widget.customBackground,
+          onCustomBackgroundChanged: widget.onCustomBackgroundChanged,
+          embedded: embedded,
+        ),
+      _SettingsSection.defaultAnnouncement => _DefaultAnnouncementPage(
+          settingsService: widget.settingsService,
+          embedded: embedded,
+        ),
+      _SettingsSection.startupDisplay => _StartupDisplayPage(
+          selectedTab:
+              widget.campusSystem.supportedTab(widget.selectedStartupTab),
+          availableTabs: widget.campusSystem.tabs,
+          onChanged: widget.onStartupTabChanged,
+          embedded: embedded,
+        ),
+      _SettingsSection.webVpn => _WebVpnSettingsPage(
+          controller: widget.webVpnController,
+          isDemo: widget.isDemo,
+          embedded: embedded,
+        ),
+      _SettingsSection.privacy => PrivacyDataPage(
+          identityService: widget.isDemo ? null : widget.studentIdentityService,
+          campusSystem: widget.campusSystem,
+          isDemo: widget.isDemo,
+          embedded: embedded,
+        ),
+      _SettingsSection.about => _AboutClientPage(
+          backendRepository: widget.backendRepository,
+          isDemo: widget.isDemo,
+          embedded: embedded,
+        ),
+    };
+  }
+
+  void _openSection(BuildContext context, _SettingsSection section) {
+    if (ShuYoMasterDetailLayout.canSplit(context, breakpoint: 820)) {
+      _detailNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+      if (_selectedSection != section) {
+        setState(() => _selectedSection = section);
+      }
+      return;
+    }
+    Navigator.of(context).push<void>(
+      shuyoRoute(builder: (_) => _buildSectionPage(section)),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final split = ShuYoMasterDetailLayout.canSplit(context, breakpoint: 820);
+    final colors = context.shuyoColors;
+    final bottomInset = split ? MediaQuery.paddingOf(context).bottom : 0.0;
+
+    Widget row({
+      required String title,
+      required IconData icon,
+      _SettingsSection? section,
+      Key? rowKey,
+      Key? itemKey,
+      VoidCallback? onTap,
+    }) {
+      final selected = split && section != null && _selectedSection == section;
+      if (!split) {
+        return _SettingsRow(
+          key: rowKey,
+          title: title,
+          onTap: onTap ?? () => _openSection(context, section!),
+        );
+      }
+      return Padding(
+        key: rowKey,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: itemKey ??
+                (section == null
+                    ? null
+                    : ValueKey('settings-split-item-${section.name}')),
+            borderRadius: BorderRadius.circular(10),
+            splashFactory: NoSplash.splashFactory,
+            splashColor: Colors.transparent,
+            highlightColor: selected
+                ? colors.accentSoft.withValues(alpha: 0)
+                : colors.accentSoft.withValues(alpha: 0.35),
+            hoverColor: colors.textPrimary.withValues(alpha: 0.05),
+            focusColor: Colors.transparent,
+            onTap: onTap ?? () => _openSection(context, section!),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: selected
+                    ? colors.accentSoft
+                    : colors.accentSoft.withValues(alpha: 0),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: 19,
+                      color:
+                          selected ? colors.onAccentSoft : colors.textSecondary,
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w500,
+                          color: selected
+                              ? colors.onAccentSoft
+                              : colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final masterList = ListView(
+      padding: split ? EdgeInsets.fromLTRB(0, 6, 0, 16 + bottomInset) : null,
+      children: [
+        row(
+          title: '主题切换',
+          icon: Icons.palette_outlined,
+          section: _SettingsSection.theme,
+        ),
+        if (_showHomeLayout)
+          row(
+            title: '首页布局',
+            icon: Icons.dashboard_customize_outlined,
+            itemKey: const ValueKey('settings-split-item-homeLayout'),
+            onTap: () => _openHomeLayout(context),
+          ),
+        if (!widget.isDemo)
+          row(
+            title: '默认公告',
+            icon: Icons.campaign_outlined,
+            section: _SettingsSection.defaultAnnouncement,
+          ),
+        row(
+          title: '启动显示',
+          icon: Icons.launch_outlined,
+          section: _SettingsSection.startupDisplay,
+        ),
+        row(
+          title: 'WebVPN连接',
+          icon: Icons.vpn_lock_outlined,
+          section: _SettingsSection.webVpn,
+        ),
+        if (widget.isDemo || widget.studentIdentityService != null)
+          row(
+            rowKey: const ValueKey('settings-privacy-data'),
+            title: '隐私与数据',
+            icon: Icons.privacy_tip_outlined,
+            section: _SettingsSection.privacy,
+          ),
+        row(
+          title: '关于ShuYo',
+          icon: Icons.info_outline,
+          section: _SettingsSection.about,
+        ),
+        if (widget.isDemo && widget.onExitDemo != null)
+          row(
+            title: '退出演示',
+            icon: Icons.exit_to_app,
+            onTap: () => _exitDemo(context),
+          ),
+        if (!widget.isDemo &&
+            (widget.hasAcademicAccount || widget.hasWebVpnSession))
+          _AccountLogoutRow(
+            hasAcademicAccount: widget.hasAcademicAccount,
+            hasWebVpnSession: widget.hasWebVpnSession,
+            campusSystem: widget.campusSystem,
+            onAcademicLogout: widget.onAcademicLogout,
+            split: split,
+          ),
+      ],
+    );
+
     return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
-      body: ListView(
-        children: [
-          _SettingsRow(
-            title: '主题切换',
-            onTap: () => Navigator.of(context).push<void>(
-              shuyoRoute(
-                builder: (context) => _ThemeSettingsPage(
-                  settingsService: settingsService,
-                  selectedThemeId: selectedThemeId,
-                  followSystemTheme: followSystemTheme,
-                  onThemeChanged: onThemeChanged,
-                  onFollowSystemThemeChanged: onFollowSystemThemeChanged,
-                  customBackground: customBackground,
-                  onCustomBackgroundChanged: onCustomBackgroundChanged,
+      appBar: split ? null : AppBar(title: const Text('设置')),
+      body: ShuYoMasterDetailLayout(
+        key: const ValueKey('settings-split-layout'),
+        breakpoint: 820,
+        masterMinWidth: 260,
+        masterMaxWidth: 310,
+        masterFraction: 0.30,
+        master: split
+            ? SafeArea(
+                bottom: false,
+                right: false,
+                child: Column(
+                  children: [
+                    _SplitPaneHeader(
+                      title: '设置',
+                      showBackButton: Navigator.of(context).canPop(),
+                    ),
+                    Expanded(child: masterList),
+                  ],
                 ),
-              ),
+              )
+            : masterList,
+        detail: _SettingsDetailScope(
+          section: _selectedSection,
+          builder: (section) => _buildSectionPage(section, embedded: true),
+          child: Navigator(
+            key: _detailNavigatorKey,
+            onGenerateRoute: (_) => PageRouteBuilder<void>(
+              transitionDuration: Duration.zero,
+              reverseTransitionDuration: Duration.zero,
+              pageBuilder: (context, animation, secondaryAnimation) =>
+                  const _SettingsDetailRoot(),
             ),
           ),
-          if (onOpenHomeLayout != null)
-            _SettingsRow(
-              title: '首页布局',
-              onTap: onOpenHomeLayout,
-            ),
-          if (!isDemo)
-            _SettingsRow(
-              title: '默认公告',
-              onTap: () => Navigator.of(context).push<void>(
-                shuyoRoute(
-                  builder: (context) => _DefaultAnnouncementPage(
-                    settingsService: settingsService,
-                  ),
-                ),
-              ),
-            ),
-          _SettingsRow(
-            title: '启动显示',
-            onTap: () => Navigator.of(context).push<void>(
-              shuyoRoute(
-                builder: (context) => _StartupDisplayPage(
-                  selectedTab: campusSystem.supportedTab(selectedStartupTab),
-                  availableTabs: campusSystem.tabs,
-                  onChanged: onStartupTabChanged,
-                ),
-              ),
-            ),
-          ),
-          _SettingsRow(
-            title: 'WebVPN连接',
-            onTap: () => Navigator.of(context).push<void>(
-              shuyoRoute(
-                builder: (context) => _WebVpnSettingsPage(
-                  controller: webVpnController,
-                  isDemo: isDemo,
-                ),
-              ),
-            ),
-          ),
-          if (isDemo || studentIdentityService != null)
-            _SettingsRow(
-              key: const ValueKey('settings-privacy-data'),
-              title: '隐私与数据',
-              onTap: () => Navigator.of(context).push<void>(
-                shuyoRoute(
-                  builder: (_) => PrivacyDataPage(
-                    identityService: isDemo ? null : studentIdentityService,
-                    campusSystem: campusSystem,
-                    isDemo: isDemo,
-                  ),
-                ),
-              ),
-            ),
-          _SettingsRow(
-            title: '关于ShuYo',
-            onTap: () => Navigator.of(context).push<void>(
-              shuyoRoute(
-                builder: (context) => _AboutClientPage(
-                  backendRepository: backendRepository,
-                  isDemo: isDemo,
-                ),
-              ),
-            ),
-          ),
-          if (isDemo && onExitDemo != null)
-            _SettingsRow(
-              title: '退出演示',
-              onTap: () => _exitDemo(context),
-            ),
-          if (!isDemo && (hasAcademicAccount || hasWebVpnSession))
-            _AccountLogoutRow(
-              hasAcademicAccount: hasAcademicAccount,
-              hasWebVpnSession: hasWebVpnSession,
-              campusSystem: campusSystem,
-              onAcademicLogout: onAcademicLogout,
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -201,16 +396,20 @@ class ClientSettingsPage extends StatelessWidget {
         ) ??
         false;
     if (confirmed) {
-      await onExitDemo?.call();
+      await widget.onExitDemo?.call();
       if (context.mounted) Navigator.of(context).pop();
     }
   }
 }
 
 class _DefaultAnnouncementPage extends StatefulWidget {
-  const _DefaultAnnouncementPage({required this.settingsService});
+  const _DefaultAnnouncementPage({
+    required this.settingsService,
+    this.embedded = false,
+  });
 
   final ClientSettingsService settingsService;
+  final bool embedded;
 
   @override
   State<_DefaultAnnouncementPage> createState() =>
@@ -225,8 +424,9 @@ class _DefaultAnnouncementPageState extends State<_DefaultAnnouncementPage> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      appBar: AppBar(title: const Text('默认公告')),
+      appBar: _settingsAppBar(title: '默认公告', embedded: widget.embedded),
       body: FutureBuilder<AnnouncementSource>(
         future: _initialSource,
         builder: (context, snapshot) {
@@ -237,36 +437,40 @@ class _DefaultAnnouncementPageState extends State<_DefaultAnnouncementPage> {
             return const Center(child: Text('默认公告设置加载失败'));
           }
           final selected = _selected ?? snapshot.data!;
-          return ListView(
-            children: [
-              for (final group in AnnouncementSourceGroup.values) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                  child: Text(
-                    group == AnnouncementSourceGroup.campus
-                        ? '校级与公共服务'
-                        : '学院与培养单位',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+          return ShuYoReadablePane(
+            maxWidth: ShuYoLayout.contentMaxWidth,
+            child: ListView(
+              padding: EdgeInsets.only(bottom: 16 + bottomInset),
+              children: [
+                for (final group in AnnouncementSourceGroup.values) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                    child: Text(
+                      group == AnnouncementSourceGroup.campus
+                          ? '校级与公共服务'
+                          : '学院与培养单位',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                for (final source in AnnouncementSource.inGroup(group))
-                  ListTile(
-                    title: Text(source.name),
-                    onTap: _saving ? null : () => _save(source),
-                    trailing: Icon(
-                      source == selected
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_unchecked,
-                      color: source == selected
-                          ? Theme.of(context).colorScheme.primary
-                          : null,
+                  for (final source in AnnouncementSource.inGroup(group))
+                    ListTile(
+                      title: Text(source.name),
+                      onTap: _saving ? null : () => _save(source),
+                      trailing: Icon(
+                        source == selected
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        color: source == selected
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
+                      ),
                     ),
-                  ),
+                ],
               ],
-            ],
+            ),
           );
         },
       ),
@@ -296,11 +500,13 @@ class _StartupDisplayPage extends StatefulWidget {
     required this.selectedTab,
     required this.availableTabs,
     required this.onChanged,
+    this.embedded = false,
   });
 
   final AppTab selectedTab;
   final List<AppTab> availableTabs;
   final Future<void> Function(AppTab tab) onChanged;
+  final bool embedded;
 
   @override
   State<_StartupDisplayPage> createState() => _StartupDisplayPageState();
@@ -311,27 +517,40 @@ class _StartupDisplayPageState extends State<_StartupDisplayPage> {
   AppTab? _savingTab;
 
   @override
+  void didUpdateWidget(covariant _StartupDisplayPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedTab != oldWidget.selectedTab && _savingTab == null) {
+      _selectedTab = widget.selectedTab;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      appBar: AppBar(title: const Text('启动显示')),
-      body: ListView(
-        children: [
-          for (final tab in widget.availableTabs)
-            ListTile(
-              title: Text(tab.label),
-              trailing: _savingTab == tab
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2.5),
-                    )
-                  : tab == _selectedTab
-                      ? const Icon(Icons.check)
-                      : null,
-              onTap: _savingTab == null && tab != _selectedTab
-                  ? () => _selectTab(tab)
-                  : null,
-            ),
-        ],
+      appBar: _settingsAppBar(title: '启动显示', embedded: widget.embedded),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView(
+          padding: EdgeInsets.only(bottom: 16 + bottomInset),
+          children: [
+            for (final tab in widget.availableTabs)
+              ListTile(
+                title: Text(tab.label),
+                trailing: _savingTab == tab
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      )
+                    : tab == _selectedTab
+                        ? const Icon(Icons.check)
+                        : null,
+                onTap: _savingTab == null && tab != _selectedTab
+                    ? () => _selectTab(tab)
+                    : null,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -357,10 +576,12 @@ class _WebVpnSettingsPage extends StatefulWidget {
   const _WebVpnSettingsPage({
     required this.controller,
     required this.isDemo,
+    this.embedded = false,
   });
 
   final StartupOnboardingController controller;
   final bool isDemo;
+  final bool embedded;
 
   @override
   State<_WebVpnSettingsPage> createState() => _WebVpnSettingsPageState();
@@ -371,71 +592,77 @@ class _WebVpnSettingsPageState extends State<_WebVpnSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      appBar: AppBar(title: const Text('WebVPN连接')),
+      appBar: _settingsAppBar(title: 'WebVPN连接', embedded: widget.embedded),
       body: AnimatedBuilder(
         animation: widget.controller,
         builder: (context, _) {
           final enabled = widget.controller.webVpnEnabled;
           final pendingRecovery = widget.controller.webVpnPendingRecovery;
-          return ListView(
-            children: [
-              InkWell(
-                onTap: widget.isDemo || _changing
-                    ? null
-                    : () => _changeWebVpn(!enabled),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 24, 12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text('WebVPN'),
-                              const SizedBox(height: 4),
-                              Text(
-                                widget.isDemo
-                                    ? '演示模式下不可修改'
-                                    : '启用后，可使用外部网络访问校内服务',
-                                style: TextStyle(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
+          return ShuYoReadablePane(
+            maxWidth: ShuYoLayout.contentMaxWidth,
+            child: ListView(
+              padding: EdgeInsets.only(bottom: 16 + bottomInset),
+              children: [
+                InkWell(
+                  onTap: widget.isDemo || _changing
+                      ? null
+                      : () => _changeWebVpn(!enabled),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 24, 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('WebVPN'),
+                                const SizedBox(height: 4),
+                                Text(
+                                  widget.isDemo
+                                      ? '演示模式下不可修改'
+                                      : '启用后，可使用外部网络访问校内服务',
+                                  style: TextStyle(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      WebVpnToggle(
-                        value: enabled,
-                        changing: _changing,
-                        onChanged: widget.isDemo
-                            ? null
-                            : (value) => _changeWebVpn(value),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (pendingRecovery && !widget.isDemo)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: _changing ? null : () => _changeWebVpn(true),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('恢复WebVPN登录'),
+                        const SizedBox(width: 12),
+                        WebVpnToggle(
+                          value: enabled,
+                          changing: _changing,
+                          onChanged: widget.isDemo
+                              ? null
+                              : (value) => _changeWebVpn(value),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-            ],
+                if (pendingRecovery && !widget.isDemo)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed:
+                            _changing ? null : () => _changeWebVpn(true),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('恢复WebVPN登录'),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           );
         },
       ),
@@ -456,12 +683,14 @@ class _AccountLogoutRow extends StatefulWidget {
     required this.hasWebVpnSession,
     required this.onAcademicLogout,
     required this.campusSystem,
+    this.split = false,
   });
 
   final bool hasAcademicAccount;
   final bool hasWebVpnSession;
   final Future<bool> Function()? onAcademicLogout;
   final CampusSystem campusSystem;
+  final bool split;
 
   @override
   State<_AccountLogoutRow> createState() => _AccountLogoutRowState();
@@ -496,6 +725,65 @@ class _AccountLogoutRowState extends State<_AccountLogoutRow> {
     final enabled = !_loggingOut &&
         (_hasAcademicAccount || _hasWebVpnSession) &&
         widget.onAcademicLogout != null;
+    if (widget.split) {
+      final labelColor =
+          enabled ? colors.danger : colors.danger.withValues(alpha: 0.45);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: const ValueKey('settings-split-item-logout'),
+            borderRadius: BorderRadius.circular(10),
+            splashFactory: NoSplash.splashFactory,
+            splashColor: Colors.transparent,
+            highlightColor: colors.danger.withValues(alpha: 0.14),
+            hoverColor: colors.textPrimary.withValues(alpha: 0.05),
+            focusColor: Colors.transparent,
+            onTap: enabled ? _confirmAndLogout : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.logout_rounded, size: 19, color: labelColor),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '退出登录',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w500,
+                            color: labelColor,
+                          ),
+                        ),
+                        if (_loggingOut)
+                          Text(
+                            '正在退出...',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.textMuted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (_loggingOut)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2.2),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return ListTile(
       title: Text('退出登录', style: TextStyle(color: colors.danger)),
       subtitle: _loggingOut ? const Text('正在退出...') : null,
@@ -553,10 +841,12 @@ class _AboutClientPage extends StatefulWidget {
   const _AboutClientPage({
     required this.backendRepository,
     required this.isDemo,
+    this.embedded = false,
   });
 
   final ClientBackendRepository backendRepository;
   final bool isDemo;
+  final bool embedded;
 
   @override
   State<_AboutClientPage> createState() => _AboutClientPageState();
@@ -572,11 +862,14 @@ class _AboutClientPageState extends State<_AboutClientPage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      appBar: AppBar(title: const Text('关于ShuYo')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-        children: [
+      appBar: _settingsAppBar(title: '关于ShuYo', embedded: widget.embedded),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 32 + bottomInset),
+          children: [
           Center(
             child: Column(
               children: [
@@ -708,6 +1001,7 @@ class _AboutClientPageState extends State<_AboutClientPage> {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -853,11 +1147,17 @@ class _PermissionInfoPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      appBar: AppBar(title: const Text('权限说明')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        children: [
+      appBar: AppBar(
+        scrolledUnderElevation: usesExpandedLayout(context) ? 0 : null,
+        title: const Text('权限说明'),
+      ),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(20, 16, 20, 32 + bottomInset),
+          children: [
           Text(
             '为了实现对应功能，ShuYo 可能会在你使用功能时申请以下权限。具体项目会因系统版本而异。',
             style: ShuYoTextStyles.bodyCompact(
@@ -907,6 +1207,7 @@ class _PermissionInfoPage extends StatelessWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -946,6 +1247,7 @@ class _ThemeSettingsPage extends StatefulWidget {
     required this.onFollowSystemThemeChanged,
     this.customBackground,
     this.onCustomBackgroundChanged,
+    this.embedded = false,
   });
 
   final ClientSettingsService settingsService;
@@ -955,6 +1257,7 @@ class _ThemeSettingsPage extends StatefulWidget {
   final Future<void> Function(bool enabled) onFollowSystemThemeChanged;
   final CustomBackground? customBackground;
   final Future<void> Function(CustomBackground)? onCustomBackgroundChanged;
+  final bool embedded;
 
   @override
   State<_ThemeSettingsPage> createState() => _ThemeSettingsPageState();
@@ -998,45 +1301,50 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final page = Scaffold(
-      appBar: AppBar(title: const Text('主题切换')),
-      body: ListView.builder(
-        itemCount: ShuYoThemes.all.length + 2,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return _SettingsSwitchRow(
-              title: '跟随系统',
-              value: _followSystemTheme,
-              enabled: _savingThemeId == null &&
-                  !_savingFollowSystemTheme &&
-                  !_savingCustom,
-              onChanged: _toggleFollowSystemTheme,
-            );
-          }
-          if (index == ShuYoThemes.all.length + 1) {
-            return _buildCustomBackgroundRow(context);
-          }
-          final theme = ShuYoThemes.all[index - 1];
-          final selected = theme.id == _selectedThemeId;
-          return ListTile(
-            selected: selected,
-            selectedColor: colors.textPrimary,
-            title: Text(
-              theme.name,
-              style: TextStyle(
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-            trailing: _ThemeSwatches(
-              theme: theme,
+      appBar: _settingsAppBar(title: '主题切换', embedded: widget.embedded),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView.builder(
+          padding: EdgeInsets.only(bottom: 16 + bottomInset),
+          itemCount: ShuYoThemes.all.length + 2,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return _SettingsSwitchRow(
+                title: '跟随系统',
+                value: _followSystemTheme,
+                enabled: _savingThemeId == null &&
+                    !_savingFollowSystemTheme &&
+                    !_savingCustom,
+                onChanged: _toggleFollowSystemTheme,
+              );
+            }
+            if (index == ShuYoThemes.all.length + 1) {
+              return _buildCustomBackgroundRow(context);
+            }
+            final theme = ShuYoThemes.all[index - 1];
+            final selected = theme.id == _selectedThemeId;
+            return ListTile(
               selected: selected,
-              saving: _savingThemeId == theme.id,
-            ),
-            onTap: _savingThemeId == null && !_savingCustom
-                ? () => _selectTheme(theme)
-                : null,
-          );
-        },
+              selectedColor: colors.textPrimary,
+              title: Text(
+                theme.name,
+                style: TextStyle(
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+              trailing: _ThemeSwatches(
+                theme: theme,
+                selected: selected,
+                saving: _savingThemeId == theme.id,
+              ),
+              onTap: _savingThemeId == null && !_savingCustom
+                  ? () => _selectTheme(theme)
+                  : null,
+            );
+          },
+        ),
       ),
     );
     final preview = _opacityDraft != null &&
@@ -2207,6 +2515,95 @@ class _SettingsSwitchRow extends StatelessWidget {
             ),
       value: value,
       onChanged: enabled ? onChanged : null,
+    );
+  }
+}
+
+AppBar _settingsAppBar({
+  required String title,
+  required bool embedded,
+  List<Widget>? actions,
+}) {
+  return AppBar(
+    automaticallyImplyLeading: !embedded,
+    centerTitle: embedded ? false : null,
+    scrolledUnderElevation: embedded ? 0 : null,
+    title: Text(title),
+    actions: actions,
+  );
+}
+
+class _SplitPaneHeader extends StatelessWidget {
+  const _SplitPaneHeader({
+    required this.title,
+    this.showBackButton = true,
+  });
+
+  final String title;
+  final bool showBackButton;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.shuyoColors;
+    return SizedBox(
+      height: kToolbarHeight,
+      child: Row(
+        children: [
+          if (showBackButton)
+            const Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: BackButton(),
+            )
+          else
+            const SizedBox(width: 16),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ShuYoTextStyles.headerTitle(color: colors.textPrimary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsDetailScope extends InheritedWidget {
+  const _SettingsDetailScope({
+    required this.section,
+    required this.builder,
+    required super.child,
+  });
+
+  final _SettingsSection section;
+  final Widget Function(_SettingsSection section) builder;
+
+  static _SettingsDetailScope of(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<_SettingsDetailScope>()!;
+  }
+
+  @override
+  bool updateShouldNotify(_SettingsDetailScope oldWidget) => true;
+}
+
+class _SettingsDetailRoot extends StatelessWidget {
+  const _SettingsDetailRoot();
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = _SettingsDetailScope.of(context);
+    final colors = context.shuyoColors;
+    return ColoredBox(
+      color: CustomBackgroundScope.maybeOf(context) != null
+          ? Colors.transparent
+          : colors.background,
+      child: KeyedSubtree(
+        key: ValueKey('settings-section-${scope.section.name}'),
+        child: scope.builder(scope.section),
+      ),
     );
   }
 }

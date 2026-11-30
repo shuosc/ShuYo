@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/campus_system.dart';
 import '../../data/services/student_identity_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../auth/native_login_page.dart';
 
@@ -10,16 +11,28 @@ class PrivacyDataPage extends StatelessWidget {
     required this.identityService,
     required this.campusSystem,
     this.isDemo = false,
+    this.embedded = false,
   }) : assert(isDemo || identityService != null);
 
   final StudentIdentityService? identityService;
   final CampusSystem campusSystem;
   final bool isDemo;
+  final bool embedded;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('隐私与数据')),
-        body: ListView(
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: !embedded,
+        centerTitle: embedded ? false : null,
+        scrolledUnderElevation: embedded ? 0 : null,
+        title: const Text('隐私与数据'),
+      ),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView(
+          padding: EdgeInsets.only(bottom: 16 + bottomInset),
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
@@ -48,7 +61,9 @@ class PrivacyDataPage extends StatelessWidget {
             ),
           ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _DeleteShuYoDataPage extends StatefulWidget {
@@ -124,10 +139,17 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('删除 ShuYo 数据')),
-        body: ListView(
-          padding: const EdgeInsets.all(20),
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return Scaffold(
+      appBar: AppBar(
+        scrolledUnderElevation: usesExpandedLayout(context) ? 0 : null,
+        title: const Text('删除 ShuYo 数据'),
+      ),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
           children: [
             if (_deleted) ...[
               const Text('ShuYo 数据已删除。'),
@@ -160,5 +182,7 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
             ],
           ],
         ),
-      );
+      ),
+    );
+  }
 }
