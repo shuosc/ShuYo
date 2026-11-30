@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/course_review.dart';
 import '../../data/repositories/course_review_repository.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import 'rate_navigation.dart';
@@ -49,14 +50,18 @@ class _RatePublishPageState extends State<RatePublishPage> {
           appBar: AppBar(
             title: Text(widget.existing == null ? '发布评价' : '修改评价'),
           ),
-          body: snapshot.connectionState != ConnectionState.done
-              ? const Center(child: CircularProgressIndicator(strokeWidth: 3))
-              : snapshot.hasError || questions.isEmpty
-                  ? RateLoadError(
-                      error: snapshot.error,
-                      onRetry: () => setState(() => _config =
-                          widget.repository.config(forceRefresh: true)))
-                  : _page(questions),
+          body: ShuYoReadablePane(
+            maxWidth: ShuYoLayout.contentMaxWidth,
+            child: snapshot.connectionState != ConnectionState.done
+                ? const Center(
+                    child: CircularProgressIndicator(strokeWidth: 3))
+                : snapshot.hasError || questions.isEmpty
+                    ? RateLoadError(
+                        error: snapshot.error,
+                        onRetry: () => setState(() => _config =
+                            widget.repository.config(forceRefresh: true)))
+                    : _page(questions),
+          ),
           bottomNavigationBar: ready ? _actions(questions) : null,
         );
       },
@@ -87,6 +92,7 @@ class _RatePublishPageState extends State<RatePublishPage> {
                   style: ShuYoTextStyles.meta(color: colors.textTertiary),
                 ),
               ),
+              const SizedBox(width: 12),
               Text(atSummary ? '确认' : '${_index + 1} / $total',
                   style: ShuYoTextStyles.meta(color: colors.textSecondary)),
             ],
@@ -225,45 +231,50 @@ class _RatePublishPageState extends State<RatePublishPage> {
             ? _overall == 0
             : (_answers[current.key] ?? const []).isEmpty);
     return SafeArea(
+      top: false,
       minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Row(
-        children: [
-          if (_index > 0)
-            TextButton(
-              onPressed: _submitting ? null : () => setState(() => _index--),
-              child: const Text('上一题'),
-            ),
-          const Spacer(),
-          if (current != null && !current.isOverall && !current.required)
-            TextButton(
-              onPressed: _submitting
+      child: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        shrinkWrapHeight: true,
+        child: Row(
+          children: [
+            if (_index > 0)
+              TextButton(
+                onPressed: _submitting ? null : () => setState(() => _index--),
+                child: const Text('上一题'),
+              ),
+            const Spacer(),
+            if (current != null && !current.isOverall && !current.required)
+              TextButton(
+                onPressed: _submitting
+                    ? null
+                    : () => setState(() {
+                          _answers[current.key] = const [];
+                          _index++;
+                        }),
+                child: const Text('跳过'),
+              ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: needsAnswer || _submitting
                   ? null
-                  : () => setState(() {
-                        _answers[current.key] = const [];
-                        _index++;
-                      }),
-              child: const Text('跳过'),
+                  : atSummary
+                      ? () => _submit(questions)
+                      : () => setState(() => _index++),
+              style: FilledButton.styleFrom(minimumSize: const Size(112, 44)),
+              child: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2.5))
+                  : Text(atSummary
+                      ? '提交'
+                      : _index == total - 1
+                          ? '完成'
+                          : '下一题'),
             ),
-          const SizedBox(width: 8),
-          FilledButton(
-            onPressed: needsAnswer || _submitting
-                ? null
-                : atSummary
-                    ? () => _submit(questions)
-                    : () => setState(() => _index++),
-            style: FilledButton.styleFrom(minimumSize: const Size(112, 44)),
-            child: _submitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2.5))
-                : Text(atSummary
-                    ? '提交'
-                    : _index == total - 1
-                        ? '完成'
-                        : '下一题'),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -345,68 +356,77 @@ class _RateEditReviewPageState extends State<RateEditReviewPage> {
     final colors = context.shuyoColors;
     return Scaffold(
       appBar: AppBar(title: const Text('编辑评价')),
-      body: FutureBuilder<(RateCatalogConfig, RateMyReview?)>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-                child: CircularProgressIndicator(strokeWidth: 3));
-          }
-          if (snapshot.hasError || snapshot.data!.$1.questions.isEmpty) {
-            return RateLoadError(
-                error: snapshot.error,
-                onRetry: () => setState(() => _future = _load()));
-          }
-          final questions = snapshot.data!.$1.questions;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              Text(
-                '${widget.unit.course.name} · ${widget.unit.teacher.displayName}',
-                style: ShuYoTextStyles.meta(color: colors.textTertiary),
-              ),
-              for (final question in questions) ...[
-                const SizedBox(height: 20),
-                Text(question.title,
-                    style: ShuYoTextStyles.title(
-                        color: colors.textPrimary,
-                        size: 15.5,
-                        weight: FontWeight.w500)),
-                if (question.displayDescription.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(question.displayDescription,
-                      style: ShuYoTextStyles.meta(color: colors.textTertiary)),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<(RateCatalogConfig, RateMyReview?)>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3));
+            }
+            if (snapshot.hasError || snapshot.data!.$1.questions.isEmpty) {
+              return RateLoadError(
+                  error: snapshot.error,
+                  onRetry: () => setState(() => _future = _load()));
+            }
+            final questions = snapshot.data!.$1.questions;
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: [
+                Text(
+                  '${widget.unit.course.name} · ${widget.unit.teacher.displayName}',
+                  style: ShuYoTextStyles.meta(color: colors.textTertiary),
+                ),
+                for (final question in questions) ...[
+                  const SizedBox(height: 20),
+                  Text(question.title,
+                      style: ShuYoTextStyles.title(
+                          color: colors.textPrimary,
+                          size: 15.5,
+                          weight: FontWeight.w500)),
+                  if (question.displayDescription.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(question.displayDescription,
+                        style: ShuYoTextStyles.meta(color: colors.textTertiary)),
+                  ],
+                  const SizedBox(height: 10),
+                  if (question.isOverall)
+                    RateOverallPicker(
+                      question: question,
+                      value: _overall,
+                      onChanged: (value) => setState(() => _overall = value),
+                    )
+                  else
+                    RateOptionGrid(
+                      question: question,
+                      selected: _answers[question.key] ?? const [],
+                      onChanged: (value) =>
+                          setState(() => _answers[question.key] = value),
+                    ),
                 ],
-                const SizedBox(height: 10),
-                if (question.isOverall)
-                  RateOverallPicker(
-                    question: question,
-                    value: _overall,
-                    onChanged: (value) => setState(() => _overall = value),
-                  )
-                else
-                  RateOptionGrid(
-                    question: question,
-                    selected: _answers[question.key] ?? const [],
-                    onChanged: (value) =>
-                        setState(() => _answers[question.key] = value),
-                  ),
               ],
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
       bottomNavigationBar: SafeArea(
+        top: false,
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: FilledButton(
-          onPressed: _questions == null ||
-                  _questions!.isEmpty ||
-                  _overall == 0 ||
-                  _submitting
-              ? null
-              : _submit,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text(_submitting ? '保存中...' : '保存'),
+        child: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          shrinkWrapHeight: true,
+          child: FilledButton(
+            onPressed: _questions == null ||
+                    _questions!.isEmpty ||
+                    _overall == 0 ||
+                    _submitting
+                ? null
+                : _submit,
+            style:
+                FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            child: Text(_submitting ? '保存中...' : '保存'),
+          ),
         ),
       ),
     );

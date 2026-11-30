@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/course_review.dart';
 import '../../data/repositories/course_review_repository.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -74,7 +75,10 @@ class _RateFeedbackListPageState extends State<RateFeedbackListPage> {
         icon: const Icon(Icons.edit_outlined),
         label: const Text('提交反馈'),
       ),
-      body: RefreshIndicator(onRefresh: _load, child: _body()),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: RefreshIndicator(onRefresh: _load, child: _body()),
+      ),
     );
   }
 
@@ -112,9 +116,12 @@ class _RateFeedbackListPageState extends State<RateFeedbackListPage> {
       ]);
     }
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
+    final hPad = regular ? 24.0 : 16.0;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 96 + bottomInset),
       children: [
         RateListCard(children: [
           for (final ticket in tickets)
@@ -252,24 +259,29 @@ class _RateFeedbackComposerPageState extends State<RateFeedbackComposerPage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
+    final hPad = regular ? 24.0 : 16.0;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(title: const Text('提交课评反馈')),
-      body: FutureBuilder<RateCatalogConfig>(
-        future: _config,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-                child: CircularProgressIndicator(strokeWidth: 3));
-          }
-          if (snapshot.hasError) {
-            return RateLoadError(
-                error: snapshot.error,
-                onRetry: () =>
-                    setState(() => _config = widget.repository.config()));
-          }
-          final kinds = snapshot.data!.feedbackKinds;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<RateCatalogConfig>(
+          future: _config,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3));
+            }
+            if (snapshot.hasError) {
+              return RateLoadError(
+                  error: snapshot.error,
+                  onRetry: () =>
+                      setState(() => _config = widget.repository.config()));
+            }
+            final kinds = snapshot.data!.feedbackKinds;
+            return ListView(
+              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
             children: [
               if (_targetText.isNotEmpty) ...[
                 Text('关联课程',
@@ -315,9 +327,10 @@ class _RateFeedbackComposerPageState extends State<RateFeedbackComposerPage> {
                     minimumSize: const Size.fromHeight(48)),
                 child: Text(_submitting ? '提交中...' : '提交'),
               ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -387,14 +400,19 @@ class _RateFeedbackDetailPageState extends State<RateFeedbackDetailPage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
+    final hPad = regular ? 24.0 : 16.0;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final ticket = _ticket;
     return Scaffold(
       appBar: AppBar(title: const Text('反馈详情')),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
           children: [
             RateCard(
               padding: const EdgeInsets.all(16),
@@ -456,8 +474,9 @@ class _RateFeedbackDetailPageState extends State<RateFeedbackDetailPage> {
                 icon: const Icon(Icons.check_circle_outline),
                 label: const Text('关闭这条反馈'),
               ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
