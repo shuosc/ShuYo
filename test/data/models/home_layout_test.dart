@@ -149,4 +149,133 @@ void main() {
           HomeLayout.defaults().toJson());
     }
   });
+
+  test('WYSIWYG mutations preserve hidden modules and support card/entry edits',
+      () {
+    var layout = HomeLayout.defaults();
+    expect(layout.hiddenModules, isEmpty);
+
+    // Hide a module & verify hiddenModules.
+    layout = layout.setEnabled(HomeModule.campusMap, false);
+    expect(layout.hiddenModules, [HomeModule.campusMap]);
+
+    // Add an empty card -> appears in allGroups, omitted in visibleGroups.
+    layout = layout.addGroup('custom');
+    expect(layout.allGroups.map((g) => g.id), ['overview', 'services', 'custom']);
+    expect(layout.allGroups.last.entries, isEmpty);
+    expect(layout.visibleGroups.map((g) => g.id), ['overview', 'services']);
+
+    // Duplicate or blank group IDs are ignored.
+    expect(layout.addGroup('custom').allGroups, hasLength(3));
+    expect(layout.addGroup('   ').allGroups, hasLength(3));
+
+    // Add divider to empty group and removeEmptyGroup strips stray divider while keeping hidden modules.
+    layout = layout.addDividerToGroup('custom-div', 'custom');
+    expect(layout.allGroups.last.entries.map((e) => e.key), ['divider:custom-div']);
+    final pruned = layout.removeEmptyGroup('custom');
+    expect(pruned.allGroups.map((g) => g.id), ['overview', 'services']);
+    expect(pruned.entries.any((e) => e.dividerId == 'custom-div'), isFalse);
+    expect(pruned.hiddenModules, [HomeModule.campusMap]);
+
+    // Move module into custom group at explicit index.
+    layout = layout.moveEntryToGroup(
+      entryKey: 'module:otp',
+      targetGroupId: 'custom',
+      insertIndex: 0,
+    );
+    expect(layout.allGroups.last.entries.map((e) => e.key), [
+      'module:otp',
+      'divider:custom-div',
+    ]);
+    // Non-empty group is not removed by removeEmptyGroup.
+    expect(layout.removeEmptyGroup('custom').allGroups, hasLength(3));
+
+    // Reorder within same group.
+    layout = layout.moveEntryToGroup(
+      entryKey: 'divider:custom-div',
+      targetGroupId: 'custom',
+      insertIndex: 0,
+    );
+    expect(layout.allGroups.last.entries.map((e) => e.key), [
+      'divider:custom-div',
+      'module:otp',
+    ]);
+
+    // Restore hidden module into target group.
+    layout = layout.restoreModule(HomeModule.campusMap, targetGroupId: 'custom');
+    expect(layout.hiddenModules, isEmpty);
+    expect(layout.allGroups.last.entries.map((e) => e.key), [
+      'divider:custom-div',
+      'module:otp',
+      'module:campus_map',
+    ]);
+
+    // Full JSON round-trip preserves everything.
+    final roundTrip = HomeLayout.fromJson(layout.toJson());
+    expect(roundTrip.toJson(), layout.toJson());
+  });
+
+  test('moveGroup pins default card at index 0 and reorders movable cards', () {
+    final layout = HomeLayout.defaults()
+        .setEnabled(HomeModule.campusMap, false)
+        .addGroup('extra');
+    expect(layout.pinnedGroupId, 'overview');
+
+    // Moving the pinned default card is a no-op.
+    expect(
+      layout.moveGroup(groupId: 'overview', insertIndex: 2).toJson(),
+      layout.toJson(),
+    );
+
+    // Moving a movable card to index 0 clamps to index 1 (below overview).
+    final moved = layout.moveGroup(groupId: 'extra', insertIndex: 0);
+    expect(moved.allGroups.map((g) => g.id), ['overview', 'extra', 'services']);
+    expect(moved.hiddenModules, [HomeModule.campusMap]);
+    expect(
+      moved.entries.where((e) => e.isModule),
+      hasLength(HomeModule.values.length),
+    );
+
+    // Moving extra back to the end restores original order.
+    final movedBack = moved.moveGroup(groupId: 'extra', insertIndex: 2);
+    expect(
+      movedBack.allGroups.map((g) => g.id),
+      ['overview', 'services', 'extra'],
+    );
+  });
+
+  test('deleteGroupAndMerge protects pinned default card and merges movable cards',
+      () {
+    // Deleting the sole group or the pinned default card is a no-op.
+    final single = HomeLayout.defaults().removeGroup('services');
+    expect(single.deleteGroupAndMerge('overview').toJson(), single.toJson());
+    expect(
+      HomeLayout.defaults().deleteGroupAndMerge('overview').toJson(),
+      HomeLayout.defaults().toJson(),
+    );
+
+    // Deleting services merges its modules into overview.
+    final merged = HomeLayout.defaults().deleteGroupAndMerge('services');
+    expect(merged.allGroups, hasLength(1));
+    expect(merged.allGroups.single.id, 'overview');
+    expect(merged.allGroups.single.modules, HomeModule.values);
+
+    // Empty card with stray divider & hidden module: drops stray divider, keeps hidden module.
+    final emptyWithHidden = HomeLayout.defaults()
+        .addGroup('empty')
+        .addDividerToGroup('stray-div', 'empty')
+        .moveEntryToGroup(entryKey: 'module:otp', targetGroupId: 'empty')
+        .setEnabled(HomeModule.otp, false);
+    final deletedEmpty = emptyWithHidden.deleteGroupAndMerge('empty');
+    expect(deletedEmpty.allGroups.map((g) => g.id), ['overview', 'services']);
+    expect(
+      deletedEmpty.entries.any((e) => e.dividerId == 'stray-div'),
+      isFalse,
+    );
+    expect(deletedEmpty.hiddenModules, [HomeModule.otp]);
+    expect(
+      deletedEmpty.entries.where((e) => e.isModule),
+      hasLength(HomeModule.values.length),
+    );
+  });
 }

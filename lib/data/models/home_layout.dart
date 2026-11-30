@@ -148,25 +148,46 @@ class HomeLayout {
         'entries': entries.map((entry) => entry.toJson()).toList(),
       };
 
-  List<HomeLayoutGroup> get visibleGroups {
+  /// All groups (including empty cards for edit mode).
+  List<HomeLayoutGroup> get allGroups {
     final groups = <HomeLayoutGroup>[];
-    var groupId = 'ungrouped';
+    String? currentId;
     var contents = <HomeLayoutEntry>[];
     for (final entry in entries) {
       if (entry.isGroup) {
-        if (contents.any((entry) => entry.isModule)) {
-          groups.add(HomeLayoutGroup(groupId, contents));
+        if (currentId != null) {
+          groups.add(HomeLayoutGroup(currentId, contents));
+        } else if (contents.any((e) => e.isModule)) {
+          groups.add(HomeLayoutGroup('ungrouped', contents));
         }
-        groupId = entry.groupId!;
+        currentId = entry.groupId!;
         contents = [];
       } else if (entry.enabled) {
         contents.add(entry);
       }
     }
-    if (contents.any((entry) => entry.isModule)) {
-      groups.add(HomeLayoutGroup(groupId, contents));
+    if (currentId != null) {
+      groups.add(HomeLayoutGroup(currentId, contents));
+    } else if (contents.any((e) => e.isModule)) {
+      groups.add(HomeLayoutGroup('ungrouped', contents));
     }
     return groups;
+  }
+
+  List<HomeLayoutGroup> get visibleGroups => allGroups
+      .where((group) => group.entries.any((entry) => entry.isModule))
+      .toList();
+
+  /// All [HomeModule] values currently disabled/hidden.
+  List<HomeModule> get hiddenModules {
+    final enabledModules = {
+      for (final entry in entries)
+        if (entry.isModule && entry.enabled) entry.module!,
+    };
+    return [
+      for (final module in HomeModule.values)
+        if (!enabledModules.contains(module)) module,
+    ];
   }
 
   HomeLayout setEnabled(HomeModule module, bool enabled) => HomeLayout([
@@ -184,15 +205,237 @@ class HomeLayout {
     return HomeLayout(updated);
   }
 
-  HomeLayout addGroup(String id) =>
-      HomeLayout([...entries, HomeLayoutEntry.group(id)]);
+  HomeLayout addGroup(String id) {
+    if (id.trim().isEmpty ||
+        entries.any((entry) => entry.isGroup && entry.groupId == id)) {
+      return this;
+    }
+    return HomeLayout([...entries, HomeLayoutEntry.group(id)]);
+  }
 
   HomeLayout removeGroup(String id) => HomeLayout(
       entries.where((entry) => !entry.isGroup || entry.groupId != id));
 
+  /// Removes [groupId] only if it has no enabled modules. Stray dividers inside
+  /// the empty group are removed too, while hidden modules are preserved.
+  HomeLayout removeEmptyGroup(String groupId) {
+    final start =
+        entries.indexWhere((entry) => entry.isGroup && entry.groupId == groupId);
+    if (start < 0) return this;
+    final nextGroup = entries.indexWhere((entry) => entry.isGroup, start + 1);
+    final end = nextGroup < 0 ? entries.length : nextGroup;
+    for (var i = start + 1; i < end; i++) {
+      final entry = entries[i];
+      if (entry.isModule && entry.enabled) return this;
+    }
+    final next = <HomeLayoutEntry>[];
+    for (var i = 0; i < entries.length; i++) {
+      if (i == start) continue;
+      if (i > start && i < end && entries[i].isDivider) continue;
+      next.add(entries[i]);
+    }
+    return HomeLayout(next);
+  }
+
   HomeLayout addDivider(String id) =>
       HomeLayout([...entries, HomeLayoutEntry.divider(id)]);
 
+  HomeLayout addDividerToGroup(String dividerId, String groupId) {
+    if (dividerId.trim().isEmpty ||
+        entries.any((entry) => entry.dividerId == dividerId)) {
+      return this;
+    }
+    final updated = entries.toList();
+    final start =
+        updated.indexWhere((entry) => entry.isGroup && entry.groupId == groupId);
+    final int insertAt;
+    if (start >= 0) {
+      final nextGroup = updated.indexWhere((entry) => entry.isGroup, start + 1);
+      insertAt = nextGroup < 0 ? updated.length : nextGroup;
+    } else if (groupId == 'ungrouped') {
+      final firstGroup = updated.indexWhere((entry) => entry.isGroup);
+      insertAt = firstGroup < 0 ? updated.length : firstGroup;
+    } else {
+      return this;
+    }
+    updated.insert(insertAt, HomeLayoutEntry.divider(dividerId));
+    return HomeLayout(updated);
+  }
+
   HomeLayout removeDivider(String id) =>
       HomeLayout(entries.where((entry) => entry.dividerId != id));
+
+  /// Moves a module or divider entry identified by [entryKey] into
+  /// [targetGroupId]. [insertIndex] is the 0-based index among visible
+  /// (`enabled == true`) entries in [targetGroupId] after removing [entryKey];
+  /// pass `null` to append to the end of [targetGroupId]. Hidden entries are
+  /// preserved untouched.
+  HomeLayout moveEntryToGroup({
+    required String entryKey,
+    required String targetGroupId,
+    int? insertIndex,
+  }) {
+    final sourceIndex =
+        entries.indexWhere((entry) => !entry.isGroup && entry.key == entryKey);
+    if (sourceIndex < 0) return this;
+
+    final updated = entries.toList();
+    final moved = updated.removeAt(sourceIndex);
+
+    final int rangeStart;
+    final int rangeEnd;
+    final groupStart = updated
+        .indexWhere((entry) => entry.isGroup && entry.groupId == targetGroupId);
+    if (groupStart >= 0) {
+      rangeStart = groupStart + 1;
+      final nextGroup =
+          updated.indexWhere((entry) => entry.isGroup, groupStart + 1);
+      rangeEnd = nextGroup < 0 ? updated.length : nextGroup;
+    } else if (targetGroupId == 'ungrouped') {
+      rangeStart = 0;
+      final firstGroup = updated.indexWhere((entry) => entry.isGroup);
+      rangeEnd = firstGroup < 0 ? updated.length : firstGroup;
+    } else {
+      return this;
+    }
+
+    var insertAt = rangeEnd;
+    if (insertIndex != null) {
+      final clamped = insertIndex < 0 ? 0 : insertIndex;
+      var visibleSeen = 0;
+      for (var i = rangeStart; i < rangeEnd; i++) {
+        if (visibleSeen == clamped) {
+          insertAt = i;
+          break;
+        }
+        if (updated[i].enabled) {
+          visibleSeen++;
+        }
+      }
+    }
+
+    updated.insert(insertAt, moved);
+    return HomeLayout(updated);
+  }
+
+  /// Enables [module] and optionally moves it to the end of [targetGroupId].
+  HomeLayout restoreModule(HomeModule module, {String? targetGroupId}) {
+    var next = setEnabled(module, true);
+    if (targetGroupId != null) {
+      next = next.moveEntryToGroup(
+        entryKey: 'module:${module.id}',
+        targetGroupId: targetGroupId,
+      );
+    }
+    return next;
+  }
+
+  /// ID of the pinned default card that hosts the greeting row and cannot be
+  /// deleted or reordered.
+  String? get pinnedGroupId => _pinnedBlockId(_extractGroupBlocks());
+
+  static String? _pinnedBlockId(List<_GroupBlock> blocks) =>
+      blocks.isEmpty ? null : blocks.first.id;
+
+  /// Moves a whole card group identified by [groupId] to [insertIndex]
+  /// (0-based post-removal index).
+  ///
+  /// The pinned default card ([pinnedGroupId]) cannot be moved, and other cards
+  /// cannot be inserted ahead of it.
+  HomeLayout moveGroup({
+    required String groupId,
+    required int insertIndex,
+  }) {
+    final blocks = _extractGroupBlocks();
+    final pinnedId = _pinnedBlockId(blocks);
+    if (groupId == pinnedId) return this;
+    final sourceIndex = blocks.indexWhere((block) => block.id == groupId);
+    if (sourceIndex < 0) return this;
+
+    final moving = blocks.removeAt(sourceIndex);
+    final minIndex = blocks.isNotEmpty && blocks.first.id == pinnedId ? 1 : 0;
+    final clamped = insertIndex.clamp(minIndex, blocks.length);
+    blocks.insert(clamped, moving);
+    return _flattenBlocks(blocks);
+  }
+
+  /// Deletes [groupId] and automatically merges its entries into a neighboring
+  /// group so no modules are lost.
+  ///
+  /// The pinned default card ([pinnedGroupId]) cannot be deleted. If only one
+  /// group exists, returns `this`. If the deleted group has no enabled modules,
+  /// stray dividers inside it are dropped while hidden modules are preserved
+  /// inside the merge target.
+  HomeLayout deleteGroupAndMerge(String groupId) {
+    final blocks = _extractGroupBlocks();
+    if (blocks.length <= 1) return this;
+    if (groupId == _pinnedBlockId(blocks)) return this;
+    final deletedIndex = blocks.indexWhere((block) => block.id == groupId);
+    if (deletedIndex < 0) return this;
+
+    final deleted = blocks.removeAt(deletedIndex);
+    final hasEnabledModules =
+        deleted.entries.any((entry) => entry.isModule && entry.enabled);
+    final entriesToMerge = hasEnabledModules
+        ? deleted.entries
+        : deleted.entries.where((entry) => !entry.isDivider).toList();
+
+    final targetIndex = deletedIndex > 0 ? deletedIndex - 1 : 0;
+    final target = blocks[targetIndex];
+    if (deletedIndex > 0) {
+      target.entries.addAll(entriesToMerge);
+    } else {
+      target.entries.insertAll(0, entriesToMerge);
+    }
+    return _flattenBlocks(blocks);
+  }
+
+  List<_GroupBlock> _extractGroupBlocks() {
+    final blocks = <_GroupBlock>[];
+    final leadingHidden = <HomeLayoutEntry>[];
+    String? currentId;
+    var slice = <HomeLayoutEntry>[];
+
+    for (final entry in entries) {
+      if (entry.isGroup) {
+        if (currentId != null) {
+          blocks.add(_GroupBlock(id: currentId, entries: slice));
+        } else if (slice.any((e) => e.isModule && e.enabled)) {
+          blocks.add(_GroupBlock(id: 'ungrouped', entries: slice));
+        } else if (slice.isNotEmpty) {
+          leadingHidden.addAll(slice);
+        }
+        currentId = entry.groupId!;
+        slice = [];
+      } else {
+        slice.add(entry);
+      }
+    }
+    if (currentId != null) {
+      blocks.add(_GroupBlock(id: currentId, entries: slice));
+    } else if (slice.isNotEmpty) {
+      blocks.add(_GroupBlock(id: 'ungrouped', entries: slice));
+    }
+    if (leadingHidden.isNotEmpty && blocks.isNotEmpty) {
+      blocks.first.entries.insertAll(0, leadingHidden);
+    }
+    return blocks;
+  }
+
+  static HomeLayout _flattenBlocks(List<_GroupBlock> blocks) => HomeLayout([
+        for (final block in blocks) ...[
+          HomeLayoutEntry.group(block.id),
+          ...block.entries,
+        ],
+      ]);
+}
+
+class _GroupBlock {
+  _GroupBlock({
+    required this.id,
+    required this.entries,
+  });
+
+  final String id;
+  final List<HomeLayoutEntry> entries;
 }
