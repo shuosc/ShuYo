@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/home_layout.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/theme/shuyo_theme.dart';
 
 class HomeLayoutPage extends StatefulWidget {
@@ -8,10 +9,12 @@ class HomeLayoutPage extends StatefulWidget {
     super.key,
     required this.initialLayout,
     required this.onChanged,
+    this.embedded = false,
   });
 
   final HomeLayout initialLayout;
   final Future<void> Function(HomeLayout) onChanged;
+  final bool embedded;
 
   @override
   State<HomeLayoutPage> createState() => _HomeLayoutPageState();
@@ -115,13 +118,18 @@ class _HomeLayoutPageState extends State<HomeLayoutPage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
+    final bottomInset = regular ? MediaQuery.paddingOf(context).bottom : 0.0;
     return PopScope(
-      canPop: !_saving,
+      canPop: widget.embedded || !_saving,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _leaveWhenSaved();
       },
       child: Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: !widget.embedded,
+          centerTitle: widget.embedded ? false : null,
+          scrolledUnderElevation: widget.embedded ? 0 : null,
           title: const Text('首页布局'),
           actions: [
             TextButton(
@@ -132,9 +140,12 @@ class _HomeLayoutPageState extends State<HomeLayoutPage> {
         ),
         body: SafeArea(
           top: false,
-          child: ReorderableListView.builder(
-            scrollController: _scrollController,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          bottom: !regular,
+          child: ShuYoReadablePane(
+            maxWidth: ShuYoLayout.contentMaxWidth,
+            child: ReorderableListView.builder(
+              scrollController: _scrollController,
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + bottomInset),
             buildDefaultDragHandles: false,
             itemCount: _layout.entries.length,
             onReorderItem: (oldIndex, newIndex) =>
@@ -218,6 +229,7 @@ class _HomeLayoutPageState extends State<HomeLayoutPage> {
                 ],
               ),
             ),
+          ),
           ),
         ),
       ),

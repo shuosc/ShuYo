@@ -72,16 +72,18 @@ class ClientSettingsService {
   final Future<SharedPreferences> Function() _preferencesLoader;
   final Future<Directory> Function() _supportDirectoryLoader;
 
-  Future<HomeLayout> loadHomeLayout({bool isDemo = false}) async {
+  Future<HomeLayout?> loadSavedHomeLayout({bool isDemo = false}) async {
     try {
       final prefs = await _preferencesLoader();
       final raw = prefs.getString(isDemo ? demoHomeLayoutKey : homeLayoutKey);
-      return raw == null
-          ? HomeLayout.defaults()
-          : HomeLayout.fromJson(jsonDecode(raw));
+      return raw == null ? null : HomeLayout.fromJson(jsonDecode(raw));
     } on Object {
-      return HomeLayout.defaults();
+      return null;
     }
+  }
+
+  Future<HomeLayout> loadHomeLayout({bool isDemo = false}) async {
+    return (await loadSavedHomeLayout(isDemo: isDemo)) ?? HomeLayout.defaults();
   }
 
   Future<void> saveHomeLayout(HomeLayout layout, {bool isDemo = false}) async {
