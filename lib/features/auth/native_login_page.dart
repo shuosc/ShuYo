@@ -802,12 +802,10 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
       final session = await weCom.startQrSession(state: challenge?.state);
       if (!mounted || _routeClosed) return;
       final redeemed = await Navigator.of(context).push<WeComSessionResult>(
-        MaterialPageRoute(
-          builder: (_) => ShuYoRouteSurface(
-            child: WeComScanPage(
-              session: session,
-              authService: weCom,
-            ),
+        shuyoRoute(
+          builder: (_) => WeComScanPage(
+            session: session,
+            authService: weCom,
           ),
         ),
       );

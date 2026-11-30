@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/services/image_saver.dart';
+import '../layout/adaptive_presentation.dart';
 
 class FullscreenImagePage extends StatefulWidget {
   FullscreenImagePage({
@@ -138,27 +139,29 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
     }
     const sheetBackground = Color(0xFF111111);
     const actionForeground = Color(0xFFF2F2F2);
-    final action = await showModalBottomSheet<_ImageAction>(
+    final action = await showShuYoActionSheet<_ImageAction>(
       context: context,
       backgroundColor: sheetBackground,
-      showDragHandle: false,
       builder: (context) {
+        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
         return SafeArea(
           top: false,
+          bottom: !isForm,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+            padding: EdgeInsets.fromLTRB(16, isForm ? 12 : 4, 16, 14),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 36,
-                  height: 4,
-                  margin: const EdgeInsets.only(top: 6, bottom: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF7A7A7A),
-                    borderRadius: BorderRadius.circular(999),
+                if (!isForm)
+                  Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(top: 6, bottom: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF7A7A7A),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
-                ),
                 ListTile(
                   iconColor: actionForeground,
                   textColor: actionForeground,

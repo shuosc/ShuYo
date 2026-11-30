@@ -8,6 +8,8 @@ import '../../data/models/campus_map.dart';
 import '../../data/repositories/campus_map_repository.dart';
 import '../../data/services/campus_map_location_service.dart';
 import '../../data/services/campus_map_navigation_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import 'campus_map_canvas.dart';
 import 'campus_map_place_details.dart';
@@ -340,26 +342,32 @@ class _CampusMapPageState extends State<CampusMapPage>
         _showMessage('未检测到已安装的地图应用');
         return;
       }
-      final provider = await showModalBottomSheet<CampusMapNavigationProvider>(
+      final provider = await showShuYoActionSheet<CampusMapNavigationProvider>(
         context: context,
         showDragHandle: true,
-        useSafeArea: true,
-        builder: (context) => SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final provider in providers)
-                ListTile(
-                  leading: const Icon(Icons.directions_walk),
-                  title: Text(provider.label),
-                  trailing: const Icon(Icons.open_in_new, size: 18),
-                  onTap: () => Navigator.pop(context, provider),
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
+        builder: (context) {
+          final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+          return SafeArea(
+            top: false,
+            bottom: !isForm,
+            child: Padding(
+              padding: EdgeInsets.only(top: isForm ? 16 : 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final provider in providers)
+                    ListTile(
+                      leading: const Icon(Icons.directions_walk),
+                      title: Text(provider.label),
+                      trailing: const Icon(Icons.open_in_new, size: 18),
+                      onTap: () => Navigator.pop(context, provider),
+                    ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          );
+        },
       );
       if (provider != null && mounted) await _navigation.open(provider, place);
     } on CampusMapNavigationException catch (error) {
@@ -407,7 +415,7 @@ class _CampusMapPageState extends State<CampusMapPage>
           appBar: AppBar(
             leading: IconButton(
               tooltip: '返回',
-              icon: const Icon(Icons.arrow_back),
+              icon: const BackButtonIcon(),
               onPressed: _back,
             ),
             title: const Text('校园地图'),
@@ -443,72 +451,80 @@ class _CampusMapPageState extends State<CampusMapPage>
     final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-          child: Row(
-            children: [
-              DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: campus.id,
-                  borderRadius: BorderRadius.zero,
-                  onTap: _searching ? _closeSearch : null,
-                  items: [
-                    for (final item in data.campuses)
-                      DropdownMenuItem(value: item.id, child: Text(item.name)),
-                  ],
-                  onChanged: (id) {
-                    if (id != null && id != campus.id) {
-                      _closeSearch();
-                      unawaited(_changeCampus(data.campusById[id]!));
-                    }
-                  },
+        ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          shrinkWrapHeight: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            child: Row(
+              children: [
+                DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: campus.id,
+                    borderRadius: BorderRadius.zero,
+                    onTap: _searching ? _closeSearch : null,
+                    items: [
+                      for (final item in data.campuses)
+                        DropdownMenuItem(
+                            value: item.id, child: Text(item.name)),
+                    ],
+                    onChanged: (id) {
+                      if (id != null && id != campus.id) {
+                        _closeSearch();
+                        unawaited(_changeCampus(data.campusById[id]!));
+                      }
+                    },
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  focusNode: _searchFocus,
-                  textInputAction: TextInputAction.search,
-                  onChanged: (_) => setState(() => _searching = true),
-                  onSubmitted: (_) => _searchFocus.unfocus(),
-                  decoration: InputDecoration(
-                    hintText: '搜索全部校区',
-                    isDense: true,
-                    filled: true,
-                    fillColor: colors.surfaceAlt,
-                    prefixIcon: const Icon(Icons.search, size: 21),
-                    suffixIcon: _searching || _searchController.text.isNotEmpty
-                        ? IconButton(
-                            tooltip: _searchController.text.isEmpty
-                                ? '关闭搜索'
-                                : '清空搜索',
-                            icon: const Icon(Icons.close, size: 19),
-                            onPressed: () {
-                              if (_searchController.text.isEmpty) {
-                                _closeSearch();
-                              } else {
-                                setState(_searchController.clear);
-                              }
-                            },
-                          )
-                        : null,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: colors.border),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _searchController,
+                    focusNode: _searchFocus,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (_) => setState(() => _searching = true),
+                    onSubmitted: (_) => _searchFocus.unfocus(),
+                    decoration: InputDecoration(
+                      hintText: '搜索全部校区',
+                      isDense: true,
+                      filled: true,
+                      fillColor: colors.surfaceAlt,
+                      prefixIcon: const Icon(Icons.search, size: 21),
+                      suffixIcon:
+                          _searching || _searchController.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: _searchController.text.isEmpty
+                                      ? '关闭搜索'
+                                      : '清空搜索',
+                                  icon: const Icon(Icons.close, size: 19),
+                                  onPressed: () {
+                                    if (_searchController.text.isEmpty) {
+                                      _closeSearch();
+                                    } else {
+                                      setState(_searchController.clear);
+                                    }
+                                  },
+                                )
+                              : null,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: colors.border),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         Expanded(
           child: LayoutBuilder(builder: (context, constraints) {
-            final sheetHeight = _selected == null
+            final regular = usesExpandedLayout(context);
+            final floatingCard = regular && constraints.maxWidth >= 720;
+            final sheetHeight = _selected == null || floatingCard
                 ? 0.0
                 : (_detailHeight == 0
                     ? constraints.maxHeight * .4
@@ -527,12 +543,14 @@ class _CampusMapPageState extends State<CampusMapPage>
                 if (!_searching) ...[
                   Positioned(
                     right: 16,
-                    bottom:
-                        ((_selected == null ? bottomPadding : sheetHeight) + 16)
-                            .clamp(
-                                12.0,
-                                (constraints.maxHeight - 56)
-                                    .clamp(12.0, double.infinity)),
+                    bottom: ((floatingCard || _selected == null
+                                ? bottomPadding
+                                : sheetHeight) +
+                            16)
+                        .clamp(
+                            12.0,
+                            (constraints.maxHeight - 56)
+                                .clamp(12.0, double.infinity)),
                     child: _mapButton(
                       tooltip: '定位到我的位置',
                       icon: Icons.my_location,
@@ -541,25 +559,35 @@ class _CampusMapPageState extends State<CampusMapPage>
                     ),
                   ),
                 ],
-                if (_searching) _searchResults(),
-                if (_selected != null)
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: CampusMapPlaceDetails(
-                      place: _selected!,
-                      campusName: data.campusById[_selected!.campusId]!.name,
-                      maxHeight: constraints.maxHeight * .72,
-                      onClose: _closeDetail,
-                      onNavigate: () => unawaited(_openNavigation(_selected!)),
-                      onHeightChanged: (height) {
-                        if (mounted &&
-                            _selected != null &&
-                            (height - _detailHeight).abs() > .5) {
-                          setState(() => _detailHeight = height);
-                        }
-                      },
-                    ),
-                  ),
+                if (_searching)
+                  floatingCard
+                      ? Positioned(
+                          left: 16,
+                          top: 12,
+                          bottom: 16 + bottomPadding,
+                          width: 380,
+                          child: Material(
+                            key: const ValueKey('campus-map-floating-search'),
+                            color: colors.surface,
+                            elevation: 6,
+                            shadowColor: Colors.black.withValues(alpha: 0.16),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              side: BorderSide(color: colors.border),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: _searchResults(floating: true),
+                          ),
+                        )
+                      : _searchResults(),
+                _detailOverlay(
+                  context: context,
+                  data: data,
+                  colors: colors,
+                  constraints: constraints,
+                  bottomPadding: bottomPadding,
+                  floatingCard: floatingCard,
+                ),
               ],
             );
           }),
@@ -568,6 +596,124 @@ class _CampusMapPageState extends State<CampusMapPage>
     );
   }
 
+  Widget _detailOverlay({
+    required BuildContext context,
+    required CampusMapData data,
+    required ShuYoColors colors,
+    required BoxConstraints constraints,
+    required double bottomPadding,
+    required bool floatingCard,
+  }) {
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final selected = _selected;
+    final Widget child;
+    if (selected == null) {
+      child = const SizedBox.shrink(key: ValueKey('campus-map-detail-empty'));
+    } else if (floatingCard) {
+      child = Align(
+        key: const ValueKey('campus-map-detail-floating-host'),
+        alignment: Alignment.bottomLeft,
+        child: Padding(
+          padding: EdgeInsets.only(left: 16, bottom: 16 + bottomPadding),
+          child: SizedBox(
+            width: 368,
+            child: Material(
+              key: const ValueKey('campus-map-floating-detail'),
+              color: colors.surface,
+              elevation: 6,
+              shadowColor: Colors.black.withValues(alpha: 0.16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: colors.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom: true,
+                child: MediaQuery.removeViewPadding(
+                  context: context,
+                  removeBottom: true,
+                  child: CampusMapPlaceDetails(
+                    place: selected,
+                    campusName: data.campusById[selected.campusId]!.name,
+                    maxHeight: constraints.maxHeight * .62,
+                    onClose: _closeDetail,
+                    onNavigate: () => unawaited(_openNavigation(selected)),
+                    onHeightChanged: (height) {
+                      if (mounted &&
+                          _selected != null &&
+                          (height - _detailHeight).abs() > .5) {
+                        setState(() => _detailHeight = height);
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else {
+      child = Align(
+        key: const ValueKey('campus-map-detail-sheet-host'),
+        alignment: Alignment.bottomCenter,
+        child: CampusMapPlaceDetails(
+          place: selected,
+          campusName: data.campusById[selected.campusId]!.name,
+          maxHeight: constraints.maxHeight * .72,
+          onClose: _closeDetail,
+          onNavigate: () => unawaited(_openNavigation(selected)),
+          onHeightChanged: (height) {
+            if (mounted &&
+                _selected != null &&
+                (height - _detailHeight).abs() > .5) {
+              setState(() => _detailHeight = height);
+            }
+          },
+        ),
+      );
+    }
+    return Positioned.fill(
+      child: AnimatedSwitcher(
+        duration: disableAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 260),
+        reverseDuration: disableAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        layoutBuilder: (currentChild, previousChildren) => Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final previous in previousChildren)
+              IgnorePointer(child: previous),
+            if (currentChild != null) currentChild,
+          ],
+        ),
+        transitionBuilder: (child, animation) {
+          if (child.key == const ValueKey('campus-map-detail-empty')) {
+            return child;
+          }
+          final slide = Tween<Offset>(
+            begin: floatingCard ? const Offset(0, 0.12) : const Offset(0, 0.25),
+            end: Offset.zero,
+          ).animate(animation);
+          final content = FadeTransition(
+            opacity: animation,
+            child: SlideTransition(position: slide, child: child),
+          );
+          if (!floatingCard) return content;
+          return ScaleTransition(
+            alignment: Alignment.bottomLeft,
+            scale: Tween<double>(begin: 0.96, end: 1.0).animate(animation),
+            child: content,
+          );
+        },
+        child: child,
+      ),
+    );
+  }
   Widget _canvas(CampusMapCampus campus, double bottomInset) {
     final configuration = CampusMapCanvasConfiguration(
       campus: campus,
@@ -602,7 +748,7 @@ class _CampusMapPageState extends State<CampusMapPage>
         );
   }
 
-  Widget _searchResults() {
+  Widget _searchResults({bool floating = false}) {
     final data = _data!;
     final query = _searchController.text;
     final key = (data, query, _campus!.id);
@@ -611,11 +757,15 @@ class _CampusMapPageState extends State<CampusMapPage>
       _searchMatches = data.search(query, preferredCampusId: _campus!.id);
     }
     final places = _searchMatches;
+    final expanded = usesExpandedLayout(context);
+    final listBottomPadding =
+        !floating && expanded ? MediaQuery.paddingOf(context).bottom : 8.0;
     final results = SafeArea(
       key: const ValueKey('campus-map-search-results'),
       top: false,
       left: false,
       right: false,
+      bottom: !floating && !expanded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -638,6 +788,7 @@ class _CampusMapPageState extends State<CampusMapPage>
                 : ListView.builder(
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: EdgeInsets.only(bottom: listBottomPadding),
                     itemCount: places.length,
                     itemBuilder: (context, index) {
                       final place = places[index];
@@ -661,9 +812,13 @@ class _CampusMapPageState extends State<CampusMapPage>
       child: Builder(builder: (context) {
         // Inset changes rebuild and lay out this overlay, not the map or search
         // matching. Its opaque background also blocks taps through to the map.
+        final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+        final insetPadding = floating
+            ? (bottomInset - (16 + MediaQuery.viewPaddingOf(context).bottom))
+                .clamp(0.0, double.infinity)
+            : bottomInset;
         return Padding(
-          padding:
-              EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          padding: EdgeInsets.only(bottom: insetPadding),
           child: results,
         );
       }),

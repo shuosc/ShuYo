@@ -8,6 +8,8 @@ import '../../data/models/client_backend.dart';
 import '../../data/repositories/classroom_repository.dart';
 import '../../data/services/classroom_api_client.dart';
 import '../../data/services/unified_account_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/custom_background.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -174,62 +176,71 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
     if (options.buildings.isEmpty) {
       return const Center(child: _ResultMessage('暂无教学楼'));
     }
+    final expanded = usesExpandedLayout(context);
+    final bottomInset = expanded ? MediaQuery.paddingOf(context).bottom : 0.0;
     return SafeArea(
       top: false,
-      child: RefreshIndicator(
-        onRefresh: _refresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            _filterSliver(
-              _SearchControls(
-                options: options,
-                selectedCampus: _selectedCampus,
-                selectedBuilding: _queryBuilding,
-                selectedSections: _selectedSections,
-                selectedDate: _selectedDate,
-                fixedDate: widget.fixedDate,
-                onCampusChanged: _setCampus,
-                onBuildingChanged: _searchingCampus ? null : _setBuilding,
-                onPickSections: _pickSections,
-                onPickDate: _pickDate,
-              ),
-            ),
-            _filterSliver(
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: _ClassroomSegments(
-                  segments: const [
-                    ButtonSegment(
-                        value: _ClassroomView.available, label: Text('找空教室')),
-                    ButtonSegment(
-                        value: _ClassroomView.arrangements,
-                        label: Text('教室安排')),
-                  ],
-                  selected: _view,
-                  onChanged: _setView,
-                ),
-              ),
-            ),
-            if (_view == _ClassroomView.arrangements)
+      bottom: !expanded,
+      child: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.canvasMaxWidth,
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
               _filterSliver(
-                _ArrangementFilters(
-                  controller: _courseSearch,
-                  scope: _arrangementScope,
-                  onlyArranged: _onlyArranged,
-                  onSearch: _setKeyword,
-                  onClear: () {
-                    _courseSearch.clear();
-                    _setKeyword('');
-                  },
-                  onScope: (value) => setState(() => _arrangementScope = value),
-                  onOnlyArranged: (value) =>
-                      setState(() => _onlyArranged = value),
+                _SearchControls(
+                  options: options,
+                  selectedCampus: _selectedCampus,
+                  selectedBuilding: _queryBuilding,
+                  selectedSections: _selectedSections,
+                  selectedDate: _selectedDate,
+                  fixedDate: widget.fixedDate,
+                  onCampusChanged: _setCampus,
+                  onBuildingChanged: _searchingCampus ? null : _setBuilding,
+                  onPickSections: _pickSections,
+                  onPickDate: _pickDate,
                 ),
               ),
-            _results(),
-          ],
+              _filterSliver(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: _ClassroomSegments(
+                    segments: const [
+                      ButtonSegment(
+                          value: _ClassroomView.available, label: Text('找空教室')),
+                      ButtonSegment(
+                          value: _ClassroomView.arrangements,
+                          label: Text('教室安排')),
+                    ],
+                    selected: _view,
+                    onChanged: _setView,
+                  ),
+                ),
+              ),
+              if (_view == _ClassroomView.arrangements)
+                _filterSliver(
+                  _ArrangementFilters(
+                    controller: _courseSearch,
+                    scope: _arrangementScope,
+                    onlyArranged: _onlyArranged,
+                    onSearch: _setKeyword,
+                    onClear: () {
+                      _courseSearch.clear();
+                      _setKeyword('');
+                    },
+                    onScope: (value) =>
+                        setState(() => _arrangementScope = value),
+                    onOnlyArranged: (value) =>
+                        setState(() => _onlyArranged = value),
+                  ),
+                ),
+              _results(),
+              if (bottomInset > 0)
+                SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
+            ],
+          ),
         ),
       ),
     );
@@ -531,9 +542,9 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
   Future<void> _pickSections() async {
     final options = _options;
     if (options == null) return;
-    final selected = await showModalBottomSheet<Set<int>>(
+    final selected = await showShuYoAdaptiveSheet<Set<int>>(
       context: context,
-      isScrollControlled: true,
+      maxWidth: 500,
       showDragHandle: true,
       useSafeArea: true,
       builder: (context) => _SectionPickerSheet(

@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/services/wecom_auth_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
 
 /// 企业微信扫码登录等待页。
 ///
@@ -123,14 +124,19 @@ class _WeComScanPageState extends State<WeComScanPage> {
       );
 
   Widget _buildScaffold() {
+    final regular = usesExpandedLayout(context);
+    final bottomInset = regular ? MediaQuery.paddingOf(context).bottom : 0.0;
     return Scaffold(
       appBar: AppBar(
         title: const Text('企业微信登录'),
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
+        bottom: !regular,
+        child: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomInset),
+            child: Column(
             children: [
               const SizedBox(height: 24),
               Text(
@@ -184,6 +190,7 @@ class _WeComScanPageState extends State<WeComScanPage> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

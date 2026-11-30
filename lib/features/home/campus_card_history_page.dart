@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/campus_card.dart';
 import '../../data/services/campus_card_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/widgets/date_range_picker.dart';
 import 'campus_card_bill_list.dart';
@@ -395,7 +396,7 @@ class _CampusCardHistoryPageState extends State<CampusCardHistoryPage>
         opacity: animation,
         child: SlideTransition(
           position:
-              Tween(begin: const Offset(.18, 0), end: Offset.zero).animate(
+              Tween(begin: const Offset(0, -0.04), end: Offset.zero).animate(
             CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
           ),
           child: child,
@@ -497,6 +498,8 @@ class _CampusCardHistoryPageState extends State<CampusCardHistoryPage>
     }).toList(growable: false);
     final bills = [for (final entry in selected) entry.$2];
     final balances = [for (final entry in selected) allBalances[entry.$1]];
+    final expanded = usesExpandedLayout(context);
+    final bottomInset = expanded ? MediaQuery.paddingOf(context).bottom : 0.0;
     return Scaffold(
       appBar: AppBar(
         title: const Text('历史消费'),
@@ -540,39 +543,43 @@ class _CampusCardHistoryPageState extends State<CampusCardHistoryPage>
       ),
       body: SafeArea(
         top: false,
-        child: RefreshIndicator(
-          onRefresh: () async {
-            if (!_pullRefreshing && !_loggingIn) {
-              await _refresh(interactive: true, pullToRefresh: true);
-            }
-          },
-          child: CustomScrollView(
-            key: const ValueKey('campus-card-history-scroll-view'),
-            controller: _scrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              if (_error != null || (!_loading && bills.isEmpty))
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  sliver: SliverList.list(children: [
-                    if (_error != null)
-                      _errorSection(_error!)
-                    else
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 28),
-                        child: Text('所选日期内暂无记录，可切换日期查询。',
-                            style: TextStyle(color: colors.textSecondary)),
-                      ),
-                  ]),
-                ),
-              ...campusCardBillSlivers(bills,
-                  context: context,
-                  balances: balances,
-                  retainPreviousBalances: _anchorLoading ||
-                      !_balanceSnapshotValid ||
-                      _balanceCard == null),
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
-            ],
+        bottom: !expanded,
+        child: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: RefreshIndicator(
+            onRefresh: () async {
+              if (!_pullRefreshing && !_loggingIn) {
+                await _refresh(interactive: true, pullToRefresh: true);
+              }
+            },
+            child: CustomScrollView(
+              key: const ValueKey('campus-card-history-scroll-view'),
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                if (_error != null || (!_loading && bills.isEmpty))
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    sliver: SliverList.list(children: [
+                      if (_error != null)
+                        _errorSection(_error!)
+                      else
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 28),
+                          child: Text('所选日期内暂无记录，可切换日期查询。',
+                              style: TextStyle(color: colors.textSecondary)),
+                        ),
+                    ]),
+                  ),
+                ...campusCardBillSlivers(bills,
+                    context: context,
+                    balances: balances,
+                    retainPreviousBalances: _anchorLoading ||
+                        !_balanceSnapshotValid ||
+                        _balanceCard == null),
+                SliverToBoxAdapter(child: SizedBox(height: 28 + bottomInset)),
+              ],
+            ),
           ),
         ),
       ),

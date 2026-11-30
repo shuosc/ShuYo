@@ -42,69 +42,83 @@ class _SearchControls extends StatelessWidget {
               selectedCampus == null || building.campusName == selectedCampus,
         )
         .toList(growable: false);
+    final campusField = DropdownButtonFormField<String>(
+      key: ValueKey('campus-$selectedCampus'),
+      initialValue: selectedCampus,
+      isExpanded: true,
+      decoration: const InputDecoration(labelText: '校区', isDense: true),
+      items: [
+        for (final campus in options.campusNames)
+          DropdownMenuItem(value: campus, child: Text(campus)),
+      ],
+      onChanged: onCampusChanged,
+    );
+    final buildingField = DropdownButtonFormField<int>(
+      key: ValueKey('building-$selectedCampus-${selectedBuilding?.id}'),
+      initialValue: selectedBuilding?.id ?? 0,
+      isExpanded: true,
+      decoration: const InputDecoration(labelText: '教学楼', isDense: true),
+      items: [
+        const DropdownMenuItem(value: 0, child: Text('全部教学楼')),
+        for (final building in buildings)
+          DropdownMenuItem(
+            value: building.id,
+            child: Text(building.name, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: onBuildingChanged == null
+          ? null
+          : (id) => onBuildingChanged(_buildingById(buildings, id)),
+    );
+    final dateButton = fixedDate
+        ? Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              calendarIcon,
+              const SizedBox(width: 8),
+              Flexible(child: Text(_dateLabel(selectedDate))),
+            ],
+          )
+        : OutlinedButton.icon(
+            key: const ValueKey('classroom-date'),
+            style: buttonStyle,
+            onPressed: onPickDate,
+            icon: calendarIcon,
+            label: Text(_dateLabel(selectedDate)),
+          );
+    final sectionButton = OutlinedButton.icon(
+      key: const ValueKey('classroom-sections'),
+      style: buttonStyle,
+      onPressed: onPickSections,
+      icon: const Icon(Icons.schedule, size: 18, semanticLabel: '选择节次'),
+      label: Text(_sectionLabel(selectedSections), textAlign: TextAlign.center),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-      child: Column(
-        children: [
-          _ControlPair(
-            first: DropdownButtonFormField<String>(
-              key: ValueKey('campus-$selectedCampus'),
-              initialValue: selectedCampus,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: '校区', isDense: true),
-              items: [
-                for (final campus in options.campusNames)
-                  DropdownMenuItem(value: campus, child: Text(campus)),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (usesExpandedLayout(context) && constraints.maxWidth >= 720) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(flex: 2, child: campusField),
+                const SizedBox(width: 10),
+                Expanded(flex: 3, child: buildingField),
+                const SizedBox(width: 10),
+                Expanded(flex: 2, child: dateButton),
+                const SizedBox(width: 10),
+                Expanded(flex: 3, child: sectionButton),
               ],
-              onChanged: onCampusChanged,
-            ),
-            second: DropdownButtonFormField<int>(
-              key: ValueKey('building-$selectedCampus-${selectedBuilding?.id}'),
-              initialValue: selectedBuilding?.id ?? 0,
-              isExpanded: true,
-              decoration:
-                  const InputDecoration(labelText: '教学楼', isDense: true),
-              items: [
-                const DropdownMenuItem(value: 0, child: Text('全部教学楼')),
-                for (final building in buildings)
-                  DropdownMenuItem(
-                    value: building.id,
-                    child: Text(building.name, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: onBuildingChanged == null
-                  ? null
-                  : (id) => onBuildingChanged(_buildingById(buildings, id)),
-            ),
-          ),
-          const SizedBox(height: 6),
-          _ControlPair(
-            first: fixedDate
-                ? Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      calendarIcon,
-                      const SizedBox(width: 8),
-                      Flexible(child: Text(_dateLabel(selectedDate))),
-                    ],
-                  )
-                : OutlinedButton.icon(
-                    key: const ValueKey('classroom-date'),
-                    style: buttonStyle,
-                    onPressed: onPickDate,
-                    icon: calendarIcon,
-                    label: Text(_dateLabel(selectedDate)),
-                  ),
-            second: OutlinedButton.icon(
-              key: const ValueKey('classroom-sections'),
-              style: buttonStyle,
-              onPressed: onPickSections,
-              icon: const Icon(Icons.schedule, size: 18, semanticLabel: '选择节次'),
-              label: Text(_sectionLabel(selectedSections),
-                  textAlign: TextAlign.center),
-            ),
-          ),
-        ],
+            );
+          }
+          return Column(
+            children: [
+              _ControlPair(first: campusField, second: buildingField),
+              const SizedBox(height: 6),
+              _ControlPair(first: dateButton, second: sectionButton),
+            ],
+          );
+        },
       ),
     );
   }
@@ -258,9 +272,14 @@ class _SectionPickerSheetState extends State<_SectionPickerSheet> {
               for (final number in range.sections)
                 ClassroomSectionRange(start: number, end: number),
           ];
+    final isForm = ShuYoSheetPresentation.isFormSheetOf(context) ||
+        usesExpandedLayout(context);
     return SafeArea(
       top: false,
-      minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      bottom: !isForm,
+      minimum: isForm
+          ? const EdgeInsets.all(24)
+          : const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -272,7 +291,19 @@ class _SectionPickerSheetState extends State<_SectionPickerSheet> {
                   _selected.isEmpty ? null : () => setState(_selected.clear),
               child: const Text('清空'),
             ),
+            if (isForm) ...[
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: '关闭',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icon(Icons.close, size: 20, color: colors.textSecondary),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
           ]),
+          if (isForm) const SizedBox(height: 8),
           _ClassroomSegments(
             segments: const [
               ButtonSegment(
@@ -283,7 +314,7 @@ class _SectionPickerSheetState extends State<_SectionPickerSheet> {
             selected: _granularity,
             onChanged: (value) => setState(() => _granularity = value),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Flexible(
             child: SingleChildScrollView(
               child: LayoutBuilder(builder: (context, constraints) {
@@ -308,7 +339,7 @@ class _SectionPickerSheetState extends State<_SectionPickerSheet> {
               }),
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: isForm ? 16 : 8),
           FilledButton(
             onPressed: _selected.isEmpty
                 ? null

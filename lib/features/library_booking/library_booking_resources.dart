@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/theme/shuyo_theme.dart';
 
 const libraryRulesAsset = 'assets/library_booking/rules.md';
@@ -26,9 +27,14 @@ class _LibraryBookingInfoPageState extends State<LibraryBookingInfoPage> {
   late final Future<String> _content = rootBundle.loadString(widget.asset);
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.title)),
-        body: FutureBuilder<String>(
+  Widget build(BuildContext context) {
+    final bottomInset =
+        usesExpandedLayout(context) ? MediaQuery.paddingOf(context).bottom : 0.0;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<String>(
           future: _content,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
@@ -38,12 +44,14 @@ class _LibraryBookingInfoPageState extends State<LibraryBookingInfoPage> {
               return const Center(child: CircularProgressIndicator());
             }
             return ListView(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
+              padding: EdgeInsets.fromLTRB(20, 10, 20, 28 + bottomInset),
               children: _article(context, snapshot.data!),
             );
           },
         ),
-      );
+      ),
+    );
+  }
 
   List<Widget> _article(BuildContext context, String source) {
     final blocks = <Widget>[];
