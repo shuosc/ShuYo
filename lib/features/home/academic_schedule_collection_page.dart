@@ -6,6 +6,8 @@ import '../../data/models/academic_schedule_collection.dart';
 import '../../data/repositories/academic_schedule_repository.dart';
 import '../../data/services/academic_schedule_api_client.dart';
 import '../../data/services/academic_session_recovery.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/time_format.dart';
 
@@ -116,7 +118,9 @@ class _TermPickerState extends State<AcademicScheduleTermPicker> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+    final bottomPadding =
+        isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
     final years = <String, List<AcademicScheduleRecord>>{};
     for (final record in _records) {
       years.putIfAbsent(record.yearCode, () => []).add(record);
@@ -559,6 +563,8 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
       }
       rows.add(_recordTile(record));
     }
+    final bottomInset =
+        usesExpandedLayout(context) ? MediaQuery.paddingOf(context).bottom : 0.0;
     return Scaffold(
       appBar: AppBar(
         title: const Text('管理课表', style: _regularTextStyle),
@@ -577,7 +583,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(children: [
+          : ShuYoReadablePane(
+              maxWidth: ShuYoLayout.contentMaxWidth,
+              child: ListView(children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
                 child: Text('已保存 ${saved.length} 份课表',
@@ -669,8 +677,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
                     ),
                   ),
               ],
-              const SizedBox(height: 24),
+              SizedBox(height: 24 + bottomInset),
             ]),
+            ),
     );
   }
 }

@@ -8,6 +8,8 @@ import '../../data/repositories/academic_progress_repository.dart';
 import '../../data/repositories/academic_ranking_repository.dart';
 import '../../data/services/academic_progress_display_settings_service.dart';
 import '../../data/services/academic_schedule_api_client.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/theme/custom_background.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/widgets/empty_state.dart';
@@ -193,11 +195,13 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
   }
 
   Future<void> _openMoreMenu() async {
-    final action = await showModalBottomSheet<_ProgressMenuAction>(
+    final action = await showShuYoActionSheet<_ProgressMenuAction>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+        final bottomPadding =
+            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
         return SafeArea(
           top: false,
           bottom: false,
@@ -256,8 +260,9 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
 
   Future<void> _openDisplaySettings() async {
     final settings =
-        await showModalBottomSheet<({bool showGpa, bool showRanking})>(
+        await showShuYoAdaptiveSheet<({bool showGpa, bool showRanking})>(
       context: context,
+      maxWidth: 460,
       backgroundColor: Colors.transparent,
       builder: (context) => _ProgressDisplaySettingsSheet(
         showGpa: _showGpa,
@@ -282,30 +287,54 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
 
   @override
   Widget build(BuildContext context) {
+    final regular = usesExpandedLayout(context);
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('学业'),
-        actions: [
-          IconButton(
-            tooltip: '更多',
-            onPressed: _openMoreMenu,
-            icon: const Icon(Icons.more_horiz),
-          ),
-          const SizedBox(width: 2),
-        ],
-      ),
-      body: _body(),
+      appBar: regular
+          ? null
+          : AppBar(
+              automaticallyImplyLeading: false,
+              title: const Text('学业'),
+              actions: [
+                IconButton(
+                  tooltip: '更多',
+                  onPressed: _openMoreMenu,
+                  icon: const Icon(Icons.more_horiz),
+                ),
+                const SizedBox(width: 2),
+              ],
+            ),
+      body: _body(regular: regular),
     );
   }
 
-  Widget _body() {
+  Widget _buildInlineMoreButton(BuildContext context) {
+    return IconButton(
+      key: const ValueKey('progress-inline-more'),
+      tooltip: '更多',
+      onPressed: _openMoreMenu,
+      visualDensity: VisualDensity.compact,
+      icon: const Icon(Icons.more_horiz),
+    );
+  }
+
+  Widget _body({required bool regular}) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 3));
+      const spinner = Center(child: CircularProgressIndicator(strokeWidth: 3));
+      if (!regular) return spinner;
+      return Stack(
+        children: [
+          spinner,
+          Positioned(
+            top: 8,
+            right: ShuYoLayout.horizontalMargin(context) - 8,
+            child: _buildInlineMoreButton(context),
+          ),
+        ],
+      );
     }
     final progress = _progress;
     if (progress == null) {
-      return EmptyState(
+      final empty = EmptyState(
         icon: Icons.school_outlined,
         title: _loadError == null ? '还没有学业信息' : '读取学业信息失败',
         message: _loadError ?? '登录校园账户后查看',
@@ -315,18 +344,120 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
           label: Text(_refreshing ? '同步中...' : '同步学业信息'),
         ),
       );
+      if (!regular) return empty;
+      return Stack(
+        children: [
+          empty,
+          Positioned(
+            top: 8,
+            right: ShuYoLayout.horizontalMargin(context) - 8,
+            child: _buildInlineMoreButton(context),
+          ),
+        ],
+      );
     }
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-      children: [
-        _overview(progress),
-        const SizedBox(height: 22),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
-          child: Text('修读情况', style: Theme.of(context).textTheme.titleMedium),
-        ),
-        ..._treeRows(progress, '', 0),
-      ],
+    if (!regular) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: [
+          _overview(progress),
+          const SizedBox(height: 22),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+            child:
+                Text('修读情况', style: Theme.of(context).textTheme.titleMedium),
+          ),
+          ..._treeRows(progress, '', 0),
+        ],
+      );
+    }
+
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final hMargin = ShuYoLayout.horizontalMargin(context);
+        if (constraints.maxWidth >= 860) {
+          final summaryWidth =
+              (constraints.maxWidth * 0.34).clamp(320.0, 400.0);
+          return Row(
+            key: const ValueKey('progress-split-layout'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: summaryWidth,
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    hMargin,
+                    16,
+                    18,
+                    28 + bottomInset,
+                  ),
+                  children: [_overview(progress)],
+                ),
+              ),
+              VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: context.shuyoColors.border,
+              ),
+              Expanded(
+                child: ShuYoReadablePane(
+                  maxWidth: ShuYoLayout.contentMaxWidth,
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      24,
+                      12,
+                      hMargin,
+                      28 + bottomInset,
+                    ),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(2, 0, 0, 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '修读情况',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            _buildInlineMoreButton(context),
+                          ],
+                        ),
+                      ),
+                      ..._treeRows(progress, '', 0),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+        return ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              hMargin,
+              14,
+              hMargin,
+              28 + bottomInset,
+            ),
+            children: [
+              _overview(
+                progress,
+                trailingAction: _buildInlineMoreButton(context),
+              ),
+              const SizedBox(height: 22),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+                child: Text('修读情况',
+                    style: Theme.of(context).textTheme.titleMedium),
+              ),
+              ..._treeRows(progress, '', 0),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -686,7 +817,7 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
         _ => '其他',
       };
 
-  Widget _overview(AcademicProgress progress) {
+  Widget _overview(AcademicProgress progress, {Widget? trailingAction}) {
     final root = progress.mainNode;
     final earned = root?.earnedCredits;
     final required = root?.requiredCredits;
@@ -703,7 +834,20 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('学业总览', style: Theme.of(context).textTheme.titleMedium),
+            if (trailingAction == null)
+              Text('学业总览', style: Theme.of(context).textTheme.titleMedium)
+            else
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '学业总览',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  trailingAction,
+                ],
+              ),
             const SizedBox(height: 15),
             Row(
               children: [
@@ -841,49 +985,58 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
   }
 
   Future<void> _showCourseDetails(AcademicProgressCourse course) =>
-      showModalBottomSheet<void>(
+      showShuYoAdaptiveSheet<void>(
         context: context,
-        isScrollControlled: true,
+        maxWidth: 520,
         backgroundColor: Colors.transparent,
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width),
-        builder: (context) => SafeArea(
-          top: false,
-          bottom: false,
-          child: Container(
-            key: const ValueKey('progress-course-sheet'),
-            width: double.infinity,
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-            ),
-            decoration: BoxDecoration(
-              color: context.shuyoColors.surface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(20),
+        compactConstraints:
+            BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width),
+        builder: (context) {
+          final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+          final bottomInset =
+              isForm ? 0.0 : MediaQuery.viewPaddingOf(context).bottom;
+          return SafeArea(
+            top: false,
+            bottom: false,
+            child: Container(
+              key: const ValueKey('progress-course-sheet'),
+              width: double.infinity,
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.85,
               ),
-            ),
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  22,
-                  10,
-                  22,
-                  28 + MediaQuery.viewPaddingOf(context).bottom,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: context.shuyoColors.borderStrong,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
+              decoration: BoxDecoration(
+                color: context.shuyoColors.surface,
+                borderRadius: isForm
+                    ? null
+                    : const BorderRadius.vertical(
+                        top: Radius.circular(20),
                       ),
-                    ),
-                    const SizedBox(height: 20),
+              ),
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    22,
+                    isForm ? 22 : 10,
+                    22,
+                    (isForm ? 24 : 28) + bottomInset,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!isForm) ...[
+                        Center(
+                          child: Container(
+                            width: 36,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: context.shuyoColors.borderStrong,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
                     Text(course.name,
                         style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 8),
@@ -932,7 +1085,8 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
               ),
             ),
           ),
-        ),
+        );
+        },
       );
 
   Widget _detail(String label, String value) {
@@ -1008,7 +1162,9 @@ class _ProgressDisplaySettingsSheetState
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+    final bottomPadding =
+        isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
     return SafeArea(
       top: false,
       bottom: false,

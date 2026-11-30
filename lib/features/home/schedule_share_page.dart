@@ -10,6 +10,8 @@ import '../../data/repositories/academic_schedule_repository.dart';
 import '../../data/services/schedule_share_cache.dart';
 import '../../data/services/schedule_share_service.dart';
 import '../../data/services/student_identity_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../settings/student_identity_page.dart';
@@ -290,11 +292,13 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 
   Future<void> _openShareMore() async {
     _dismissImportFocus();
-    final selected = await showModalBottomSheet<bool>(
+    final selected = await showShuYoActionSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+        final bottomPadding =
+            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
         return SafeArea(
           top: false,
           bottom: false,
@@ -303,8 +307,9 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
             padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
             decoration: BoxDecoration(
               color: context.shuyoColors.surface,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(8)),
+              borderRadius: isForm
+                  ? BorderRadius.circular(18)
+                  : const BorderRadius.vertical(top: Radius.circular(8)),
             ),
             child: Material(
               type: MaterialType.transparency,
@@ -751,9 +756,12 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           const SizedBox(width: 2),
         ],
       ),
-      body: ListView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.all(16),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.fromLTRB(
+              16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
         children: [
           _shareControls(colors),
           const SizedBox(height: 20),
@@ -784,6 +792,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
               ),
             ),
         ],
+      ),
       ),
     );
   }
@@ -855,22 +864,31 @@ class _ScheduleComparePickerPageState extends State<ScheduleComparePickerPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('选择课表')),
-        body: ListView(children: [
-          _option(widget.subject.id, widget.subject.name,
-              enabled: true, locked: true),
-          if (widget.ownSchedule != null)
-            _option('own', '我的课表', enabled: _ownMatches),
-          for (final item in widget.imports)
-            if (item.id != widget.subject.id)
-              _option(item.id, item.name,
-                  enabled: item.termKey == widget.subject.termKey),
-        ]),
-        bottomNavigationBar: SafeArea(
+        body: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: ListView(children: [
+            _option(widget.subject.id, widget.subject.name,
+                enabled: true, locked: true),
+            if (widget.ownSchedule != null)
+              _option('own', '我的课表', enabled: _ownMatches),
+            for (final item in widget.imports)
+              if (item.id != widget.subject.id)
+                _option(item.id, item.name,
+                    enabled: item.termKey == widget.subject.termKey),
+          ]),
+        ),
+        bottomNavigationBar: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          shrinkWrapHeight: true,
+          child: SafeArea(
+            top: false,
             child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: FilledButton(
-              onPressed: _selected.isEmpty ? null : _compare,
-              child: const Text('比较')),
-        )),
+              padding: const EdgeInsets.all(16),
+              child: FilledButton(
+                  onPressed: _selected.isEmpty ? null : _compare,
+                  child: const Text('比较')),
+            ),
+          ),
+        ),
       );
 }

@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/academic_schedule.dart';
 import '../../shared/shuyo_text_styles.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/theme/shuyo_theme.dart';
 
 class ScheduleCourseEditorResult {
@@ -136,11 +138,14 @@ class _AcademicScheduleEditorPageState
             const SizedBox(width: 4),
           ],
         ),
-        body: Form(
-          key: _formKey,
-          child: ListView(
+        body: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: Form(
+            key: _formKey,
+            child: ListView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+            padding: EdgeInsets.fromLTRB(
+                16, 12, 16, 32 + MediaQuery.paddingOf(context).bottom),
             children: [
               TextFormField(
                 controller: _nameController,
@@ -205,6 +210,7 @@ class _AcademicScheduleEditorPageState
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -600,12 +606,16 @@ class _TimeEditorState extends State<_TimeEditor> {
 
   Future<void> _chooseWeeks() async {
     final selected = {...widget.value.weeks};
-    final result = await showModalBottomSheet<Set<int>>(
+    final result = await showShuYoAdaptiveSheet<Set<int>>(
       context: context,
-      isScrollControlled: true,
+      maxWidth: 480,
       builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) => SafeArea(
-          child: Padding(
+        builder: (context, setSheetState) {
+          final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+          return SafeArea(
+            top: false,
+            bottom: !isForm,
+            child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -697,7 +707,8 @@ class _TimeEditorState extends State<_TimeEditor> {
               ],
             ),
           ),
-        ),
+        );
+        },
       ),
     );
     if (result != null) {
@@ -707,8 +718,9 @@ class _TimeEditorState extends State<_TimeEditor> {
   }
 
   Future<void> _chooseSections() async {
-    final result = await showModalBottomSheet<List<int>>(
+    final result = await showShuYoAdaptiveSheet<List<int>>(
       context: context,
+      maxWidth: 460,
       backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (context) => _SectionPickerSheet(
         initialWeekday: widget.value.weekday,
@@ -771,7 +783,10 @@ class _SectionPickerSheetState extends State<_SectionPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
     return SafeArea(
+      top: false,
+      bottom: !isForm,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
         child: Column(
