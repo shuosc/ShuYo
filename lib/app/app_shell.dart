@@ -24,6 +24,7 @@ import '../data/models/campus_card.dart';
 import '../data/models/campus_card_snapshot.dart';
 import '../data/models/classroom.dart';
 import '../data/models/home_layout.dart';
+import '../data/repositories/academic_calendar_repository.dart';
 import '../data/repositories/academic_schedule_repository.dart';
 import '../data/repositories/academic_progress_repository.dart';
 import '../data/repositories/academic_ranking_repository.dart';
@@ -34,6 +35,7 @@ import '../data/repositories/client_backend_repository.dart';
 import '../data/repositories/course_review_repository.dart';
 import '../data/repositories/otp_token_repository.dart';
 import '../data/services/academic_account_store.dart';
+import '../data/services/academic_calendar_api_client.dart';
 import '../data/services/academic_native_auth_service.dart';
 import '../data/services/academic_profile_preferences.dart';
 import '../data/services/academic_auth_service.dart';
@@ -54,6 +56,7 @@ import '../data/services/there_booking_client.dart';
 import '../data/services/webvpn_session_store.dart';
 import '../features/auth/native_login_page.dart';
 import '../features/campus_map/campus_map_page.dart';
+import '../features/home/academic_calendar_page.dart';
 import '../features/home/academic_schedule_page.dart';
 import '../features/home/academic_progress_page.dart';
 import '../features/home/announcements_page.dart';
@@ -217,6 +220,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   bool _refreshingCampusCardFromHome = false;
   String _scheduleSummaryText = '正在读取课表...';
   String _announcementSummaryText = '正在读取通知公告...';
+  String _academicCalendarSummaryText = '查看学校校历';
   DateTime? _lastWebVpnStatusFetchAttempt;
   DateTime? _lastExitBackAt;
   WebVpnServiceStatus _webVpnServiceStatus =
@@ -246,6 +250,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final AcademicAuthService _academicAuthService =
       widget.academicAuthService ?? AcademicAuthService();
   late final AnnouncementRepository _announcementRepository;
+  final _academicCalendarRepository = AcademicCalendarRepository();
   late ClassroomRepository _classroomRepository;
   late final OtpTokenRepository _otpTokenRepository;
   final _clientSettingsService = ClientSettingsService();
@@ -358,6 +363,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _syncOnboardingAccountStatus();
     unawaited(_refreshScheduleSummaryQuietly());
     unawaited(_loadAnnouncementSummaryFromCache());
+    if (!widget.isDemo) {
+      unawaited(_loadAcademicCalendarSummaryFromCache());
+    }
     if (!widget.isDemo && (Platform.isAndroid || Platform.isIOS)) {
       _widgetClickSubscription = HomeWidget.widgetClicked.listen((uri) {
         if (uri?.scheme == 'shuyo' && uri?.host == 'schedule') {
@@ -452,6 +460,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _scheduleSummaryTimer?.cancel();
     _announcementSummaryTimer?.cancel();
+    _academicCalendarRepository.dispose();
     _widgetClickSubscription?.cancel();
     _directBookingClient?.dispose();
     _webVpnBookingClient?.dispose();
@@ -664,6 +673,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           ? () => _showSnack('正在获取课表，请稍后')
           : () => _selectTab(AppTab.schedule),
       onOpenAnnouncements: () => unawaited(_openAnnouncements()),
+      onOpenAcademicCalendar: () => unawaited(_openAcademicCalendar()),
       onOpenEmptyClassroom: () => unawaited(_openEmptyClassroom()),
       onOpenLibraryBooking: () => unawaited(_openLibraryBooking()),
       onOpenCampusCard: () => unawaited(_openCampusCard()),
@@ -685,6 +695,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           ? DemoDataBundle.previewTime
           : null,
       announcementContent: _announcementSummaryText,
+      academicCalendarContent: _academicCalendarSummaryText,
       isDemo: widget.isDemo,
     );
   }
@@ -1155,6 +1166,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _loadAcademicCalendarSummaryFromCache() async {
+    final calendar = await _academicCalendarRepository.loadCachedCalendar(
+      AcademicCalendarApiClient.currentEntry,
+    );
+    if (mounted && calendar != null) {
+      setState(() =>
+          _academicCalendarSummaryText = '查看 ${calendar.entry.displayTitle}');
+    }
+  }
+
   Future<void> _refreshAnnouncementSummaryQuietly() async {
     if (_loadingAnnouncementSummary) return;
     _loadingAnnouncementSummary = true;
@@ -1311,6 +1332,20 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (mounted) {
       unawaited(_loadAnnouncementSummaryFromCache());
       unawaited(_refreshAnnouncementSummaryQuietly());
+    }
+  }
+
+  Future<void> _openAcademicCalendar() async {
+    await Navigator.of(context).push<void>(
+      shuyoRoute(
+        builder: (_) => AcademicCalendarPage(
+          repository: _academicCalendarRepository,
+          isDemo: widget.isDemo,
+        ),
+      ),
+    );
+    if (mounted && !widget.isDemo) {
+      unawaited(_loadAcademicCalendarSummaryFromCache());
     }
   }
 

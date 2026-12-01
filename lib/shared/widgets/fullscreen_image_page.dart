@@ -1,6 +1,13 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/services/image_saver.dart';
+
+typedef ImageBytesLoader = Future<Uint8List> Function(
+  String url, {
+  required bool forceRefresh,
+});
 
 class FullscreenImagePage extends StatefulWidget {
   FullscreenImagePage({
@@ -8,10 +15,12 @@ class FullscreenImagePage extends StatefulWidget {
     String? url,
     List<String>? urls,
     this.initialIndex = 0,
+    this.imageBytesLoader,
   }) : urls = urls ?? (url == null ? const <String>[] : <String>[url]);
 
   final List<String> urls;
   final int initialIndex;
+  final ImageBytesLoader? imageBytesLoader;
 
   @override
   State<FullscreenImagePage> createState() => _FullscreenImagePageState();
@@ -67,9 +76,10 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
                         });
                       },
                       itemBuilder: (context, index) {
-                        return _ZoomableNetworkImage(
+                        return _ZoomableImage(
                           key: ValueKey(urls[index]),
                           url: urls[index],
+                          imageBytesLoader: widget.imageBytesLoader,
                           onSwipePrevious: _previousPage,
                           onSwipeNext: _nextPage,
                           onZoomChanged: (zoomed) {
@@ -184,6 +194,7 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
         );
       },
     );
+    if (!mounted) return;
     if (action == _ImageAction.saveCurrent) {
       await _saveImage(urls[_index]);
     } else if (action == _ImageAction.saveAll) {
@@ -197,7 +208,7 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('正在保存图片...')));
     try {
-      await ImageSaver.saveNetworkImage(url);
+      await _save(url);
       if (!mounted) {
         return;
       }
@@ -222,7 +233,7 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
     var saved = 0;
     for (final url in urls) {
       try {
-        await ImageSaver.saveNetworkImage(url);
+        await _save(url);
         saved++;
       } on Object {
         // 保存多图时不中断后续图片，最终给出汇总结果。
@@ -237,6 +248,16 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _save(String url) async {
+    final loader = widget.imageBytesLoader;
+    if (loader == null) {
+      await ImageSaver.saveNetworkImage(url);
+    } else {
+      final bytes = await loader(url, forceRefresh: false);
+      await ImageSaver.saveImageBytes(url, bytes);
+    }
   }
 
   void _previousPage() => _animateToPage(_index - 1);
@@ -300,25 +321,27 @@ class _ImageLoadError extends StatelessWidget {
   }
 }
 
-class _ZoomableNetworkImage extends StatefulWidget {
-  const _ZoomableNetworkImage({
+class _ZoomableImage extends StatefulWidget {
+  const _ZoomableImage({
     super.key,
     required this.url,
+    this.imageBytesLoader,
     required this.onZoomChanged,
     required this.onSwipePrevious,
     required this.onSwipeNext,
   });
 
   final String url;
+  final ImageBytesLoader? imageBytesLoader;
   final ValueChanged<bool> onZoomChanged;
   final VoidCallback onSwipePrevious;
   final VoidCallback onSwipeNext;
 
   @override
-  State<_ZoomableNetworkImage> createState() => _ZoomableNetworkImageState();
+  State<_ZoomableImage> createState() => _ZoomableImageState();
 }
 
-class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
+class _ZoomableImageState extends State<_ZoomableImage> {
   static const _pageSwipeThreshold = 72.0;
   static const _edgeTolerance = 2.0;
   static const _longImageViewportMultiplier = 1.22;
@@ -326,10 +349,11 @@ class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
   final _controller = TransformationController();
   late final ImageStreamListener _imageListener;
   ImageStream? _imageStream;
+  ImageProvider? _imageProvider;
   Size? _imageSize;
   Size? _viewportSize;
   int _reloadToken = 0;
-  bool _headersLoaded = false;
+  bool _sourceReady = false;
   bool _imageLoadFailed = false;
   bool _zoomed = false;
   bool _clamping = false;
@@ -356,27 +380,32 @@ class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
       }
     });
     _controller.addListener(_handleTransformChanged);
-    _loadCachedFile();
+    _loadImage();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_headersLoaded) {
+    if (_sourceReady) {
       _resolveImage();
     }
   }
 
   @override
-  void didUpdateWidget(covariant _ZoomableNetworkImage oldWidget) {
+  void didUpdateWidget(covariant _ZoomableImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) {
+    if (oldWidget.url != widget.url ||
+        oldWidget.imageBytesLoader != widget.imageBytesLoader) {
+      _reloadToken++;
+      _imageStream?.removeListener(_imageListener);
+      _imageStream = null;
+      _imageProvider = null;
       _imageSize = null;
-      _headersLoaded = false;
+      _sourceReady = false;
       _imageLoadFailed = false;
       _controller.value = Matrix4.identity();
       _setZoomed(false);
-      _loadCachedFile();
+      _loadImage();
     }
   }
 
@@ -394,7 +423,7 @@ class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
-        if (!_headersLoaded) {
+        if (!_sourceReady) {
           return const Center(
             child: CircularProgressIndicator(strokeWidth: 3),
           );
@@ -426,7 +455,7 @@ class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
               ? SizedBox(
                   width: longImageSize.width,
                   height: longImageSize.height,
-                  child: _networkImage(
+                  child: _buildImage(
                     width: longImageSize.width,
                     height: longImageSize.height,
                     fit: BoxFit.contain,
@@ -434,7 +463,7 @@ class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
                 )
               : SizedBox.expand(
                   child: Center(
-                    child: _networkImage(
+                    child: _buildImage(
                       width: double.infinity,
                       height: double.infinity,
                       fit: BoxFit.contain,
@@ -446,13 +475,13 @@ class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
     );
   }
 
-  Widget _networkImage({
+  Widget _buildImage({
     required double width,
     required double height,
     required BoxFit fit,
   }) {
-    return Image.network(
-      widget.url,
+    return Image(
+      image: _imageProvider!,
       key: ValueKey('${widget.url}:$_reloadToken'),
       width: width,
       height: height,
@@ -463,11 +492,11 @@ class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
   }
 
   void _resolveImage() {
-    if (!_headersLoaded) {
+    final provider = _imageProvider;
+    if (!_sourceReady || provider == null) {
       return;
     }
     final oldStream = _imageStream;
-    final provider = NetworkImage(widget.url);
     final newStream = provider.resolve(
       createLocalImageConfiguration(context),
     );
@@ -478,10 +507,30 @@ class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
     _imageStream = newStream..addListener(_imageListener);
   }
 
-  Future<void> _loadCachedFile() async {
-    if (!mounted) return;
+  Future<void> _loadImage({bool forceRefresh = false}) async {
+    final token = _reloadToken;
+    final loader = widget.imageBytesLoader;
+    final ImageProvider provider;
+    try {
+      if (loader == null) {
+        provider = NetworkImage(widget.url);
+      } else {
+        provider = MemoryImage(
+          await loader(widget.url, forceRefresh: forceRefresh),
+        );
+      }
+    } on Object {
+      if (!mounted || token != _reloadToken) return;
+      setState(() {
+        _sourceReady = true;
+        _imageLoadFailed = true;
+      });
+      return;
+    }
+    if (!mounted || token != _reloadToken) return;
     setState(() {
-      _headersLoaded = true;
+      _imageProvider = provider;
+      _sourceReady = true;
     });
     // The initial call happens in initState, before inherited MediaQuery data
     // may be read. didChangeDependencies resolves the first image; a deferred
@@ -492,22 +541,21 @@ class _ZoomableNetworkImageState extends State<_ZoomableNetworkImage> {
   }
 
   Future<void> _retry() async {
-    final provider = NetworkImage(widget.url);
-    await provider.evict();
-    if (!mounted) {
-      return;
-    }
+    final provider = _imageProvider;
+    final token = ++_reloadToken;
     _imageStream?.removeListener(_imageListener);
     _imageStream = null;
+    _imageProvider = null;
     _imageSize = null;
-    _headersLoaded = false;
+    _sourceReady = false;
     _imageLoadFailed = false;
     _zoomed = false;
-    _reloadToken++;
     _controller.value = Matrix4.identity();
     widget.onZoomChanged(false);
     setState(() {});
-    await _loadCachedFile();
+    await provider?.evict();
+    if (!mounted || token != _reloadToken) return;
+    await _loadImage(forceRefresh: true);
   }
 
   void _handleInteractionUpdate(ScaleUpdateDetails details) {

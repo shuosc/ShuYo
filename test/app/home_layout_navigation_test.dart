@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/app/app_shell.dart';
 import 'package:shuyo/data/models/home_layout.dart';
 import 'package:shuyo/data/services/client_settings_service.dart';
+import 'package:shuyo/features/home/academic_calendar_page.dart';
 import 'package:shuyo/features/home/home_layout_page.dart';
 import 'package:shuyo/features/onboarding/startup_onboarding.dart';
 import 'package:shuyo/shared/theme/shuyo_theme.dart';
@@ -32,6 +33,18 @@ void main() {
     ));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('the calendar module opens its route from the home layout',
+      (tester) async {
+    await pumpShell(tester);
+    final calendar =
+        find.byKey(const ValueKey('home-module:academic_calendar'));
+    await tester.ensureVisible(calendar);
+    await tester.tap(calendar);
+    await tester.pumpAndSettle();
+    expect(find.byType(AcademicCalendarPage), findsOneWidget);
+    expect(find.textContaining('退出演示模式'), findsOneWidget);
+  });
 
   testWidgets(
       'settings retains access to the persisted layout without a footer',

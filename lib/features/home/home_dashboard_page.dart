@@ -17,6 +17,7 @@ class HomeDashboardPage extends StatelessWidget {
     required this.onLogin,
     required this.onOpenAcademicSystem,
     required this.onOpenAnnouncements,
+    this.onOpenAcademicCalendar,
     required this.onOpenEmptyClassroom,
     this.onOpenLibraryBooking,
     this.onOpenCampusCard,
@@ -28,6 +29,7 @@ class HomeDashboardPage extends StatelessWidget {
     required this.todayCourseContent,
     this.coursePreviewDate,
     required this.announcementContent,
+    this.academicCalendarContent = '查看学校校历',
     this.layout,
     this.isDemo = false,
   });
@@ -39,6 +41,7 @@ class HomeDashboardPage extends StatelessWidget {
   final VoidCallback onLogin;
   final VoidCallback onOpenAcademicSystem;
   final VoidCallback onOpenAnnouncements;
+  final VoidCallback? onOpenAcademicCalendar;
   final VoidCallback onOpenEmptyClassroom;
   final VoidCallback? onOpenLibraryBooking;
   final VoidCallback? onOpenCampusCard;
@@ -50,6 +53,7 @@ class HomeDashboardPage extends StatelessWidget {
   final String todayCourseContent;
   final DateTime? coursePreviewDate;
   final String announcementContent;
+  final String academicCalendarContent;
   final HomeLayout? layout;
   final bool isDemo;
 
@@ -195,6 +199,13 @@ class HomeDashboardPage extends StatelessWidget {
           title: module.title,
           content: announcementContent,
           onTap: onOpenAnnouncements,
+        ),
+      HomeModule.academicCalendar => _HomeRow(
+          key: key,
+          icon: Icons.calendar_month_outlined,
+          title: module.title,
+          content: academicCalendarContent,
+          onTap: onOpenAcademicCalendar,
         ),
       HomeModule.emptyClassroom => _HomeRow(
           key: key,

@@ -10,6 +10,7 @@ void main() {
       'divider:overview-divider',
       'module:campus_card',
       'module:announcements',
+      'module:academic_calendar',
       'module:empty_classroom',
       'module:library_booking',
       'module:campus_map',
@@ -24,6 +25,7 @@ void main() {
     final moved = initial.move(1, initial.entries.length - 1);
     expect(moved.visibleGroups.first.modules, [
       HomeModule.announcements,
+      HomeModule.academicCalendar,
       HomeModule.emptyClassroom,
       HomeModule.libraryBooking,
       HomeModule.campusMap,
@@ -86,6 +88,7 @@ void main() {
     expect(layout.visibleGroups.first.modules, [
       HomeModule.todayCourse,
       HomeModule.announcements,
+      HomeModule.academicCalendar,
       HomeModule.emptyClassroom,
       HomeModule.libraryBooking,
       HomeModule.campusMap,
@@ -106,6 +109,7 @@ void main() {
       'divider:overview-divider',
       'divider:line',
       'module:announcements',
+      'module:academic_calendar',
       'module:empty_classroom',
       'module:library_booking',
       'module:campus_map',
@@ -113,6 +117,26 @@ void main() {
     final withoutLine = restored.removeDivider('line');
     expect(withoutLine.toJson(), initial.toJson());
     expect(withoutLine.entries.where((entry) => entry.isGroup), hasLength(2));
+  });
+
+  test('upgrading a saved layout inserts the calendar beside announcements',
+      () {
+    final previous = HomeLayout(HomeLayout.defaults()
+            .entries
+            .where((entry) => entry.module != HomeModule.academicCalendar))
+        .setEnabled(HomeModule.campusCard, false);
+    final restored = HomeLayout.fromJson(previous.toJson());
+    final announcements = restored.entries
+        .indexWhere((entry) => entry.module == HomeModule.announcements);
+    expect(restored.entries[announcements + 1].module,
+        HomeModule.academicCalendar);
+    expect(restored.entries[announcements + 1].enabled, isTrue);
+    expect(
+      restored.entries
+          .where((entry) => entry.module != HomeModule.academicCalendar)
+          .map((entry) => entry.toJson()),
+      previous.entries.map((entry) => entry.toJson()),
+    );
   });
 
   test('duplicate or malformed dividers do not duplicate keys or lose modules',

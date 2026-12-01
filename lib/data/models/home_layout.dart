@@ -2,6 +2,7 @@ enum HomeModule {
   todayCourse('today_course', '今日课程', 'overview'),
   campusCard('campus_card', '校园卡', 'overview'),
   announcements('announcements', '通知公告', 'overview'),
+  academicCalendar('academic_calendar', '校历', 'overview'),
   emptyClassroom('empty_classroom', '空教室', 'overview'),
   libraryBooking('library_booking', '图书馆预约', 'overview'),
   campusMap('campus_map', '校园地图', 'overview'),
@@ -127,8 +128,8 @@ class HomeLayout {
     }
     if (modules.isEmpty) return HomeLayout.defaults();
 
-    // Newly introduced modules join the end of their default group, while
-    // existing order and hidden modules remain intact.
+    // Newly introduced modules join their default group, while existing
+    // order and hidden modules remain intact.
     for (final module in HomeModule.values.where((m) => !modules.contains(m))) {
       final groupIndex = entries.indexWhere(
           (entry) => entry.isGroup && entry.groupId == module.defaultGroupId);
@@ -137,6 +138,15 @@ class HomeLayout {
         final nextGroup =
             entries.indexWhere((entry) => entry.isGroup, groupIndex + 1);
         if (nextGroup >= 0) insertAt = nextGroup;
+        if (module == HomeModule.academicCalendar) {
+          final announcements = entries.indexWhere(
+            (entry) => entry.module == HomeModule.announcements,
+            groupIndex + 1,
+          );
+          if (announcements >= 0 && announcements < insertAt) {
+            insertAt = announcements + 1;
+          }
+        }
       }
       entries.insert(insertAt, HomeLayoutEntry.module(module));
     }
