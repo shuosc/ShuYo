@@ -282,51 +282,51 @@ class _RateFeedbackComposerPageState extends State<RateFeedbackComposerPage> {
             final kinds = snapshot.data!.feedbackKinds;
             return ListView(
               padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
-            children: [
-              if (_targetText.isNotEmpty) ...[
-                Text('关联课程',
-                    style: ShuYoTextStyles.meta(color: colors.textTertiary)),
-                const SizedBox(height: 4),
-                Text(_targetText,
-                    style:
-                        ShuYoTextStyles.bodyCompact(color: colors.textPrimary)),
-                const SizedBox(height: 16),
-              ],
-              Text('反馈类型',
-                  style: ShuYoTextStyles.meta(color: colors.textTertiary)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final kind in kinds)
-                    ChoiceChip(
-                      label: Text(kind.label),
-                      selected: _kind == kind.key,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() => _kind = kind.key),
-                    ),
+              children: [
+                if (_targetText.isNotEmpty) ...[
+                  Text('关联课程',
+                      style: ShuYoTextStyles.meta(color: colors.textTertiary)),
+                  const SizedBox(height: 4),
+                  Text(_targetText,
+                      style: ShuYoTextStyles.bodyCompact(
+                          color: colors.textPrimary)),
+                  const SizedBox(height: 16),
                 ],
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _content,
-                minLines: 5,
-                maxLines: 10,
-                maxLength: 1000,
-                decoration: const InputDecoration(
-                  labelText: '内容',
-                  hintText: '例如：这门课还有一位老师没有列出，工号或姓名是……',
-                  alignLabelWithHint: true,
+                Text('反馈类型',
+                    style: ShuYoTextStyles.meta(color: colors.textTertiary)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final kind in kinds)
+                      ChoiceChip(
+                        label: Text(kind.label),
+                        selected: _kind == kind.key,
+                        showCheckmark: false,
+                        onSelected: (_) => setState(() => _kind = kind.key),
+                      ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: _submitting ? null : _submit,
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48)),
-                child: Text(_submitting ? '提交中...' : '提交'),
-              ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _content,
+                  minLines: 5,
+                  maxLines: 10,
+                  maxLength: 1000,
+                  decoration: const InputDecoration(
+                    labelText: '内容',
+                    hintText: '例如：这门课还有一位老师没有列出，工号或姓名是……',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: _submitting ? null : _submit,
+                  style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48)),
+                  child: Text(_submitting ? '提交中...' : '提交'),
+                ),
               ],
             );
           },
@@ -413,67 +413,68 @@ class _RateFeedbackDetailPageState extends State<RateFeedbackDetailPage> {
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
-          children: [
-            RateCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [
-                    Expanded(
-                      child: Text(ticket.kindLabel,
-                          style: ShuYoTextStyles.title(
-                              color: colors.textPrimary, size: 16)),
-                    ),
-                    _StatusTag(ticket: ticket),
-                  ]),
-                  if (ticket.targetText.isNotEmpty) ...[
+            children: [
+              RateCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text(ticket.kindLabel,
+                            style: ShuYoTextStyles.title(
+                                color: colors.textPrimary, size: 16)),
+                      ),
+                      _StatusTag(ticket: ticket),
+                    ]),
+                    if (ticket.targetText.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(ticket.targetText,
+                          style: ShuYoTextStyles.meta(
+                              color: colors.textSecondary)),
+                    ],
                     const SizedBox(height: 6),
-                    Text(ticket.targetText,
+                    Text('提交于 ${TimeFormat.compact(ticket.createdAt)}',
                         style:
-                            ShuYoTextStyles.meta(color: colors.textSecondary)),
+                            ShuYoTextStyles.meta(color: colors.textTertiary)),
+                    const SizedBox(height: 12),
+                    Text(ticket.content,
+                        style: ShuYoTextStyles.bodyCompact(
+                            color: colors.textSecondary)),
                   ],
-                  const SizedBox(height: 6),
-                  Text('提交于 ${TimeFormat.compact(ticket.createdAt)}',
-                      style: ShuYoTextStyles.meta(color: colors.textTertiary)),
-                  const SizedBox(height: 12),
-                  Text(ticket.content,
-                      style: ShuYoTextStyles.bodyCompact(
-                          color: colors.textSecondary)),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            const RateSectionTitle(title: '回复'),
-            if (ticket.replies.isEmpty)
-              Text('暂无回复',
-                  style: ShuYoTextStyles.meta(color: colors.textTertiary))
-            else
-              for (final reply in ticket.replies)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: RateCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('ShuYo · ${TimeFormat.compact(reply.createdAt)}',
-                            style: ShuYoTextStyles.meta(
-                                color: colors.textTertiary)),
-                        const SizedBox(height: 6),
-                        Text(reply.message,
-                            style: ShuYoTextStyles.bodyCompact(
-                                color: colors.textSecondary)),
-                      ],
+              const SizedBox(height: 16),
+              const RateSectionTitle(title: '回复'),
+              if (ticket.replies.isEmpty)
+                Text('暂无回复',
+                    style: ShuYoTextStyles.meta(color: colors.textTertiary))
+              else
+                for (final reply in ticket.replies)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: RateCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('ShuYo · ${TimeFormat.compact(reply.createdAt)}',
+                              style: ShuYoTextStyles.meta(
+                                  color: colors.textTertiary)),
+                          const SizedBox(height: 6),
+                          Text(reply.message,
+                              style: ShuYoTextStyles.bodyCompact(
+                                  color: colors.textSecondary)),
+                        ],
+                      ),
                     ),
                   ),
+              if (ticket.status != 'closed') ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _close,
+                  icon: const Icon(Icons.check_circle_outline),
+                  label: const Text('关闭这条反馈'),
                 ),
-            if (ticket.status != 'closed') ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _close,
-                icon: const Icon(Icons.check_circle_outline),
-                label: const Text('关闭这条反馈'),
-              ),
               ],
             ],
           ),

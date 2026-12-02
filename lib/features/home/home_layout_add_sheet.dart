@@ -115,8 +115,8 @@ Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
                           ),
                           title: Text(
                             module.title,
-                            style: ShuYoTextStyles.body(
-                                color: colors.textPrimary),
+                            style:
+                                ShuYoTextStyles.body(color: colors.textPrimary),
                           ),
                           trailing: Icon(
                             Icons.add_circle_outline,

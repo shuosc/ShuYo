@@ -28,8 +28,9 @@ class _LibraryBookingInfoPageState extends State<LibraryBookingInfoPage> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset =
-        usesExpandedLayout(context) ? MediaQuery.paddingOf(context).bottom : 0.0;
+    final bottomInset = usesExpandedLayout(context)
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
       body: ShuYoReadablePane(

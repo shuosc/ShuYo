@@ -137,60 +137,60 @@ class _WeComScanPageState extends State<WeComScanPage> {
           child: SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomInset),
             child: Column(
-            children: [
-              const SizedBox(height: 24),
-              Text(
-                '使用企业微信扫一扫',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '打开手机企业微信，点击右上角扫码，或点击下方按钮直接唤起企业微信。',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+              children: [
+                const SizedBox(height: 24),
+                Text(
+                  '使用企业微信扫一扫',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w600),
                 ),
-              ),
-              const SizedBox(height: 24),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  width: 220,
-                  height: 220,
-                  color: Colors.white,
-                  padding: const EdgeInsets.all(8),
-                  // 校园网较差时上游二维码图片常常加载失败，改为本地生成。
-                  child: QrImageView(
-                    data: widget.session.confirmUrl,
-                    padding: EdgeInsets.zero,
-                    backgroundColor: Colors.white,
-                    semanticsLabel: '企业微信登录二维码',
+                const SizedBox(height: 12),
+                Text(
+                  '打开手机企业微信，点击右上角扫码，或点击下方按钮直接唤起企业微信。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              _statusWidget(),
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: _launchingLink ? null : _openWeCom,
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('打开企业微信登录'),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '扫码确认后请返回本应用',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                const SizedBox(height: 24),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: 220,
+                    height: 220,
+                    color: Colors.white,
+                    padding: const EdgeInsets.all(8),
+                    // 校园网较差时上游二维码图片常常加载失败，改为本地生成。
+                    child: QrImageView(
+                      data: widget.session.confirmUrl,
+                      padding: EdgeInsets.zero,
+                      backgroundColor: Colors.white,
+                      semanticsLabel: '企业微信登录二维码',
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 24),
+                _statusWidget(),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: _launchingLink ? null : _openWeCom,
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('打开企业微信登录'),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '扫码确认后请返回本应用',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }

@@ -563,8 +563,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
       }
       rows.add(_recordTile(record));
     }
-    final bottomInset =
-        usesExpandedLayout(context) ? MediaQuery.paddingOf(context).bottom : 0.0;
+    final bottomInset = usesExpandedLayout(context)
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return Scaffold(
       appBar: AppBar(
         title: const Text('管理课表', style: _regularTextStyle),
@@ -586,99 +587,101 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
           : ShuYoReadablePane(
               maxWidth: ShuYoLayout.contentMaxWidth,
               child: ListView(children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-                child: Text('已保存 ${saved.length} 份课表',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.merge(_regularTextStyle)),
-              ),
-              if (selectTerm)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_selectingTerm) const LinearProgressIndicator(),
-                      FilledButton.tonalIcon(
-                        onPressed: _selectingTerm ? null : _selectGraduateTerm,
-                        icon: const Icon(Icons.calendar_month_outlined),
-                        label: const Text('按学期导入', style: _regularTextStyle),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                ValueListenableBuilder<ScheduleDiscoveryState>(
-                  valueListenable: widget.repository.discoveryState,
-                  builder: (context, state, _) {
-                    final discovering = _discovering || state.running;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (discovering) const LinearProgressIndicator(),
-                          if (!state.requiresLogin &&
-                              (state.running || state.message != null))
-                            Padding(
-                                padding: const EdgeInsets.only(top: 8),
-                                child: Text(state.description)),
-                          const SizedBox(height: 8),
-                          Wrap(spacing: 8, children: [
-                            FilledButton.tonalIcon(
-                              onPressed: discovering ? null : () => _discover(),
-                              icon: const Icon(Icons.search),
-                              label: const Text('查找其他课表',
-                                  style: _regularTextStyle),
-                            ),
-                            if (failed.isNotEmpty)
-                              TextButton(
-                                onPressed: discovering
-                                    ? null
-                                    : () => _discover(failedOnly: true),
-                                child: Text('重试失败项（${failed.length}）',
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                  child: Text('已保存 ${saved.length} 份课表',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.merge(_regularTextStyle)),
+                ),
+                if (selectTerm)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_selectingTerm) const LinearProgressIndicator(),
+                        FilledButton.tonalIcon(
+                          onPressed:
+                              _selectingTerm ? null : _selectGraduateTerm,
+                          icon: const Icon(Icons.calendar_month_outlined),
+                          label: const Text('按学期导入', style: _regularTextStyle),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  ValueListenableBuilder<ScheduleDiscoveryState>(
+                    valueListenable: widget.repository.discoveryState,
+                    builder: (context, state, _) {
+                      final discovering = _discovering || state.running;
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (discovering) const LinearProgressIndicator(),
+                            if (!state.requiresLogin &&
+                                (state.running || state.message != null))
+                              Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Text(state.description)),
+                            const SizedBox(height: 8),
+                            Wrap(spacing: 8, children: [
+                              FilledButton.tonalIcon(
+                                onPressed:
+                                    discovering ? null : () => _discover(),
+                                icon: const Icon(Icons.search),
+                                label: const Text('查找其他课表',
                                     style: _regularTextStyle),
                               ),
-                            if (state.running)
-                              TextButton(
-                                onPressed: widget.repository.pauseDiscovery,
-                                child:
-                                    const Text('暂停', style: _regularTextStyle),
-                              ),
-                          ]),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              const Divider(),
-              if (saved.isEmpty)
-                Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(selectTerm
-                        ? '尚未保存课表，可以选择有课的学期导入。'
-                        : '尚未发现课表，可点击上方按钮查找。')),
-              ...rows,
-              if (failed.isNotEmpty) ...[
-                const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 20, 20, 4),
-                    child: Text('检查失败')),
-                for (final record in failed)
-                  ListTile(
-                    title: Text(record.displayName),
-                    subtitle: Text(record.lastError ?? '可重试这一学期'),
-                    trailing: IconButton(
-                      tooltip: '重试 ${record.displayName}',
-                      icon: const Icon(Icons.refresh),
-                      onPressed: () => _update(record),
-                    ),
+                              if (failed.isNotEmpty)
+                                TextButton(
+                                  onPressed: discovering
+                                      ? null
+                                      : () => _discover(failedOnly: true),
+                                  child: Text('重试失败项（${failed.length}）',
+                                      style: _regularTextStyle),
+                                ),
+                              if (state.running)
+                                TextButton(
+                                  onPressed: widget.repository.pauseDiscovery,
+                                  child: const Text('暂停',
+                                      style: _regularTextStyle),
+                                ),
+                            ]),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-              ],
-              SizedBox(height: 24 + bottomInset),
-            ]),
+                const Divider(),
+                if (saved.isEmpty)
+                  Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(selectTerm
+                          ? '尚未保存课表，可以选择有课的学期导入。'
+                          : '尚未发现课表，可点击上方按钮查找。')),
+                ...rows,
+                if (failed.isNotEmpty) ...[
+                  const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 20, 20, 4),
+                      child: Text('检查失败')),
+                  for (final record in failed)
+                    ListTile(
+                      title: Text(record.displayName),
+                      subtitle: Text(record.lastError ?? '可重试这一学期'),
+                      trailing: IconButton(
+                        tooltip: '重试 ${record.displayName}',
+                        icon: const Icon(Icons.refresh),
+                        onPressed: () => _update(record),
+                      ),
+                    ),
+                ],
+                SizedBox(height: 24 + bottomInset),
+              ]),
             ),
     );
   }

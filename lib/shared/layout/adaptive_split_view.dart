@@ -99,14 +99,16 @@ class ShuYoSplitEmptyState extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: ShuYoTextStyles.sectionTitle(color: colors.textSecondary),
+                style:
+                    ShuYoTextStyles.sectionTitle(color: colors.textSecondary),
               ),
               if (subtitle != null) ...[
                 const SizedBox(height: 6),
                 Text(
                   subtitle!,
                   textAlign: TextAlign.center,
-                  style: ShuYoTextStyles.bodyCompact(color: colors.textTertiary),
+                  style:
+                      ShuYoTextStyles.bodyCompact(color: colors.textTertiary),
                 ),
               ],
             ],

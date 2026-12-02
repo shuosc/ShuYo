@@ -36,8 +36,9 @@ class _StudentIdentityPageState extends State<StudentIdentityPage> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset =
-        usesExpandedLayout(context) ? MediaQuery.paddingOf(context).bottom : 0.0;
+    final bottomInset = usesExpandedLayout(context)
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return Scaffold(
       appBar: AppBar(title: const Text('认证状态')),
       body: ShuYoReadablePane(
@@ -53,8 +54,9 @@ class _StudentIdentityPageState extends State<StudentIdentityPage> {
             return ListView(
               padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
               children: [
-                Text(
-                    session == null ? '未认证' : '已认证 · ${session.maskedStudentId}'),
+                Text(session == null
+                    ? '未认证'
+                    : '已认证 · ${session.maskedStudentId}'),
                 if (session == null) ...[
                   const SizedBox(height: 20),
                   FilledButton(

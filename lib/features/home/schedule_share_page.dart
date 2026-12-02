@@ -762,37 +762,37 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsets.fromLTRB(
               16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
-        children: [
-          _shareControls(colors),
-          const SizedBox(height: 20),
-          for (final item in _imports)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Material(
-                color: colors.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.border),
-                ),
-                child: ListTile(
-                  title: Text(item.name),
-                  onTap: () => _openImported(item),
-                  trailing: PopupMenuButton<String>(
-                    tooltip: '更多',
-                    onOpened: _dismissImportFocus,
-                    color: colors.surface,
-                    surfaceTintColor: Colors.transparent,
-                    onSelected: (action) => _itemAction(item, action),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'rename', child: Text('重命名')),
-                      PopupMenuItem(value: 'delete', child: Text('删除')),
-                    ],
+          children: [
+            _shareControls(colors),
+            const SizedBox(height: 20),
+            for (final item in _imports)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
+                  color: colors.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: colors.border),
+                  ),
+                  child: ListTile(
+                    title: Text(item.name),
+                    onTap: () => _openImported(item),
+                    trailing: PopupMenuButton<String>(
+                      tooltip: '更多',
+                      onOpened: _dismissImportFocus,
+                      color: colors.surface,
+                      surfaceTintColor: Colors.transparent,
+                      onSelected: (action) => _itemAction(item, action),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'rename', child: Text('重命名')),
+                        PopupMenuItem(value: 'delete', child: Text('删除')),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }

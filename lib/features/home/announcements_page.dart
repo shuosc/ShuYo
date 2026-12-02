@@ -248,7 +248,8 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
                 index: index,
                 item: item,
                 repository: widget.repository,
-                initialPreviewReady: loaded.initialPreviews.containsKey(item.url),
+                initialPreviewReady:
+                    loaded.initialPreviews.containsKey(item.url),
                 initialPreview: loaded.initialPreviews[item.url],
                 split: split,
                 selected: selected,
@@ -577,7 +578,8 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
   Future<AnnouncementDetail>? _future;
   final Map<String, AnnouncementDetail> _loadedDetails = {};
 
-  String _detailKey(AnnouncementListItem item) => '${item.sourceId}|${item.url}';
+  String _detailKey(AnnouncementListItem item) =>
+      '${item.sourceId}|${item.url}';
 
   @override
   void didChangeDependencies() {

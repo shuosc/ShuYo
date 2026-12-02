@@ -137,8 +137,9 @@ class _ThirdPartyLicensesPageState extends State<ThirdPartyLicensesPage> {
       ];
     }
     final colors = context.shuyoColors;
-    final bottomInset =
-        usesExpandedLayout(context) ? MediaQuery.paddingOf(context).bottom : 0.0;
+    final bottomInset = usesExpandedLayout(context)
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return [
       SliverPadding(
         padding: EdgeInsets.fromLTRB(20, 8, 20, 32 + bottomInset),
@@ -306,40 +307,41 @@ class _PackageLicensePageState extends State<_PackageLicensePage> {
                   controller: controller,
                   primary: false,
                   padding: EdgeInsets.fromLTRB(20, 8, 20, 32 + bottomInset),
-                itemCount: paragraphs.length + 1,
-                itemBuilder: (context, index) {
-                  if (index == 0) {
+                  itemCount: paragraphs.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          '${widget.package.entries.length} 项许可',
+                          style: ShuYoTextStyles.meta(
+                            color: context.shuyoColors.textTertiary,
+                          ),
+                        ),
+                      );
+                    }
+                    final paragraph = paragraphs[index - 1];
+                    if (paragraph == null) return const Divider(height: 32);
+                    final centered =
+                        paragraph.indent == LicenseParagraph.centeredIndent;
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        '${widget.package.entries.length} 项许可',
-                        style: ShuYoTextStyles.meta(
-                          color: context.shuyoColors.textTertiary,
+                      padding: EdgeInsetsDirectional.only(
+                        top: centered ? 16 : 8,
+                        start: centered ? 0 : 16.0 * paragraph.indent,
+                      ),
+                      child: SelectableText(
+                        paragraph.text,
+                        textAlign:
+                            centered ? TextAlign.center : TextAlign.start,
+                        style: ShuYoTextStyles.bodyCompact(
+                          color: context.shuyoColors.textPrimary,
+                          height: 1.5,
+                          weight: centered ? FontWeight.w600 : FontWeight.w400,
                         ),
                       ),
                     );
-                  }
-                  final paragraph = paragraphs[index - 1];
-                  if (paragraph == null) return const Divider(height: 32);
-                  final centered =
-                      paragraph.indent == LicenseParagraph.centeredIndent;
-                  return Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      top: centered ? 16 : 8,
-                      start: centered ? 0 : 16.0 * paragraph.indent,
-                    ),
-                    child: SelectableText(
-                      paragraph.text,
-                      textAlign: centered ? TextAlign.center : TextAlign.start,
-                      style: ShuYoTextStyles.bodyCompact(
-                        color: context.shuyoColors.textPrimary,
-                        height: 1.5,
-                        weight: centered ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                  );
-                },
-              ),
+                  },
+                ),
               );
             },
           ),

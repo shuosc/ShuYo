@@ -82,9 +82,11 @@ void main() {
     expect(servicesCard, findsOneWidget);
     expect(tester.getTopLeft(overviewCard).dy,
         lessThan(tester.getTopLeft(servicesCard).dy));
-    expect((tester.getTopLeft(overviewCard).dx -
-            tester.getTopLeft(servicesCard).dx)
-        .abs(), lessThan(1));
+    expect(
+        (tester.getTopLeft(overviewCard).dx -
+                tester.getTopLeft(servicesCard).dx)
+            .abs(),
+        lessThan(1));
 
     // Landscape iPad -> 2 columns side-by-side.
     tester.view.physicalSize = const Size(1194, 834);
@@ -138,7 +140,8 @@ void main() {
     await tester.longPress(find.text('今日课程'));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('hide-module:today_course')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('hide-module:today_course')), findsNothing);
     expect(find.byKey(const ValueKey('home-compact-edit-bar')), findsNothing);
   });
 
@@ -160,8 +163,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('home-compact-edit-bar')), findsNothing);
-    expect(find.byKey(const ValueKey('hide-module:today_course')),
-        findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('hide-module:today_course')), findsOneWidget);
 
     // Module navigation taps are disabled in edit mode.
     await tester.tap(find.text('今日课程'));
@@ -193,7 +196,8 @@ void main() {
     expect(tester.getSize(dividerRow).height, greaterThanOrEqualTo(44));
     expect(find.text('分割线'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('remove-divider:overview-divider')));
+    await tester
+        .tap(find.byKey(const ValueKey('remove-divider:overview-divider')));
     await tester.pumpAndSettle();
     expect(dividerRow, findsNothing);
   });
@@ -262,8 +266,8 @@ void main() {
     expect(find.byKey(const ValueKey('pinned-card-header:overview')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('delete-group:overview')), findsNothing);
-    expect(find.byKey(const ValueKey('card-drag-handle:overview')),
-        findsNothing);
+    expect(
+        find.byKey(const ValueKey('card-drag-handle:overview')), findsNothing);
     expect(find.byKey(const ValueKey('delete-group:services')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('card-drag-handle:services')),
@@ -303,7 +307,8 @@ void main() {
     await gesture
         .moveTo(Offset(overviewRect.center.dx, overviewRect.bottom + 24));
     await tester.pump(const Duration(milliseconds: 80));
-    expect(find.byKey(const ValueKey('tactile-drop-hint-line')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('tactile-drop-hint-line')), findsOneWidget);
     await gesture.up();
     await tester.pumpAndSettle();
 
@@ -403,8 +408,7 @@ void main() {
     final servicesRect = tester.getRect(servicesCard);
     final gesture = await tester.startGesture(tester.getCenter(extraHeader));
     await tester.pump(const Duration(milliseconds: 60));
-    await gesture
-        .moveTo(Offset(servicesRect.center.dx, servicesRect.top + 12));
+    await gesture.moveTo(Offset(servicesRect.center.dx, servicesRect.top + 12));
     await tester.pump(const Duration(milliseconds: 80));
     await gesture.up();
     await tester.pumpAndSettle();
@@ -460,7 +464,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('landscape edit mode shows empty column drop zone and accepts drops',
+  testWidgets(
+      'landscape edit mode shows empty column drop zone and accepts drops',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(1194, 834);
@@ -498,7 +503,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Escape cancels active pointer drag on Home without layout mutation',
+  testWidgets(
+      'Escape cancels active pointer drag on Home without layout mutation',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(1194, 834);
@@ -520,7 +526,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     await gesture.moveTo(tester.getCenter(targetModule));
     await tester.pump(const Duration(milliseconds: 60));
-    expect(find.byKey(const ValueKey('tactile-drop-hint-line')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('tactile-drop-hint-line')), findsOneWidget);
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
@@ -647,9 +654,13 @@ void main() {
 
     expect(scrollableState.position.pixels, 0.0);
     expect(
-      tester.getTopLeft(find.byKey(const ValueKey('home-module:today_course'))).dy,
+      tester
+          .getTopLeft(find.byKey(const ValueKey('home-module:today_course')))
+          .dy,
       greaterThan(
-        tester.getTopLeft(find.byKey(const ValueKey('home-module:campus_card'))).dy,
+        tester
+            .getTopLeft(find.byKey(const ValueKey('home-module:campus_card')))
+            .dy,
       ),
     );
 

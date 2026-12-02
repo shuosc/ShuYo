@@ -571,12 +571,13 @@ void main() {
         findsOneWidget);
     await tester.tap(find.text('查看历史预约'));
     await pumpBookingPage(tester);
-    expect(find.byKey(const ValueKey('booking-history-refresh')),
-        findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('booking-history-refresh')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('portrait iPad renders readable single-column layout without overflow',
+  testWidgets(
+      'portrait iPad renders readable single-column layout without overflow',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(834, 1194);
@@ -591,13 +592,14 @@ void main() {
     ));
     await pumpBookingPage(tester);
 
-    expect(find.byKey(const ValueKey('library-booking-ipad-home')),
-        findsNothing);
+    expect(
+        find.byKey(const ValueKey('library-booking-ipad-home')), findsNothing);
     expect(find.byKey(const ValueKey('home-venue-library')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('iOS step transitions use CupertinoPageTransition like shuyoRoute',
+  testWidgets(
+      'iOS step transitions use CupertinoPageTransition like shuyoRoute',
       (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

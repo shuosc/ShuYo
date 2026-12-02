@@ -297,97 +297,99 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottomInset),
-              children: [
-                _Section(
-                  title: '反馈信息',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              ticket.title,
-                              style: ShuYoTextStyles.title(
-                                color: colors.textPrimary,
-                                size: 16,
-                                height: 1.24,
-                                weight: FontWeight.w500,
+                children: [
+                  _Section(
+                    title: '反馈信息',
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                ticket.title,
+                                style: ShuYoTextStyles.title(
+                                  color: colors.textPrimary,
+                                  size: 16,
+                                  height: 1.24,
+                                  weight: FontWeight.w500,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          _StatusBadge(status: ticket.status),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _MetaRow(
-                          label: '提交时间',
-                          value: TimeFormat.compact(ticket.createdAt)),
-                      const SizedBox(height: 8),
-                      _MetaRow(
-                        label: '最近更新',
-                        value: TimeFormat.compact(ticket.updatedAt),
-                      ),
-                      const SizedBox(height: 8),
-                      _MetaRow(
-                        label: '客户端版本',
-                        value: _visibleVersion(ticket.appVersion),
-                      ),
-                      if (ticket.contact.trim().isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        _MetaRow(label: '联系方式', value: ticket.contact),
-                      ],
-                    ],
-                  ),
-                ),
-                if (ticket.lookupToken.isEmpty &&
-                    ticket.status != 'closed') ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: _refreshing ? null : () => _close(ticket),
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('关闭这条反馈'),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                _Section(
-                  title: '内容',
-                  child: Text(
-                    ticket.content,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 14.5,
-                      height: 1.46,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                _Section(
-                  title: '回复',
-                  child: ticket.replies.isEmpty
-                      ? Text(
-                          '暂无回复',
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 13.5,
-                          ),
-                        )
-                      : Column(
-                          children: [
-                            for (var i = 0; i < ticket.replies.length; i++) ...[
-                              _ReplyTile(reply: ticket.replies[i]),
-                              if (i != ticket.replies.length - 1)
-                                const SizedBox(height: 10),
-                            ],
+                            const SizedBox(width: 10),
+                            _StatusBadge(status: ticket.status),
                           ],
                         ),
-                ),
-              ],
-            ),
-          );
-        },
+                        const SizedBox(height: 12),
+                        _MetaRow(
+                            label: '提交时间',
+                            value: TimeFormat.compact(ticket.createdAt)),
+                        const SizedBox(height: 8),
+                        _MetaRow(
+                          label: '最近更新',
+                          value: TimeFormat.compact(ticket.updatedAt),
+                        ),
+                        const SizedBox(height: 8),
+                        _MetaRow(
+                          label: '客户端版本',
+                          value: _visibleVersion(ticket.appVersion),
+                        ),
+                        if (ticket.contact.trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          _MetaRow(label: '联系方式', value: ticket.contact),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (ticket.lookupToken.isEmpty &&
+                      ticket.status != 'closed') ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _refreshing ? null : () => _close(ticket),
+                      icon: const Icon(Icons.check_circle_outline),
+                      label: const Text('关闭这条反馈'),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  _Section(
+                    title: '内容',
+                    child: Text(
+                      ticket.content,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 14.5,
+                        height: 1.46,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  _Section(
+                    title: '回复',
+                    child: ticket.replies.isEmpty
+                        ? Text(
+                            '暂无回复',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 13.5,
+                            ),
+                          )
+                        : Column(
+                            children: [
+                              for (var i = 0;
+                                  i < ticket.replies.length;
+                                  i++) ...[
+                                _ReplyTile(reply: ticket.replies[i]),
+                                if (i != ticket.replies.length - 1)
+                                  const SizedBox(height: 10),
+                              ],
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

@@ -700,6 +700,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
                 await _refresh(interactive: true, pullToRefresh: true);
               }
             }
+
             final chartWidget = CampusCardSpendingChart(
               bills: _chartBills,
               endDate: _chartEndDate,
@@ -719,8 +720,8 @@ class _CampusCardPageState extends State<CampusCardPage> {
               child: TextButton(
                 key: const ValueKey('campus-card-history'),
                 onPressed: _loggingIn ? null : _openHistory,
-                style: TextButton.styleFrom(
-                    foregroundColor: colors.textSecondary),
+                style:
+                    TextButton.styleFrom(foregroundColor: colors.textSecondary),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -745,8 +746,8 @@ class _CampusCardPageState extends State<CampusCardPage> {
                       onRefresh: refresh,
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
-                            24, 16, 20, 28 + bottomInset),
+                        padding:
+                            EdgeInsets.fromLTRB(24, 16, 20, 28 + bottomInset),
                         children: [
                           Semantics(
                             header: true,

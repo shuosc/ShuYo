@@ -53,8 +53,7 @@ class _RatePublishPageState extends State<RatePublishPage> {
           body: ShuYoReadablePane(
             maxWidth: ShuYoLayout.contentMaxWidth,
             child: snapshot.connectionState != ConnectionState.done
-                ? const Center(
-                    child: CircularProgressIndicator(strokeWidth: 3))
+                ? const Center(child: CircularProgressIndicator(strokeWidth: 3))
                 : snapshot.hasError || questions.isEmpty
                     ? RateLoadError(
                         error: snapshot.error,
@@ -388,7 +387,8 @@ class _RateEditReviewPageState extends State<RateEditReviewPage> {
                   if (question.displayDescription.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(question.displayDescription,
-                        style: ShuYoTextStyles.meta(color: colors.textTertiary)),
+                        style:
+                            ShuYoTextStyles.meta(color: colors.textTertiary)),
                   ],
                   const SizedBox(height: 10),
                   if (question.isOverall)

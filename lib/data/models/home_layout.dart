@@ -311,8 +311,8 @@ class HomeLayout {
   /// Removes [groupId] only if it has no enabled modules. Stray dividers inside
   /// the empty group are removed too, while hidden modules are preserved.
   HomeLayout removeEmptyGroup(String groupId) {
-    final start =
-        entries.indexWhere((entry) => entry.isGroup && entry.groupId == groupId);
+    final start = entries
+        .indexWhere((entry) => entry.isGroup && entry.groupId == groupId);
     if (start < 0) return this;
     final nextGroup = entries.indexWhere((entry) => entry.isGroup, start + 1);
     final end = nextGroup < 0 ? entries.length : nextGroup;
@@ -338,8 +338,8 @@ class HomeLayout {
       return this;
     }
     final updated = entries.toList();
-    final start =
-        updated.indexWhere((entry) => entry.isGroup && entry.groupId == groupId);
+    final start = updated
+        .indexWhere((entry) => entry.isGroup && entry.groupId == groupId);
     final int insertAt;
     if (start >= 0) {
       final nextGroup = updated.indexWhere((entry) => entry.isGroup, start + 1);

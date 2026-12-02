@@ -236,39 +236,39 @@ class _RateCollegePageState extends State<RateCollegePage> {
             return ListView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
-            children: [
-              TextField(
-                controller: _filter,
-                decoration: const InputDecoration(
-                  hintText: '筛选本学院课程',
-                  prefixIcon: Icon(Icons.filter_list),
+              children: [
+                TextField(
+                  controller: _filter,
+                  decoration: const InputDecoration(
+                    hintText: '筛选本学院课程',
+                    prefixIcon: Icon(Icons.filter_list),
+                  ),
+                  onChanged: (_) => setState(() {}),
                 ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              if (courses.isEmpty)
-                const EmptyState(
-                  icon: Icons.search_off,
-                  title: '没有匹配的课程',
-                  message: '换个关键词试试。',
-                )
-              else
-                RateListCard(children: [
-                  for (final course in courses)
-                    RateListTile(
-                      title: course.course.name,
-                      subtitle:
-                          '${course.course.id} · ${course.teacherCount} 位教师',
-                      average: course.average,
-                      count: course.reviewCount,
-                      onTap: () => openRateCourse(
-                          context, widget.repository, course.course.id),
-                    ),
-                ]),
-            ],
-          );
-        },
-      ),
+                const SizedBox(height: 12),
+                if (courses.isEmpty)
+                  const EmptyState(
+                    icon: Icons.search_off,
+                    title: '没有匹配的课程',
+                    message: '换个关键词试试。',
+                  )
+                else
+                  RateListCard(children: [
+                    for (final course in courses)
+                      RateListTile(
+                        title: course.course.name,
+                        subtitle:
+                            '${course.course.id} · ${course.teacherCount} 位教师',
+                        average: course.average,
+                        count: course.reviewCount,
+                        onTap: () => openRateCourse(
+                            context, widget.repository, course.course.id),
+                      ),
+                  ]),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

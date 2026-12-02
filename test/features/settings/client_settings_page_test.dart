@@ -909,7 +909,8 @@ void main() {
       );
 
       // Single unified top bar (no outer Scaffold AppBar stacked above detail AppBar).
-      final outerScaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      final outerScaffold =
+          tester.widget<Scaffold>(find.byType(Scaffold).first);
       expect(outerScaffold.appBar, isNull);
       expect(find.byType(AppBar), findsOneWidget);
       final leftHeaderCenterY = tester.getCenter(find.text('设置')).dy;
@@ -947,7 +948,8 @@ void main() {
       expect(sidebarInkWell.splashFactory, NoSplash.splashFactory);
       expect(sidebarInkWell.splashColor, Colors.transparent);
       expect(
-        find.descendant(of: masterList, matching: find.byType(AnimatedContainer)),
+        find.descendant(
+            of: masterList, matching: find.byType(AnimatedContainer)),
         findsNothing,
       );
 
@@ -983,8 +985,8 @@ void main() {
       );
 
       // Switching to another section snaps selection cleanly in 1 frame with zero dual-grey flash.
-      await tester
-          .tap(find.byKey(const ValueKey('settings-split-item-startupDisplay')));
+      await tester.tap(
+          find.byKey(const ValueKey('settings-split-item-startupDisplay')));
       await tester.pump();
       final selectedStartupBox = tester.widget<DecoratedBox>(
         find.descendant(
@@ -1015,7 +1017,8 @@ void main() {
         'about',
         'theme',
       ]) {
-        await tester.tap(find.byKey(ValueKey('settings-split-item-$sectionKey')));
+        await tester
+            .tap(find.byKey(ValueKey('settings-split-item-$sectionKey')));
         await tester.pump();
         expect(find.byType(AppBar), findsOneWidget);
         expect(
@@ -1101,7 +1104,8 @@ Future<void> _pumpSettings(
 }) async {
   final controller = webVpnController ?? StartupOnboardingController();
   if (webVpnController == null) addTearDown(controller.dispose);
-  final theme = themeId == 'default' ? null : ShuYoThemes.byId(themeId).themeData();
+  final theme =
+      themeId == 'default' ? null : ShuYoThemes.byId(themeId).themeData();
   await tester.pumpWidget(
     MaterialApp(
       theme: theme,

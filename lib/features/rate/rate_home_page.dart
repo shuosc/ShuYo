@@ -1010,7 +1010,8 @@ class _RecentFeedCard extends StatelessWidget {
         children: [
           for (var i = 0; i < units.length; i++) ...[
             if (i > 0)
-              Divider(height: 1, thickness: 1, color: colors.border, indent: 14),
+              Divider(
+                  height: 1, thickness: 1, color: colors.border, indent: 14),
             InkWell(
               onTap: () => onTap(units[i]),
               child: Padding(

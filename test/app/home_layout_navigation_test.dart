@@ -19,9 +19,8 @@ void main() {
     addTearDown(controller.dispose);
     final baseTheme = ShuYoThemes.byId(ShuYoThemes.defaultId).themeData();
     await tester.pumpWidget(MaterialApp(
-      theme: platform == null
-          ? baseTheme
-          : baseTheme.copyWith(platform: platform),
+      theme:
+          platform == null ? baseTheme : baseTheme.copyWith(platform: platform),
       home: AppShell(
         initialWebVpnEnabled: false,
         selectedThemeId: ShuYoThemes.defaultId,
@@ -97,7 +96,8 @@ void main() {
     // Re-open, confirm discarded module is still present, hide it and tap 完成.
     await tester.tap(find.text('首页布局'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('hide-module:campus_card')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('hide-module:campus_card')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('hide-module:campus_card')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('home-edit-done-button')));
@@ -151,7 +151,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     await pumpShell(tester, platform: TargetPlatform.iOS);
-    expect(find.byKey(const ValueKey('home-module:campus_card')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('home-module:campus_card')), findsOneWidget);
 
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();

@@ -844,8 +844,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
             behavior: HitTestBehavior.opaque,
             onVerticalDragUpdate:
                 _accountManagerMode ? _handlePanelDragUpdate : null,
-            onVerticalDragEnd:
-                _accountManagerMode ? _handlePanelDragEnd : null,
+            onVerticalDragEnd: _accountManagerMode ? _handlePanelDragEnd : null,
             child: header,
           ),
         Expanded(

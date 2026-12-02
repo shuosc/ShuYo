@@ -348,8 +348,9 @@ class _FloatingTabItemState extends State<_FloatingTabItem> {
           hoverColor: colors.accentSoft.withValues(alpha: 0.3),
           child: AnimatedScale(
             scale: _pressed ? 0.96 : 1.0,
-            duration:
-                disableAnimations ? Duration.zero : const Duration(milliseconds: 110),
+            duration: disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 110),
             curve: Curves.easeOutCubic,
             child: AnimatedContainer(
               duration: disableAnimations

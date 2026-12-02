@@ -364,8 +364,7 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
           const SizedBox(height: 22),
           Padding(
             padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
-            child:
-                Text('修读情况', style: Theme.of(context).textTheme.titleMedium),
+            child: Text('修读情况', style: Theme.of(context).textTheme.titleMedium),
           ),
           ..._treeRows(progress, '', 0),
         ],
@@ -1037,55 +1036,57 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
                         ),
                         const SizedBox(height: 20),
                       ],
-                    Text(course.name,
-                        style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color:
-                                _courseStatusColor(course, context.shuyoColors),
-                            shape: BoxShape.circle,
+                      Text(course.name,
+                          style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: _courseStatusColor(
+                                  course, context.shuyoColors),
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(course.statusLabel,
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: _courseStatusColor(
-                                          course, context.shuyoColors),
-                                    )),
-                        if (course.credits.isNotEmpty) ...[
-                          const SizedBox(width: 14),
-                          Text('${course.credits} 学分',
-                              style: Theme.of(context).textTheme.bodySmall),
+                          const SizedBox(width: 7),
+                          Text(course.statusLabel,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: _courseStatusColor(
+                                        course, context.shuyoColors),
+                                  )),
+                          if (course.credits.isNotEmpty) ...[
+                            const SizedBox(width: 14),
+                            Text('${course.credits} 学分',
+                                style: Theme.of(context).textTheme.bodySmall),
+                          ],
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    Divider(color: context.shuyoColors.border),
-                    const SizedBox(height: 12),
-                    _detail('课程号', course.code),
-                    _detail('课程性质', course.nature),
-                    _detail('课程类别', course.category),
-                    _detail('学时', course.hours),
-                    _detail('成绩', course.grade),
-                    _detail('绩点', course.gradePoint),
-                    _detail('成绩学年学期',
-                        '${course.academicYear} ${course.term}'.trim()),
-                    _detail(
-                        '建议修读',
-                        '${course.suggestedYear} ${course.suggestedTerm}'
-                            .trim()),
-                  ],
+                      ),
+                      const SizedBox(height: 18),
+                      Divider(color: context.shuyoColors.border),
+                      const SizedBox(height: 12),
+                      _detail('课程号', course.code),
+                      _detail('课程性质', course.nature),
+                      _detail('课程类别', course.category),
+                      _detail('学时', course.hours),
+                      _detail('成绩', course.grade),
+                      _detail('绩点', course.gradePoint),
+                      _detail('成绩学年学期',
+                          '${course.academicYear} ${course.term}'.trim()),
+                      _detail(
+                          '建议修读',
+                          '${course.suggestedYear} ${course.suggestedTerm}'
+                              .trim()),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        );
+          );
         },
       );
 

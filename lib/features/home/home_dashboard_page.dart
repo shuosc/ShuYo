@@ -644,9 +644,8 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
               : const Icon(Icons.account_circle_outlined),
         ),
       ),
-      onTap: isEditing || widget.isAcademicLoginCompleting
-          ? null
-          : widget.onLogin,
+      onTap:
+          isEditing || widget.isAcademicLoginCompleting ? null : widget.onLogin,
     );
 
     final regular = usesExpandedLayout(context);
@@ -831,9 +830,8 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
             constraints: BoxConstraints(maxWidth: maxWidth),
             child: ListView(
               key: const PageStorageKey('home-dashboard'),
-              physics: isAnyDragging
-                  ? const NeverScrollableScrollPhysics()
-                  : null,
+              physics:
+                  isAnyDragging ? const NeverScrollableScrollPhysics() : null,
               scrollCacheExtent:
                   isEditing ? const ScrollCacheExtent.pixels(2000) : null,
               padding: EdgeInsets.fromLTRB(
@@ -1599,8 +1597,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
           content: _moduleSubtitle(module),
           onTap: widget.onOpenCampusCard,
           trailingAction: IconButton(
-            tooltip:
-                widget.isCampusCardRefreshing ? '正在刷新校园卡余额' : '刷新校园卡余额',
+            tooltip: widget.isCampusCardRefreshing ? '正在刷新校园卡余额' : '刷新校园卡余额',
             onPressed: widget.isCampusCardRefreshing
                 ? null
                 : widget.onRefreshCampusCard,

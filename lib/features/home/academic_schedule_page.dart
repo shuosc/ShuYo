@@ -171,9 +171,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
                 child: Row(children: [
                   Expanded(
                       child: Text(
-                    !_viewingPrimary
-                        ? '正在浏览其他学期，首页、组件和提醒仍使用常用课表'
-                        : '开学日期未设置',
+                    !_viewingPrimary ? '正在浏览其他学期，首页、组件和提醒仍使用常用课表' : '开学日期未设置',
                     style: Theme.of(context).textTheme.bodySmall,
                   )),
                   if (!_calendarConfigured)
@@ -221,9 +219,8 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,
       borderRadius: BorderRadius.circular(4),
-      onTap: widget.repository.supportsScheduleManagement
-          ? _openTermPicker
-          : null,
+      onTap:
+          widget.repository.supportsScheduleManagement ? _openTermPicker : null,
       child: Padding(
         padding: slim
             ? const EdgeInsets.symmetric(horizontal: 4, vertical: 6)
@@ -1009,8 +1006,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
           initialStartSection: slot.section,
           colorful: _displaySettings.colorful,
           palette: context.shuyoColors.schedulePalette,
-          conflictValidator: (result) =>
-              _findEditorConflicts(schedule, result),
+          conflictValidator: (result) => _findEditorConflicts(schedule, result),
         ),
       ),
     );
@@ -3427,9 +3423,8 @@ class _WeekSwitcherState extends State<_WeekSwitcher> {
   Widget build(BuildContext context) {
     final compact = widget.compact;
     return Padding(
-      padding: compact
-          ? EdgeInsets.zero
-          : const EdgeInsets.fromLTRB(10, 2, 10, 6),
+      padding:
+          compact ? EdgeInsets.zero : const EdgeInsets.fromLTRB(10, 2, 10, 6),
       child: Row(
         children: [
           IconButton(

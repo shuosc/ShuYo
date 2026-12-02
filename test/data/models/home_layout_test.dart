@@ -150,7 +150,8 @@ void main() {
     }
   });
 
-  test('ipadDefaults balances overview (3+greeting) on left and services (4) on right',
+  test(
+      'ipadDefaults balances overview (3+greeting) on left and services (4) on right',
       () {
     final layout = HomeLayout.ipadDefaults();
     expect(layout.visibleGroups, hasLength(2));
@@ -177,7 +178,8 @@ void main() {
     expect(restored.visibleGroups[1].column, HomeLayoutColumn.right);
   });
 
-  test('legacy v1 JSON omits column field and resolves first group left, rest right',
+  test(
+      'legacy v1 JSON omits column field and resolves first group left, rest right',
       () {
     final phoneJson = HomeLayout.defaults().toJson();
     final entriesJson = phoneJson['entries']! as List;
@@ -187,7 +189,8 @@ void main() {
     expect(restored.visibleGroups[1].column, HomeLayoutColumn.right);
   });
 
-  test('WYSIWYG mutations preserve hidden modules and support cross-group/column edits',
+  test(
+      'WYSIWYG mutations preserve hidden modules and support cross-group/column edits',
       () {
     var layout = HomeLayout.ipadDefaults();
     expect(layout.hiddenModules, isEmpty);
@@ -198,7 +201,8 @@ void main() {
 
     // Add an empty card on right column -> appears in allGroups, omitted in visibleGroups
     layout = layout.addGroup('custom', column: HomeLayoutColumn.right);
-    expect(layout.allGroups.map((g) => g.id), ['overview', 'services', 'custom']);
+    expect(
+        layout.allGroups.map((g) => g.id), ['overview', 'services', 'custom']);
     expect(layout.allGroups.last.column, HomeLayoutColumn.right);
     expect(layout.allGroups.last.entries, isEmpty);
     expect(layout.visibleGroups.map((g) => g.id), ['overview', 'services']);
@@ -207,7 +211,8 @@ void main() {
     layout = layout.setGroupColumn('custom', HomeLayoutColumn.left);
     expect(layout.allGroups.last.column, HomeLayoutColumn.left);
     layout = layout.addDividerToGroup('custom-div', 'custom');
-    expect(layout.allGroups.last.entries.map((e) => e.key), ['divider:custom-div']);
+    expect(layout.allGroups.last.entries.map((e) => e.key),
+        ['divider:custom-div']);
 
     // Removing empty group strips its stray divider while keeping hidden modules
     final pruned = layout.removeEmptyGroup('custom');
@@ -240,7 +245,8 @@ void main() {
     ]);
 
     // Restore hidden module into target group
-    layout = layout.restoreModule(HomeModule.campusMap, targetGroupId: 'custom');
+    layout =
+        layout.restoreModule(HomeModule.campusMap, targetGroupId: 'custom');
     expect(layout.hiddenModules, isEmpty);
     expect(layout.allGroups.last.entries.map((e) => e.key), [
       'divider:custom-div',
@@ -253,7 +259,8 @@ void main() {
     expect(roundTrip.toJson(), layout.toJson());
   });
 
-  test('moveGroup pins the default card while reordering movable cards across 1-col and 2-col',
+  test(
+      'moveGroup pins the default card while reordering movable cards across 1-col and 2-col',
       () {
     var layout = HomeLayout.ipadDefaults()
         .setEnabled(HomeModule.campusMap, false)
@@ -354,7 +361,8 @@ void main() {
     );
   });
 
-  test('deleteGroupAndMerge protects pinned default card, follows column priority, and keeps hidden modules',
+  test(
+      'deleteGroupAndMerge protects pinned default card, follows column priority, and keeps hidden modules',
       () {
     // 1. Single group and pinned default card are both no-ops.
     final single = HomeLayout.defaults().removeGroup('services');
@@ -387,7 +395,8 @@ void main() {
     );
 
     // 3. Fallback previous overall (append) when deleting sole right card.
-    final deleteRight = HomeLayout.ipadDefaults().deleteGroupAndMerge('services');
+    final deleteRight =
+        HomeLayout.ipadDefaults().deleteGroupAndMerge('services');
     expect(deleteRight.allGroups, hasLength(1));
     expect(deleteRight.allGroups.single.id, 'overview');
     expect(deleteRight.allGroups.single.column, HomeLayoutColumn.left);

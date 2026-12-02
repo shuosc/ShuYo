@@ -714,6 +714,7 @@ class _CampusMapPageState extends State<CampusMapPage>
       ),
     );
   }
+
   Widget _canvas(CampusMapCampus campus, double bottomInset) {
     final configuration = CampusMapCanvasConfiguration(
       campus: campus,

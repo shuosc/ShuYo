@@ -679,10 +679,12 @@ void main() {
       for (final item in const [_listItem, secondItem]) {
         final tileFinder = find.byKey(ValueKey(item.url));
         final slide = tester.widget<SlideTransition>(
-          find.descendant(of: tileFinder, matching: find.byType(SlideTransition)),
+          find.descendant(
+              of: tileFinder, matching: find.byType(SlideTransition)),
         );
         final fade = tester.widget<FadeTransition>(
-          find.descendant(of: tileFinder, matching: find.byType(FadeTransition)),
+          find.descendant(
+              of: tileFinder, matching: find.byType(FadeTransition)),
         );
         expect(slide.position.value, Offset.zero);
         expect(fade.opacity.value, 1.0);
@@ -703,7 +705,8 @@ void main() {
     await tester.tap(find.text(secondItem.title));
     await tester.pump();
     expectNoEntranceReplay();
-    expect(tester.state(find.byType(AnnouncementDetailPage)), same(detailState));
+    expect(
+        tester.state(find.byType(AnnouncementDetailPage)), same(detailState));
     await tester.pumpAndSettle();
     expect(find.text(secondBody), findsAtLeastNWidgets(1));
 
@@ -753,7 +756,8 @@ void main() {
     expect(menuRect.top, greaterThanOrEqualTo(buttonRect.bottom));
   });
 
-  testWidgets('portrait iPad 834pt renders announcements split view consistently',
+  testWidgets(
+      'portrait iPad 834pt renders announcements split view consistently',
       (tester) async {
     tester.view.physicalSize = const Size(834, 1194);
     tester.view.devicePixelRatio = 1;

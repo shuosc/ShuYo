@@ -97,8 +97,9 @@ class _ContributorsPageState extends State<ContributorsPage> {
         ),
       );
     }
-    final bottomInset =
-        usesExpandedLayout(context) ? MediaQuery.paddingOf(context).bottom : 0.0;
+    final bottomInset = usesExpandedLayout(context)
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(20, 8, 20, 32 + bottomInset),
       itemCount: contributors.length,

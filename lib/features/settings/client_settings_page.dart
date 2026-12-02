@@ -654,8 +654,7 @@ class _WebVpnSettingsPageState extends State<_WebVpnSettingsPage> {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
-                        onPressed:
-                            _changing ? null : () => _changeWebVpn(true),
+                        onPressed: _changing ? null : () => _changeWebVpn(true),
                         icon: const Icon(Icons.refresh),
                         label: const Text('恢复WebVPN登录'),
                       ),
@@ -870,137 +869,137 @@ class _AboutClientPageState extends State<_AboutClientPage> {
         child: ListView(
           padding: EdgeInsets.fromLTRB(20, 20, 20, 32 + bottomInset),
           children: [
-          Center(
-            child: Column(
-              children: [
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.16),
-                        blurRadius: 18,
-                        offset: const Offset(0, 6),
+            Center(
+              child: Column(
+                children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.16),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(24),
+                      child: Image.asset(
+                        'assets/images/icon_light.png',
+                        width: 96,
+                        height: 96,
+                        fit: BoxFit.cover,
                       ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: Image.asset(
-                      'assets/images/icon_light.png',
-                      width: 96,
-                      height: 96,
-                      fit: BoxFit.cover,
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  ClientAppInfo.appName,
-                  style: ShuYoTextStyles.title(
-                    color: colors.textPrimary,
-                    size: 22,
-                    weight: FontWeight.w600,
+                  const SizedBox(height: 16),
+                  Text(
+                    ClientAppInfo.appName,
+                    style: ShuYoTextStyles.title(
+                      color: colors.textPrimary,
+                      size: 22,
+                      weight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '版本 ${ClientAppInfo.version}（${ClientAppInfo.buildNumber}）',
-                  style: ShuYoTextStyles.meta(color: colors.textMuted),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(
+                    '版本 ${ClientAppInfo.version}（${ClientAppInfo.buildNumber}）',
+                    style: ShuYoTextStyles.meta(color: colors.textMuted),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Divider(),
-          ),
-          const _AboutGroupTitle('项目信息'),
-          _AboutRow(
-            icon: Icons.code,
-            title: '源代码',
-            subtitle: 'GitHub · shuosc/ShuYo',
-            external: true,
-            onTap: () => _openExternalUrl(_sourceUrl),
-          ),
-          const _AboutRow(
-            icon: Icons.balance_outlined,
-            title: '开源许可',
-            subtitle: 'GNU General Public License v3.0',
-          ),
-          _AboutRow(
-            icon: Icons.inventory_2_outlined,
-            title: '第三方开源许可',
-            onTap: _showThirdPartyLicenses,
-          ),
-          _AboutRow(
-            icon: Icons.groups_outlined,
-            title: '贡献者',
-            subtitle: 'GitHub Contributors',
-            onTap: () => Navigator.of(context).push<void>(
-              shuyoRoute(builder: (_) => const ContributorsPage()),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Divider(),
             ),
-          ),
-          const SizedBox(height: 18),
-          const _AboutGroupTitle('隐私与声明'),
-          _AboutRow(
-            icon: Icons.security_outlined,
-            title: '权限说明',
-            onTap: () => Navigator.of(context).push<void>(
-              shuyoRoute(builder: (context) => const _PermissionInfoPage()),
-            ),
-          ),
-          _AboutRow(
-            icon: Icons.description_outlined,
-            title: '使用条款',
-            external: true,
-            onTap: () => _openExternalUrl(_termsUrl),
-          ),
-          _AboutRow(
-            icon: Icons.privacy_tip_outlined,
-            title: '隐私政策',
-            external: true,
-            onTap: () => _openExternalUrl(_privacyUrl),
-          ),
-          if (!widget.isDemo) ...[
-            const SizedBox(height: 18),
-            const _AboutGroupTitle('支持'),
+            const _AboutGroupTitle('项目信息'),
             _AboutRow(
-              icon: Icons.feedback_outlined,
-              title: '问题与反馈',
+              icon: Icons.code,
+              title: '源代码',
+              subtitle: 'GitHub · shuosc/ShuYo',
+              external: true,
+              onTap: () => _openExternalUrl(_sourceUrl),
+            ),
+            const _AboutRow(
+              icon: Icons.balance_outlined,
+              title: '开源许可',
+              subtitle: 'GNU General Public License v3.0',
+            ),
+            _AboutRow(
+              icon: Icons.inventory_2_outlined,
+              title: '第三方开源许可',
+              onTap: _showThirdPartyLicenses,
+            ),
+            _AboutRow(
+              icon: Icons.groups_outlined,
+              title: '贡献者',
+              subtitle: 'GitHub Contributors',
               onTap: () => Navigator.of(context).push<void>(
-                shuyoRoute(
-                  builder: (context) => ClientFeedbackPage(
-                    repository: widget.backendRepository,
-                  ),
-                ),
+                shuyoRoute(builder: (_) => const ContributorsPage()),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const _AboutGroupTitle('隐私与声明'),
+            _AboutRow(
+              icon: Icons.security_outlined,
+              title: '权限说明',
+              onTap: () => Navigator.of(context).push<void>(
+                shuyoRoute(builder: (context) => const _PermissionInfoPage()),
               ),
             ),
             _AboutRow(
-              icon: Icons.system_update_outlined,
-              title: '检查更新',
-              trailing: _checkingUpdate
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2.5),
-                    )
-                  : null,
-              onTap: _checkingUpdate ? null : _checkForUpdate,
+              icon: Icons.description_outlined,
+              title: '使用条款',
+              external: true,
+              onTap: () => _openExternalUrl(_termsUrl),
+            ),
+            _AboutRow(
+              icon: Icons.privacy_tip_outlined,
+              title: '隐私政策',
+              external: true,
+              onTap: () => _openExternalUrl(_privacyUrl),
+            ),
+            if (!widget.isDemo) ...[
+              const SizedBox(height: 18),
+              const _AboutGroupTitle('支持'),
+              _AboutRow(
+                icon: Icons.feedback_outlined,
+                title: '问题与反馈',
+                onTap: () => Navigator.of(context).push<void>(
+                  shuyoRoute(
+                    builder: (context) => ClientFeedbackPage(
+                      repository: widget.backendRepository,
+                    ),
+                  ),
+                ),
+              ),
+              _AboutRow(
+                icon: Icons.system_update_outlined,
+                title: '检查更新',
+                trailing: _checkingUpdate
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      )
+                    : null,
+                onTap: _checkingUpdate ? null : _checkForUpdate,
+              ),
+            ],
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Divider(),
+            ),
+            Text(
+              '本应用是由学生开发的非官方开源工具，与上海大学、上海大学信息办无关，不属于官方软件。\n\n本应用仅作信息聚合展示。如果在客户端使用过程中出现问题，或是你希望有些新的功能，请通过“问题与反馈”联系开发者。\n～(∠・ω< )⌒☆',
+              style: ShuYoTextStyles.bodyCompact(
+                color: colors.textMuted,
+                height: 1.55,
+              ),
             ),
           ],
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Divider(),
-          ),
-          Text(
-            '本应用是由学生开发的非官方开源工具，与上海大学、上海大学信息办无关，不属于官方软件。\n\n本应用仅作信息聚合展示。如果在客户端使用过程中出现问题，或是你希望有些新的功能，请通过“问题与反馈”联系开发者。\n～(∠・ω< )⌒☆',
-            style: ShuYoTextStyles.bodyCompact(
-              color: colors.textMuted,
-              height: 1.55,
-            ),
-          ),
-        ],
         ),
       ),
     );
@@ -1158,55 +1157,55 @@ class _PermissionInfoPage extends StatelessWidget {
         child: ListView(
           padding: EdgeInsets.fromLTRB(20, 16, 20, 32 + bottomInset),
           children: [
-          Text(
-            '为了实现对应功能，ShuYo 可能会在你使用功能时申请以下权限。具体项目会因系统版本而异。',
-            style: ShuYoTextStyles.bodyCompact(
-              color: context.shuyoColors.textSecondary,
+            Text(
+              '为了实现对应功能，ShuYo 可能会在你使用功能时申请以下权限。具体项目会因系统版本而异。',
+              style: ShuYoTextStyles.bodyCompact(
+                color: context.shuyoColors.textSecondary,
+              ),
             ),
-          ),
-          const SizedBox(height: 18),
-          const _PermissionItem(
-            icon: Icons.language,
-            title: '网络访问',
-            body: '用于访问校园服务、检查更新与提交反馈。',
-          ),
-          const _PermissionItem(
-            icon: Icons.notifications_outlined,
-            title: '通知',
-            body: '用于发送上课提醒等你主动开启的通知。',
-          ),
-          _PermissionItem(
-            icon: Icons.alarm_outlined,
-            title: isIOS ? '闹钟' : '精确闹钟',
-            body: isIOS ? '用于在支持 AlarmKit 的系统上为早课设置闹钟。' : '用于在设定时间准时触发课程提醒。',
-          ),
-          _PermissionItem(
-            icon: Icons.photo_library_outlined,
-            title: '照片与图片',
-            body: isIOS
-                ? '选图使用系统选择器，不需要读取整个相册；仅在保存图片时请求写入权限。'
-                : '新版 Android 选图使用系统选择器；Android 9 及以下保存图片时可能需要存储权限。',
-          ),
-          if (!isIOS)
+            const SizedBox(height: 18),
             const _PermissionItem(
-              icon: Icons.restart_alt,
-              title: '开机后恢复提醒',
-              body: '用于设备重启后恢复已设置的课程提醒。',
+              icon: Icons.language,
+              title: '网络访问',
+              body: '用于访问校园服务、检查更新与提交反馈。',
             ),
-          const _PermissionItem(
-            icon: Icons.location_on_outlined,
-            title: '定位',
-            body: '用于在校园地图中显示你的当前位置，帮助查找附近地点。',
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '你可以在系统设置中随时查看或更改已授予的权限。拒绝某项权限只会影响对应功能。',
-            style: ShuYoTextStyles.meta(
-              color: context.shuyoColors.textMuted,
-              height: 1.5,
+            const _PermissionItem(
+              icon: Icons.notifications_outlined,
+              title: '通知',
+              body: '用于发送上课提醒等你主动开启的通知。',
             ),
-          ),
-        ],
+            _PermissionItem(
+              icon: Icons.alarm_outlined,
+              title: isIOS ? '闹钟' : '精确闹钟',
+              body: isIOS ? '用于在支持 AlarmKit 的系统上为早课设置闹钟。' : '用于在设定时间准时触发课程提醒。',
+            ),
+            _PermissionItem(
+              icon: Icons.photo_library_outlined,
+              title: '照片与图片',
+              body: isIOS
+                  ? '选图使用系统选择器，不需要读取整个相册；仅在保存图片时请求写入权限。'
+                  : '新版 Android 选图使用系统选择器；Android 9 及以下保存图片时可能需要存储权限。',
+            ),
+            if (!isIOS)
+              const _PermissionItem(
+                icon: Icons.restart_alt,
+                title: '开机后恢复提醒',
+                body: '用于设备重启后恢复已设置的课程提醒。',
+              ),
+            const _PermissionItem(
+              icon: Icons.location_on_outlined,
+              title: '定位',
+              body: '用于在校园地图中显示你的当前位置，帮助查找附近地点。',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '你可以在系统设置中随时查看或更改已授予的权限。拒绝某项权限只会影响对应功能。',
+              style: ShuYoTextStyles.meta(
+                color: context.shuyoColors.textMuted,
+                height: 1.5,
+              ),
+            ),
+          ],
         ),
       ),
     );

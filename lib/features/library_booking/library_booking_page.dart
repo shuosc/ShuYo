@@ -882,7 +882,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
           runSpacing: gap,
           crossAxisAlignment: WrapCrossAlignment.start,
           children: [
-            for (final child in children) SizedBox(width: tileWidth, child: child),
+            for (final child in children)
+              SizedBox(width: tileWidth, child: child),
           ],
         );
       },
@@ -919,10 +920,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
                       case final List<Map<String, dynamic>> areas) ...[
                     const SizedBox(width: 8),
                     Text('${_selectableAreas(areas).length}分区',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: context.shuyoColors.textTertiary)),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: context.shuyoColors.textTertiary)),
                   ],
               ]),
               trailing: _loadingHomeAreas.contains(venue)
@@ -2603,10 +2602,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         ),
       ),
       SliverPadding(
-        padding: EdgeInsets.fromLTRB(
-            regular ? 24 : 16,
-            0,
-            regular ? 24 : 16,
+        padding: EdgeInsets.fromLTRB(regular ? 24 : 16, 0, regular ? 24 : 16,
             24 + MediaQuery.paddingOf(context).bottom),
         sliver: SliverLayoutBuilder(builder: (context, constraints) {
           final width = constraints.crossAxisExtent - (regular ? 48 : 32);
@@ -3381,9 +3377,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     if (login != null) return login();
     final result = await Navigator.of(context).push<NativeLoginResult>(
       shuyoRoute(
-        builder: (_) => chaoxing
-            ? const NativeLoginPage()
-            : const NativeLoginPage.there(),
+        builder: (_) =>
+            chaoxing ? const NativeLoginPage() : const NativeLoginPage.there(),
       ),
     );
     return result == NativeLoginResult.authenticated;
@@ -3724,8 +3719,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
                             child: Text(
                                 ThereBookingClient.string(detail['roomName']) ??
                                     '预约详情',
-                                style:
-                                    Theme.of(sheetContext).textTheme.titleLarge),
+                                style: Theme.of(sheetContext)
+                                    .textTheme
+                                    .titleLarge),
                           ),
                           if (isForm) ...[
                             const SizedBox(width: 8),
@@ -3744,94 +3740,94 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
                           ],
                         ],
                       ),
-                    const SizedBox(height: 8),
-                    Row(children: [
-                      Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                              color: sheetContext.shuyoColors.accent,
-                              shape: BoxShape.circle)),
-                      const SizedBox(width: 7),
-                      Text(LibraryBookingRecord.category(detail, _schoolNow),
-                          style: Theme.of(sheetContext)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(
-                                  color: sheetContext.shuyoColors.accent)),
-                    ]),
-                    const SizedBox(height: 18),
-                    Divider(color: sheetContext.shuyoColors.border),
-                    const SizedBox(height: 12),
-                    _bookingDetailField(
-                        sheetContext, '场馆', _BookingCampus.venueLabel(venue)),
-                    _bookingDetailField(sheetContext, '分区', areaName),
-                    _bookingDetailField(
-                        sheetContext,
-                        '开始时间',
-                        LibraryBookingRecord.displayTime(
-                            detail['beginTime'], _schoolNow)),
-                    _bookingDetailField(
-                        sheetContext,
-                        '结束时间',
-                        LibraryBookingRecord.displayTime(
-                            detail['endTime'], _schoolNow)),
-                    if (ThereBookingClient.string(detail['createdAt'])
-                        case final String createdAt)
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                                color: sheetContext.shuyoColors.accent,
+                                shape: BoxShape.circle)),
+                        const SizedBox(width: 7),
+                        Text(LibraryBookingRecord.category(detail, _schoolNow),
+                            style: Theme.of(sheetContext)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                    color: sheetContext.shuyoColors.accent)),
+                      ]),
+                      const SizedBox(height: 18),
+                      Divider(color: sheetContext.shuyoColors.border),
+                      const SizedBox(height: 12),
+                      _bookingDetailField(
+                          sheetContext, '场馆', _BookingCampus.venueLabel(venue)),
+                      _bookingDetailField(sheetContext, '分区', areaName),
                       _bookingDetailField(
                           sheetContext,
-                          '预约时间',
-                          createdAt.length >= 16
-                              ? createdAt.substring(0, 16)
-                              : createdAt),
-                    if (canCancel || canSign) ...[
-                      const SizedBox(height: 6),
-                      Row(children: [
-                        if (canCancel)
-                          Expanded(
+                          '开始时间',
+                          LibraryBookingRecord.displayTime(
+                              detail['beginTime'], _schoolNow)),
+                      _bookingDetailField(
+                          sheetContext,
+                          '结束时间',
+                          LibraryBookingRecord.displayTime(
+                              detail['endTime'], _schoolNow)),
+                      if (ThereBookingClient.string(detail['createdAt'])
+                          case final String createdAt)
+                        _bookingDetailField(
+                            sheetContext,
+                            '预约时间',
+                            createdAt.length >= 16
+                                ? createdAt.substring(0, 16)
+                                : createdAt),
+                      if (canCancel || canSign) ...[
+                        const SizedBox(height: 6),
+                        Row(children: [
+                          if (canCancel)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(sheetContext);
+                                  unawaited(_cancelBooking(id, venue: venue));
+                                },
+                                icon: const Icon(Icons.event_busy_outlined),
+                                label: const Text('取消预约'),
+                              ),
+                            ),
+                          if (canCancel && canSign) const SizedBox(width: 12),
+                          if (canSign)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(sheetContext);
+                                  unawaited(_signBooking(id, venue: venue));
+                                },
+                                icon: const Icon(Icons.how_to_reg_outlined),
+                                label: const Text('签到'),
+                              ),
+                            ),
+                        ]),
+                      ],
+                      if (ThereBookingClient.strings(detail['abilities'])
+                          .contains('close')) ...[
+                        const SizedBox(height: 6),
+                        SizedBox(
+                            width: double.infinity,
                             child: OutlinedButton.icon(
                               onPressed: () {
                                 Navigator.pop(sheetContext);
-                                unawaited(_cancelBooking(id, venue: venue));
+                                unawaited(_finishBooking(id, venue: venue));
                               },
-                              icon: const Icon(Icons.event_busy_outlined),
-                              label: const Text('取消预约'),
-                            ),
-                          ),
-                        if (canCancel && canSign) const SizedBox(width: 12),
-                        if (canSign)
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.pop(sheetContext);
-                                unawaited(_signBooking(id, venue: venue));
-                              },
-                              icon: const Icon(Icons.how_to_reg_outlined),
-                              label: const Text('签到'),
-                            ),
-                          ),
-                      ]),
+                              icon: const Icon(Icons.chair_alt_outlined),
+                              label: const Text('退座'),
+                            )),
+                      ],
                     ],
-                    if (ThereBookingClient.strings(detail['abilities'])
-                        .contains('close')) ...[
-                      const SizedBox(height: 6),
-                      SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(sheetContext);
-                              unawaited(_finishBooking(id, venue: venue));
-                            },
-                            icon: const Icon(Icons.chair_alt_outlined),
-                            label: const Text('退座'),
-                          )),
-                    ],
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-        );
+          );
         },
       );
     } on Object catch (error) {

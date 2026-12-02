@@ -465,12 +465,14 @@ class TactileReorderController extends ChangeNotifier {
       final lineRect = axis == TactileReorderAxis.vertical
           ? Rect.fromLTWH(
               matchedRect.left + inset,
-              matchedRect.center.dy - TactileReorderPhysics.dropHintThickness / 2,
+              matchedRect.center.dy -
+                  TactileReorderPhysics.dropHintThickness / 2,
               math.max(0, matchedRect.width - inset * 2),
               TactileReorderPhysics.dropHintThickness,
             )
           : Rect.fromLTWH(
-              matchedRect.center.dx - TactileReorderPhysics.dropHintThickness / 2,
+              matchedRect.center.dx -
+                  TactileReorderPhysics.dropHintThickness / 2,
               matchedRect.top + inset,
               TactileReorderPhysics.dropHintThickness,
               math.max(0, matchedRect.height - inset * 2),
@@ -592,11 +594,10 @@ class TactileReorderController extends ChangeNotifier {
       return (offset: 0.0, distance: 0);
     }
 
-    final postRemovalIndex =
-        payload.sourceContainerId == containerId &&
-                visibleIndex > payload.sourceIndex
-            ? visibleIndex - 1
-            : visibleIndex;
+    final postRemovalIndex = payload.sourceContainerId == containerId &&
+            visibleIndex > payload.sourceIndex
+        ? visibleIndex - 1
+        : visibleIndex;
 
     if (postRemovalIndex < target.insertIndex) {
       final distance = target.insertIndex - 1 - postRemovalIndex;
@@ -850,9 +851,7 @@ class _TactileReorderItemState extends State<TactileReorderItem>
         return ClipRect(
           clipBehavior: factor < 0.999 ? Clip.hardEdge : Clip.none,
           child: Align(
-            alignment: isVertical
-                ? Alignment.topCenter
-                : Alignment.centerLeft,
+            alignment: isVertical ? Alignment.topCenter : Alignment.centerLeft,
             heightFactor: isVertical ? factor : null,
             widthFactor: isVertical ? null : factor,
             child: Opacity(
@@ -1156,7 +1155,8 @@ class _TactileDragOverlayState extends State<_TactileDragOverlay>
       return;
     }
 
-    final viewportExtent = isVertical ? viewportRect.height : viewportRect.width;
+    final viewportExtent =
+        isVertical ? viewportRect.height : viewportRect.width;
     final edgeZone = TactileReorderPhysics.edgeScrollZoneExtent(viewportExtent);
     if (edgeZone <= 0.0) {
       _clearEdgeScrollState();
@@ -1206,10 +1206,10 @@ class _TactileDragOverlayState extends State<_TactileDragOverlay>
       return;
     }
 
-    final ramp = ((zoneElapsedSeconds -
-                TactileReorderPhysics.edgeScrollDwellSeconds) /
-            TactileReorderPhysics.edgeScrollRampSeconds)
-        .clamp(0.0, 1.0);
+    final ramp =
+        ((zoneElapsedSeconds - TactileReorderPhysics.edgeScrollDwellSeconds) /
+                TactileReorderPhysics.edgeScrollRampSeconds)
+            .clamp(0.0, 1.0);
     final speed = TactileReorderPhysics.edgeScrollSpeed(fraction) * ramp;
     final delta = zoneDir * speed * dtSeconds;
     if (delta == 0.0) return;
@@ -1354,8 +1354,8 @@ class _TactileDragOverlayState extends State<_TactileDragOverlay>
     final reduced = controller.reducedMotion;
     final isVertical = controller.axis == TactileReorderAxis.vertical;
     final asideOffset = TactileReorderPhysics.liftAsideOffset(controller.axis);
-    final hintColor =
-        colors.textPrimary.withValues(alpha: TactileReorderPhysics.dropHintOpacity);
+    final hintColor = colors.textPrimary
+        .withValues(alpha: TactileReorderPhysics.dropHintOpacity);
 
     return Positioned.fill(
       child: MouseRegion(
@@ -1385,8 +1385,7 @@ class _TactileDragOverlayState extends State<_TactileDragOverlay>
               final appear = reduced
                   ? _hintAppearController.value
                   : Curves.easeOutCubic.transform(_hintAppearController.value);
-              final hintLength =
-                  math.max(0.0, _hintLengthController.value);
+              final hintLength = math.max(0.0, _hintLengthController.value);
 
               final viewportSize = MediaQuery.sizeOf(context);
               final rawLeft = _displayTopLeft.dx + offset.dx;

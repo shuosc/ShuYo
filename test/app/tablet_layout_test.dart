@@ -53,8 +53,9 @@ void main() {
     expect(_bottomBar, findsNothing);
 
     // Floating pill tabs align horizontally along a single row with zero muddy Material splash.
-    final tabCenters =
-        AppTab.values.map((tab) => tester.getCenter(_floatingTab(tab))).toList();
+    final tabCenters = AppTab.values
+        .map((tab) => tester.getCenter(_floatingTab(tab)))
+        .toList();
     expect(tabCenters.map((center) => center.dy).toSet(), hasLength(1));
     for (var index = 1; index < tabCenters.length; index++) {
       expect(tabCenters[index].dx, greaterThan(tabCenters[index - 1].dx));
@@ -70,7 +71,8 @@ void main() {
         matching: find.byType(AnimatedContainer),
       ),
     );
-    final unselectedFill = (unselectedTabBox.decoration as BoxDecoration).color!;
+    final unselectedFill =
+        (unselectedTabBox.decoration as BoxDecoration).color!;
     final themeColors =
         tester.element(_floatingTab(AppTab.schedule)).shuyoColors;
     expect(unselectedFill.a, 0);
@@ -137,7 +139,8 @@ void main() {
     expect(_day(previewText), findsOneWidget);
   });
 
-  testWidgets('iPad extends content under bottom Home Indicator without clipping',
+  testWidgets(
+      'iPad extends content under bottom Home Indicator without clipping',
       (tester) async {
     tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 20);
     tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
@@ -146,10 +149,12 @@ void main() {
 
     await _pumpDemoApp(tester, const Size(1210, 834));
     final rootSafeArea = tester.widget<SafeArea>(
-      find.ancestor(
-        of: find.byKey(const ValueKey('app-tab-content')),
-        matching: find.byType(SafeArea),
-      ).first,
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('app-tab-content')),
+            matching: find.byType(SafeArea),
+          )
+          .first,
     );
     expect(rootSafeArea.bottom, isFalse);
     expect(
@@ -201,7 +206,8 @@ void main() {
 
     final frame = find.byKey(const ValueKey('shuyo-form-sheet-frame'));
     expect(frame, findsOneWidget);
-    final frameDeco = tester.widget<DecoratedBox>(frame).decoration as BoxDecoration;
+    final frameDeco =
+        tester.widget<DecoratedBox>(frame).decoration as BoxDecoration;
     expect(frameDeco.color, isNotNull);
     expect(frameDeco.color!.a, 1.0);
     expect(frameDeco.boxShadow, isNotEmpty);
@@ -250,7 +256,8 @@ void main() {
 
     final panel = find.byKey(const ValueKey('startup-onboarding-panel'));
     expect(panel, findsOneWidget);
-    expect(find.byKey(const ValueKey('shuyo-form-sheet-frame')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('shuyo-form-sheet-frame')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('startup-onboarding-drag-handle')),
       findsNothing,
@@ -382,7 +389,8 @@ void main() {
     await tester.tap(_sundayCourse);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shuyo-inspector-pane')), findsNothing);
-    expect(find.byKey(const ValueKey('shuyo-form-sheet-frame')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('shuyo-form-sheet-frame')), findsOneWidget);
     expect(find.text('周日 第1-2节 每周'), findsOneWidget);
     expect(tester.getRect(_schedule).width, scheduleWidthBefore);
     expect(

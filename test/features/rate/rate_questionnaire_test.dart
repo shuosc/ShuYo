@@ -519,7 +519,9 @@ void main() {
         RatePublishPage(
           repository: repo,
           unit: _unit,
-          existing: _review({'teacher_tags': ['a']}),
+          existing: _review({
+            'teacher_tags': ['a']
+          }),
         ),
         size: size,
       );
@@ -547,7 +549,9 @@ void main() {
         'RateEditReviewPage renders constrained layout and bounded bottom bar on iPad $size',
         (tester) async {
       final repo = repository([_overall, _difficulty, _tags],
-          review: _review({'difficulty': ['easy']}));
+          review: _review({
+            'difficulty': ['easy']
+          }));
       await _pumpPage(
         tester,
         RateEditReviewPage(repository: repo, unit: _unit),

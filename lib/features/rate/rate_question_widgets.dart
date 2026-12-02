@@ -43,7 +43,8 @@ class RateOverallPicker extends StatelessWidget {
                       star <= value
                           ? Icons.star_rounded
                           : Icons.star_outline_rounded,
-                      color: star <= value ? colors.accent : colors.borderStrong,
+                      color:
+                          star <= value ? colors.accent : colors.borderStrong,
                     ),
                   ),
                 ),
@@ -100,10 +101,10 @@ class RateOptionGrid extends StatelessWidget {
     return LayoutBuilder(builder: (context, constraints) {
       const gap = 10.0;
       final optionCount = question.options.length;
-      final columns = constraints.maxWidth >= 520 &&
-              (optionCount == 3 || optionCount >= 5)
-          ? 3
-          : 2;
+      final columns =
+          constraints.maxWidth >= 520 && (optionCount == 3 || optionCount >= 5)
+              ? 3
+              : 2;
       final width = ((constraints.maxWidth - gap * (columns - 1)) / columns)
           .clamp(0.0, double.infinity);
       return Wrap(

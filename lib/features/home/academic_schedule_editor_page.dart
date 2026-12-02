@@ -143,74 +143,74 @@ class _AcademicScheduleEditorPageState
           child: Form(
             key: _formKey,
             child: ListView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: EdgeInsets.fromLTRB(
-                16, 12, 16, 32 + MediaQuery.paddingOf(context).bottom),
-            children: [
-              TextFormField(
-                controller: _nameController,
-                onTapOutside: (_) =>
-                    FocusManager.instance.primaryFocus?.unfocus(),
-                decoration: const InputDecoration(
-                  labelText: '课程名称',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (value) =>
-                    (value ?? '').trim().isEmpty ? '请填写课程名称' : null,
-              ),
-              const SizedBox(height: 12),
-              _EditorFieldGroup(
-                children: [
-                  if (widget.colorful)
-                    _EditorValueTile(
-                      icon: Icons.palette_outlined,
-                      label: '颜色',
-                      value: _colorValue == null ? '自动分配' : '已选择',
-                      trailing: Container(
-                        width: 22,
-                        height: 22,
-                        decoration: BoxDecoration(
-                          color: _colorValue == null
-                              ? colors.scheduleCourseFill
-                              : Color(_colorValue!),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: colors.border),
-                        ),
-                      ),
-                      onTap: _chooseColor,
-                    ),
-                  _EditorTextTile(
-                    icon: Icons.school_outlined,
-                    label: '学分',
-                    hint: '选填',
-                    controller: _creditController,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(
+                  16, 12, 16, 32 + MediaQuery.paddingOf(context).bottom),
+              children: [
+                TextFormField(
+                  controller: _nameController,
+                  onTapOutside: (_) =>
+                      FocusManager.instance.primaryFocus?.unfocus(),
+                  decoration: const InputDecoration(
+                    labelText: '课程名称',
+                    border: OutlineInputBorder(),
                   ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              for (var index = 0; index < _times.length; index++) ...[
-                _TimeEditor(
-                  key: ObjectKey(_times[index]),
-                  index: index,
-                  value: _times[index],
-                  maxWeek: widget.maxWeek,
-                  canDelete: _times.length > 1,
-                  onChanged: _markDirty,
-                  onCopy: () => _copyTime(index),
-                  onDelete: () => _deleteTime(index),
+                  validator: (value) =>
+                      (value ?? '').trim().isEmpty ? '请填写课程名称' : null,
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 12),
+                _EditorFieldGroup(
+                  children: [
+                    if (widget.colorful)
+                      _EditorValueTile(
+                        icon: Icons.palette_outlined,
+                        label: '颜色',
+                        value: _colorValue == null ? '自动分配' : '已选择',
+                        trailing: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: _colorValue == null
+                                ? colors.scheduleCourseFill
+                                : Color(_colorValue!),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: colors.border),
+                          ),
+                        ),
+                        onTap: _chooseColor,
+                      ),
+                    _EditorTextTile(
+                      icon: Icons.school_outlined,
+                      label: '学分',
+                      hint: '选填',
+                      controller: _creditController,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                for (var index = 0; index < _times.length; index++) ...[
+                  _TimeEditor(
+                    key: ObjectKey(_times[index]),
+                    index: index,
+                    value: _times[index],
+                    maxWeek: widget.maxWeek,
+                    canDelete: _times.length > 1,
+                    onChanged: _markDirty,
+                    onCopy: () => _copyTime(index),
+                    onDelete: () => _deleteTime(index),
+                  ),
+                  const SizedBox(height: 18),
+                ],
+                TextButton.icon(
+                  onPressed: _addTime,
+                  icon: const Icon(Icons.add),
+                  label: const Text('添加时段'),
+                ),
               ],
-              TextButton.icon(
-                onPressed: _addTime,
-                icon: const Icon(Icons.add),
-                label: const Text('添加时段'),
-              ),
-            ],
+            ),
           ),
-        ),
         ),
       ),
     );
@@ -616,83 +616,87 @@ class _TimeEditorState extends State<_TimeEditor> {
             top: false,
             bottom: !isForm,
             child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(children: [
-                  TextButton(
-                    onPressed: () => setSheetState(() {
-                      if (selected.length == widget.maxWeek) {
-                        selected.clear();
-                      } else {
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(children: [
+                    TextButton(
+                      onPressed: () => setSheetState(() {
+                        if (selected.length == widget.maxWeek) {
+                          selected.clear();
+                        } else {
+                          selected
+                            ..clear()
+                            ..addAll(
+                                List.generate(widget.maxWeek, (i) => i + 1));
+                        }
+                      }),
+                      child: const Text('全选'),
+                    ),
+                    TextButton(
+                      onPressed: () => setSheetState(() {
                         selected
                           ..clear()
-                          ..addAll(List.generate(widget.maxWeek, (i) => i + 1));
-                      }
-                    }),
-                    child: const Text('全选'),
-                  ),
-                  TextButton(
-                    onPressed: () => setSheetState(() {
-                      selected
-                        ..clear()
-                        ..addAll(
-                            [for (var i = 1; i <= widget.maxWeek; i += 2) i]);
-                    }),
-                    child: const Text('单周'),
-                  ),
-                  TextButton(
-                    onPressed: () => setSheetState(() {
-                      selected
-                        ..clear()
-                        ..addAll(
-                            [for (var i = 2; i <= widget.maxWeek; i += 2) i]);
-                    }),
-                    child: const Text('双周'),
-                  ),
-                  const Spacer(),
-                  FilledButton(
-                    onPressed: selected.isEmpty
-                        ? null
-                        : () => Navigator.of(context).pop(selected),
-                    child: const Text('完成'),
-                  ),
-                ]),
-                GridView.count(
-                  shrinkWrap: true,
-                  crossAxisCount: 6,
-                  children: [
-                    for (var week = 1; week <= widget.maxWeek; week++)
-                      Center(
-                        child: SizedBox.square(
-                          dimension: 48,
-                          child: Material(
-                            color: Colors.transparent,
-                            shape: const CircleBorder(),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              customBorder: const CircleBorder(),
-                              onTap: () => setSheetState(() {
-                                selected.contains(week)
-                                    ? selected.remove(week)
-                                    : selected.add(week);
-                              }),
-                              child: Center(
-                                child: SizedBox.square(
-                                  dimension: 40,
-                                  child: CircleAvatar(
-                                    backgroundColor: selected.contains(week)
-                                        ? Theme.of(context).colorScheme.primary
-                                        : Colors.transparent,
-                                    child: Text(
-                                      '$week',
-                                      style: TextStyle(
-                                        color: selected.contains(week)
-                                            ? Theme.of(context)
-                                                .colorScheme
-                                                .onPrimary
-                                            : context.shuyoColors.textPrimary,
+                          ..addAll(
+                              [for (var i = 1; i <= widget.maxWeek; i += 2) i]);
+                      }),
+                      child: const Text('单周'),
+                    ),
+                    TextButton(
+                      onPressed: () => setSheetState(() {
+                        selected
+                          ..clear()
+                          ..addAll(
+                              [for (var i = 2; i <= widget.maxWeek; i += 2) i]);
+                      }),
+                      child: const Text('双周'),
+                    ),
+                    const Spacer(),
+                    FilledButton(
+                      onPressed: selected.isEmpty
+                          ? null
+                          : () => Navigator.of(context).pop(selected),
+                      child: const Text('完成'),
+                    ),
+                  ]),
+                  GridView.count(
+                    shrinkWrap: true,
+                    crossAxisCount: 6,
+                    children: [
+                      for (var week = 1; week <= widget.maxWeek; week++)
+                        Center(
+                          child: SizedBox.square(
+                            dimension: 48,
+                            child: Material(
+                              color: Colors.transparent,
+                              shape: const CircleBorder(),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => setSheetState(() {
+                                  selected.contains(week)
+                                      ? selected.remove(week)
+                                      : selected.add(week);
+                                }),
+                                child: Center(
+                                  child: SizedBox.square(
+                                    dimension: 40,
+                                    child: CircleAvatar(
+                                      backgroundColor: selected.contains(week)
+                                          ? Theme.of(context)
+                                              .colorScheme
+                                              .primary
+                                          : Colors.transparent,
+                                      child: Text(
+                                        '$week',
+                                        style: TextStyle(
+                                          color: selected.contains(week)
+                                              ? Theme.of(context)
+                                                  .colorScheme
+                                                  .onPrimary
+                                              : context.shuyoColors.textPrimary,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -701,13 +705,12 @@ class _TimeEditorState extends State<_TimeEditor> {
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        );
+          );
         },
       ),
     );
