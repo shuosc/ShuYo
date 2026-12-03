@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +16,7 @@ void main() {
   Future<void> pumpShell(
     WidgetTester tester, {
     TargetPlatform? platform,
+    ClientSettingsService? settingsService,
   }) async {
     final controller = StartupOnboardingController();
     addTearDown(controller.dispose);
@@ -32,6 +35,7 @@ void main() {
         initialAcademicStudentId: '25120000',
         initialNickname: '小明',
         onboardingController: controller,
+        settingsService: settingsService,
         isDemo: true,
       ),
     ));
@@ -143,6 +147,53 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(campusCard, -180);
     expect(campusCard, findsOneWidget);
+  });
+
+  testWidgets('failed Home layout save keeps the draft open and Home intact',
+      (tester) async {
+    final prefs = await SharedPreferences.getInstance();
+    Future<SharedPreferences>? pendingWrite;
+    final service = ClientSettingsService(
+      preferencesLoader: () {
+        final pending = pendingWrite;
+        pendingWrite = null;
+        return pending ?? Future.value(prefs);
+      },
+    );
+    final original = HomeLayout.defaults();
+    await service.saveHomeLayout(original, isDemo: true);
+    await pumpShell(tester, settingsService: service);
+
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('首页布局'));
+    await tester.pumpAndSettle();
+
+    final hideCard = find.byKey(const ValueKey('hide-module:campus_card'));
+    final done = find.byKey(const ValueKey('home-edit-done-button'));
+    await tester.tap(hideCard);
+    await tester.pumpAndSettle();
+
+    final rejectedWrite = Completer<SharedPreferences>();
+    pendingWrite = rejectedWrite.future;
+    await tester.tap(done);
+    await tester.pump();
+    expect(tester.widget<TextButton>(done).onPressed, isNull);
+    rejectedWrite.completeError(StateError('write failed'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('首页布局保存失败，请重试'), findsOneWidget);
+    expect(tester.widget<TextButton>(done).onPressed, isNotNull);
+    expect(hideCard, findsNothing);
+    expect((await service.loadHomeLayout(isDemo: true)).toJson(),
+        original.toJson());
+
+    await tester.tap(find.byKey(const ValueKey('home-editor-cancel')));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('home-module:campus_card')), findsOneWidget);
   });
 
   testWidgets(

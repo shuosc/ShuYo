@@ -102,6 +102,7 @@ class AppShell extends StatefulWidget {
     this.academicNativeAuthServiceFactory,
     this.studentIdentityService,
     this.unifiedAccountService,
+    this.settingsService,
     this.initialOpenSchedule = false,
     this.initialStartupTab = AppTab.home,
     this.initialScheduleState,
@@ -136,6 +137,7 @@ class AppShell extends StatefulWidget {
   final AcademicNativeAuthService Function()? academicNativeAuthServiceFactory;
   final StudentIdentityService? studentIdentityService;
   final UnifiedAccountService? unifiedAccountService;
+  final ClientSettingsService? settingsService;
   final bool initialOpenSchedule;
   final AppTab initialStartupTab;
   final AcademicScheduleCacheState? initialScheduleState;
@@ -249,7 +251,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final AnnouncementRepository _announcementRepository;
   late ClassroomRepository _classroomRepository;
   late final OtpTokenRepository _otpTokenRepository;
-  final _clientSettingsService = ClientSettingsService();
+  late final _clientSettingsService =
+      widget.settingsService ?? ClientSettingsService();
   final _profilePreferences = AcademicProfilePreferences();
   late final UnifiedAccountService _unifiedAccountService =
       widget.unifiedAccountService ?? UnifiedAccountService();
@@ -759,13 +762,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _updateHomeLayout(HomeLayout layout) async {
+    await _clientSettingsService.saveHomeLayout(layout, isDemo: widget.isDemo);
     if (mounted) {
       setState(() {
         _homeLayout = layout;
         _homeLayoutLoaded = true;
       });
     }
-    await _clientSettingsService.saveHomeLayout(layout, isDemo: widget.isDemo);
   }
 
   void _openNotifications() {
@@ -2307,6 +2310,10 @@ class _HomeLayoutEditorRoutePageState
   int _openAddSheetSignal = 0;
   bool _saving = false;
 
+  void _handleAdd() {
+    setState(() => _openAddSheetSignal++);
+  }
+
   void _handleReset() {
     final next = isTabletDevice(context)
         ? HomeLayout.tabletDefaults()
@@ -2322,10 +2329,17 @@ class _HomeLayoutEditorRoutePageState
     setState(() => _saving = true);
     try {
       await widget.onSave(_draft);
-      if (mounted) Navigator.of(context).pop();
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('首页布局保存失败，请重试')),
+        );
+      }
+      return;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+    if (mounted) Navigator.of(context).pop();
   }
 
   void _handleCancel() {
@@ -2342,7 +2356,9 @@ class _HomeLayoutEditorRoutePageState
 
     final dashboard = widget.buildDashboard(
       layout: _draft,
-      onLayoutChanged: (updated) => setState(() => _draft = updated),
+      onLayoutChanged: (updated) {
+        if (!_saving) setState(() => _draft = updated);
+      },
       openAddSheetSignal: _openAddSheetSignal,
     );
 
@@ -2373,9 +2389,7 @@ class _HomeLayoutEditorRoutePageState
                         key: const ValueKey('home-edit-add-button'),
                         tooltip: '添加',
                         visualDensity: VisualDensity.compact,
-                        onPressed: _saving
-                            ? null
-                            : () => setState(() => _openAddSheetSignal++),
+                        onPressed: _saving ? null : _handleAdd,
                         icon: const Icon(Icons.add),
                       ),
                       IconButton(
@@ -2428,10 +2442,11 @@ class _HomeLayoutEditorRoutePageState
                             Expanded(
                               child: Center(
                                 child: ShuYoHomeEditPillBar(
-                                  onAdd: () =>
-                                      setState(() => _openAddSheetSignal++),
-                                  onReset: _handleReset,
-                                  onDone: () => unawaited(_handleDone()),
+                                  onAdd: _saving ? null : _handleAdd,
+                                  onReset: _saving ? null : _handleReset,
+                                  onDone: _saving
+                                      ? null
+                                      : () => unawaited(_handleDone()),
                                 ),
                               ),
                             ),
@@ -2448,7 +2463,12 @@ class _HomeLayoutEditorRoutePageState
                           .withValues(alpha: customBg != null ? 0.35 : 0.6),
                     ),
                   ],
-                  Expanded(child: dashboard),
+                  Expanded(
+                    child: ExcludeFocus(
+                      excluding: _saving,
+                      child: IgnorePointer(ignoring: _saving, child: dashboard),
+                    ),
+                  ),
                 ],
               ),
             ),

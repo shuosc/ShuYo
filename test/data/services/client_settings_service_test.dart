@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/core/app_tab.dart';
+import 'package:shuyo/data/models/home_layout.dart';
 import 'package:shuyo/data/services/academic_native_auth_service.dart';
 import 'package:shuyo/data/services/client_settings_service.dart';
 import 'package:shuyo/data/services/verification_delivery_service.dart';
@@ -12,6 +13,25 @@ import 'package:shuyo/shared/theme/custom_background.dart';
 import 'package:shuyo/shared/theme/shuyo_theme.dart';
 
 void main() {
+  test('a rejected Home layout write restores the preferences cache', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final rejectingPreferences = _RejectingPreferences(prefs);
+    final service = ClientSettingsService(
+      preferencesLoader: () async => rejectingPreferences,
+    );
+    final original = HomeLayout.defaults().setEnabled(HomeModule.otp, false);
+    final draft = original.setEnabled(HomeModule.campusCard, false);
+
+    await ClientSettingsService().saveHomeLayout(original);
+    await expectLater(service.saveHomeLayout(draft), throwsStateError);
+    expect((await service.loadSavedHomeLayout())?.toJson(), original.toJson());
+
+    rejectingPreferences.rejectWrites = false;
+    await service.saveHomeLayout(draft);
+    expect((await service.loadSavedHomeLayout())?.toJson(), draft.toJson());
+  });
+
   test('custom theme without a photo survives restart', () async {
     SharedPreferences.setMockInitialValues({});
     final service = ClientSettingsService();

@@ -148,9 +148,9 @@ class ShuYoHomeEditPillBar extends StatelessWidget {
     required this.onDone,
   });
 
-  final VoidCallback onAdd;
-  final VoidCallback onReset;
-  final VoidCallback onDone;
+  final VoidCallback? onAdd;
+  final VoidCallback? onReset;
+  final VoidCallback? onDone;
 
   @override
   Widget build(BuildContext context) {
@@ -305,7 +305,7 @@ class _FloatingTabItem extends StatefulWidget {
 
   final ShuYoNavTab tab;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   State<_FloatingTabItem> createState() => _FloatingTabItemState();
@@ -331,6 +331,7 @@ class _FloatingTabItemState extends State<_FloatingTabItem> {
     return Semantics(
       selected: selected,
       button: true,
+      enabled: widget.onTap != null,
       label: widget.tab.label,
       child: Material(
         color: Colors.transparent,
