@@ -353,6 +353,41 @@ void main() {
   });
 
   testWidgets(
+      'Android tablet system back leaves settings open until the detail route closes',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await _pumpDemoApp(tester, const Size(1280, 800));
+
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-split-item-about')));
+    await tester.pumpAndSettle();
+
+    final licenses = find.text('第三方开源许可');
+    final licensesBar = find.widgetWithText(AppBar, '第三方开源许可');
+    final aboutBar = find.widgetWithText(AppBar, '关于ShuYo');
+    final settings = find.byKey(const ValueKey('settings-split-layout'));
+
+    await tester.ensureVisible(licenses);
+    await tester.tap(licenses);
+    await tester.pumpAndSettle();
+    expect(licensesBar, findsOneWidget);
+    expect(aboutBar, findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(settings, findsOneWidget);
+    expect(licensesBar, findsNothing);
+    expect(aboutBar, findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(settings, findsNothing);
+    expect(_floatingBar, findsOneWidget);
+  });
+
+  testWidgets(
       'iPad landscape renders Home Bento, single-bar Schedule Form Sheet, single-bar Progress split, Announcements split, Settings split, and Campus Card split',
       (tester) async {
     await _pumpDemoApp(tester, const Size(1210, 834));

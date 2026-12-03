@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -362,13 +363,17 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
         detail: _SettingsDetailScope(
           section: _selectedSection,
           builder: (section) => _buildSectionPage(section, embedded: true),
-          child: Navigator(
-            key: _detailNavigatorKey,
-            onGenerateRoute: (_) => PageRouteBuilder<void>(
-              transitionDuration: Duration.zero,
-              reverseTransitionDuration: Duration.zero,
-              pageBuilder: (context, animation, secondaryAnimation) =>
-                  const _SettingsDetailRoot(),
+          child: NavigatorPopHandler<void>(
+            onPopWithResult: (_) =>
+                unawaited(_detailNavigatorKey.currentState?.maybePop()),
+            child: Navigator(
+              key: _detailNavigatorKey,
+              onGenerateRoute: (_) => PageRouteBuilder<void>(
+                transitionDuration: Duration.zero,
+                reverseTransitionDuration: Duration.zero,
+                pageBuilder: (context, animation, secondaryAnimation) =>
+                    const _SettingsDetailRoot(),
+              ),
             ),
           ),
         ),
