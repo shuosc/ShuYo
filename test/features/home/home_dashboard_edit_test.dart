@@ -165,6 +165,13 @@ void main() {
     expect(find.byKey(const ValueKey('home-compact-edit-bar')), findsNothing);
     expect(
         find.byKey(const ValueKey('hide-module:today_course')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pinned-card-header:overview')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('delete-group:overview')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('card-drag-handle:overview')), findsNothing);
+    expect(find.text('卡片 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('delete-group:services')), findsOneWidget);
 
     // Module navigation taps are disabled in edit mode.
     await tester.tap(find.text('今日课程'));

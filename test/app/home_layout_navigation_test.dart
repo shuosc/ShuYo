@@ -110,15 +110,18 @@ void main() {
     // Popping Settings returns to Home with the newly saved layout reflected.
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('你好，小明！'), findsOneWidget);
-    expect(find.text('校园卡'), findsNothing);
+    final campusCard = find.byKey(const ValueKey('home-module:campus_card'));
+    expect(find.byKey(const ValueKey('home-login-entry')), findsOneWidget);
+    expect(campusCard, findsNothing);
     expect((await service.loadHomeLayout()).toJson(), normal.toJson());
+    expect((await service.loadHomeLayout(isDemo: true)).hiddenModules,
+        [HomeModule.campusCard]);
 
     // Persistence across restarts and restoring from the + 添加 sheet.
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     await pumpShell(tester);
-    expect(find.text('校园卡'), findsNothing);
+    expect(campusCard, findsNothing);
 
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
@@ -138,8 +141,8 @@ void main() {
     expect(find.text('首页布局'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('校园卡'), -180);
-    expect(find.text('校园卡'), findsOneWidget);
+    await tester.scrollUntilVisible(campusCard, -180);
+    expect(campusCard, findsOneWidget);
   });
 
   testWidgets(

@@ -1179,7 +1179,10 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                     child: TextButton(
                       key: ValueKey('delete-group:${group.id}'),
                       onPressed: () => _emitLayout(
-                        _effectiveLayout.deleteGroupAndMerge(group.id),
+                        _effectiveLayout.deleteGroupAndMerge(
+                          group.id,
+                          preferSameColumn: twoColumns,
+                        ),
                       ),
                       style: TextButton.styleFrom(
                         foregroundColor: colors.danger,

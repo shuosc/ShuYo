@@ -215,8 +215,7 @@ void main() {
       find.byKey(const ValueKey('tactile-drag-cursor-region')),
     );
     expect(overlayCursor.cursor, SystemMouseCursors.grabbing);
-    expect(
-        find.byKey(const ValueKey('tactile-lifted-preview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tactile-lifted-preview')), findsOneWidget);
 
     // Over own slot (no-op) -> drop hint line IS visible at the original gap.
     final hintFinder = find.byKey(const ValueKey('tactile-drop-hint-line'));
@@ -409,8 +408,7 @@ void main() {
 
     final hintSize =
         tester.getSize(find.byKey(const ValueKey('tactile-drop-hint-line')));
-    expect(
-        hintSize.width, closeTo(TactileReorderPhysics.dropHintThickness, 0.5));
+    expect(hintSize.width, closeTo(TactileReorderPhysics.dropHintThickness, 0.5));
     expect(hintSize.height, greaterThan(20));
 
     await gesture.up();
@@ -436,8 +434,7 @@ void main() {
     await tester.pump();
 
     // Faint drop hint line snaps cleanly into place.
-    expect(
-        find.byKey(const ValueKey('tactile-drop-hint-line')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tactile-drop-hint-line')), findsOneWidget);
 
     // Lifted preview has scale 1.0 (no pop shrink).
     final liftedTransform = tester.widget<Transform>(
@@ -478,8 +475,7 @@ void main() {
 
     // 1. Dragging TactileReorderHandle vertically reorders with 0 scroll conflict.
     final handle0 = find.byKey(const ValueKey('scroll-handle:Item0'));
-    final item2Rect =
-        tester.getRect(find.byKey(const ValueKey('scroll-item:Item2')));
+    final item2Rect = tester.getRect(find.byKey(const ValueKey('scroll-item:Item2')));
     var gesture = await tester.startGesture(tester.getCenter(handle0));
     await tester.pump(const Duration(milliseconds: 50));
     await gesture.moveTo(Offset(item2Rect.center.dx, item2Rect.bottom - 4));
@@ -624,8 +620,8 @@ class _ScrollableReorderHarnessState extends State<_ScrollableReorderHarness> {
                     for (var i = 0; i < widget.items.length; i++)
                       () {
                         final id = widget.items[i];
-                        final rowKey =
-                            widget.rowKeys.putIfAbsent(id, GlobalKey.new);
+                        final rowKey = widget.rowKeys
+                            .putIfAbsent(id, GlobalKey.new);
                         return TactileReorderItem(
                           key: ValueKey('scroll-item:$id'),
                           controller: _controller,

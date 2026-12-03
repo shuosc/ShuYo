@@ -491,16 +491,17 @@ class HomeLayout {
   ///
   /// The pinned default card ([pinnedGroupId]) cannot be deleted.
   ///
-  /// Priority order for merge target among remaining groups:
-  /// 1. Previous group in the same column (append)
-  /// 2. Next group in the same column (prepend)
-  /// 3. Previous group overall (append)
-  /// 4. Next group overall (prepend)
+  /// Merges into the previous group, or the next group at the start of the
+  /// layout. When [preferSameColumn] is true, looks for a neighbor in the
+  /// same column first.
   ///
   /// If only one group exists, returns `this`. If the deleted group has no
   /// enabled modules, stray dividers inside it are dropped while hidden
   /// modules are preserved inside the merge target.
-  HomeLayout deleteGroupAndMerge(String groupId) {
+  HomeLayout deleteGroupAndMerge(
+    String groupId, {
+    bool preferSameColumn = false,
+  }) {
     final blocks = _extractGroupBlocks();
     if (blocks.length <= 1) return this;
     if (groupId == _pinnedBlockId(blocks)) return this;
@@ -514,36 +515,21 @@ class HomeLayout {
         ? deleted.entries
         : deleted.entries.where((entry) => !entry.isDivider).toList();
 
-    int? targetIndex;
-    var append = true;
-
-    // 1. Previous group in the same column (append).
-    for (var i = deletedIndex - 1; i >= 0; i--) {
-      if (blocks[i].column == deleted.column) {
-        targetIndex = i;
+    var append = deletedIndex > 0;
+    var targetIndex = append ? deletedIndex - 1 : 0;
+    if (preferSameColumn) {
+      bool sameColumn(_GroupBlock block) => block.column == deleted.column;
+      final previous = blocks.lastIndexWhere(sameColumn, deletedIndex - 1);
+      if (previous >= 0) {
+        targetIndex = previous;
         append = true;
-        break;
-      }
-    }
-    // 2. Next group in the same column (prepend).
-    if (targetIndex == null) {
-      for (var i = deletedIndex; i < blocks.length; i++) {
-        if (blocks[i].column == deleted.column) {
-          targetIndex = i;
+      } else {
+        final next = blocks.indexWhere(sameColumn, deletedIndex);
+        if (next >= 0) {
+          targetIndex = next;
           append = false;
-          break;
         }
       }
-    }
-    // 3. Previous group overall (append).
-    if (targetIndex == null && deletedIndex > 0) {
-      targetIndex = deletedIndex - 1;
-      append = true;
-    }
-    // 4. Next group overall (prepend).
-    if (targetIndex == null) {
-      targetIndex = 0;
-      append = false;
     }
 
     final target = blocks[targetIndex];

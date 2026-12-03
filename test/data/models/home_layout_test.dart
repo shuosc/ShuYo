@@ -206,6 +206,8 @@ void main() {
     expect(layout.allGroups.last.column, HomeLayoutColumn.right);
     expect(layout.allGroups.last.entries, isEmpty);
     expect(layout.visibleGroups.map((g) => g.id), ['overview', 'services']);
+    expect(layout.addGroup('custom').allGroups, hasLength(3));
+    expect(layout.addGroup('   ').allGroups, hasLength(3));
 
     // Move card column & add divider to empty group
     layout = layout.setGroupColumn('custom', HomeLayoutColumn.left);
@@ -368,17 +370,20 @@ void main() {
     final single = HomeLayout.defaults().removeGroup('services');
     expect(single.deleteGroupAndMerge('overview').toJson(), single.toJson());
     expect(
-      HomeLayout.ipadDefaults().deleteGroupAndMerge('overview').toJson(),
+      HomeLayout.ipadDefaults()
+          .deleteGroupAndMerge('overview', preferSameColumn: true)
+          .toJson(),
       HomeLayout.ipadDefaults().toJson(),
     );
 
-    // 2. Same-column previous (append) & same-column next (prepend) for movable cards.
-    var threeCards = HomeLayout.ipadDefaults()
+    // 2. The two-column layout prefers the previous card in the same column.
+    final threeCards = HomeLayout.ipadDefaults()
         .addGroup('left2', column: HomeLayoutColumn.left)
         .moveEntryToGroup(entryKey: 'module:otp', targetGroupId: 'left2');
     // Layout blocks: overview(left, pinned), services(right), left2(left).
     // Delete left2(left) -> previous in same column is overview(left), appended.
-    final mergedPrevSameCol = threeCards.deleteGroupAndMerge('left2');
+    final mergedPrevSameCol =
+        threeCards.deleteGroupAndMerge('left2', preferSameColumn: true);
     expect(
       mergedPrevSameCol.allGroups.map((g) => (g.id, g.column)).toList(),
       [
@@ -388,15 +393,22 @@ void main() {
     );
     expect(mergedPrevSameCol.allGroups.first.modules.last, HomeModule.otp);
 
+    // A single column still merges into the previous card in list order.
+    final mergedPrev = threeCards.deleteGroupAndMerge('left2');
+    expect(mergedPrev.allGroups.last.id, 'services');
+    expect(mergedPrev.allGroups.last.modules.last, HomeModule.otp);
+
     // Deleting the pinned overview card is rejected even when another left card exists.
     expect(
-      threeCards.deleteGroupAndMerge('overview').toJson(),
+      threeCards
+          .deleteGroupAndMerge('overview', preferSameColumn: true)
+          .toJson(),
       threeCards.toJson(),
     );
 
     // 3. Fallback previous overall (append) when deleting sole right card.
-    final deleteRight =
-        HomeLayout.ipadDefaults().deleteGroupAndMerge('services');
+    final deleteRight = HomeLayout.ipadDefaults()
+        .deleteGroupAndMerge('services', preferSameColumn: true);
     expect(deleteRight.allGroups, hasLength(1));
     expect(deleteRight.allGroups.single.id, 'overview');
     expect(deleteRight.allGroups.single.column, HomeLayoutColumn.left);
@@ -416,7 +428,8 @@ void main() {
         .addDividerToGroup('stray-div', 'empty')
         .moveEntryToGroup(entryKey: 'module:otp', targetGroupId: 'empty')
         .setEnabled(HomeModule.otp, false);
-    final deletedEmpty = emptyWithHidden.deleteGroupAndMerge('empty');
+    final deletedEmpty =
+        emptyWithHidden.deleteGroupAndMerge('empty', preferSameColumn: true);
     expect(deletedEmpty.allGroups.map((g) => g.id), ['overview', 'services']);
     expect(
       deletedEmpty.entries.any((e) => e.dividerId == 'stray-div'),
