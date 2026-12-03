@@ -1,0 +1,169 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/models/home_layout.dart';
+import '../../shared/shuyo_text_styles.dart';
+import '../../shared/theme/shuyo_theme.dart';
+
+sealed class HomeLayoutAddAction {
+  const HomeLayoutAddAction();
+}
+
+final class HomeLayoutRestoreModuleAction extends HomeLayoutAddAction {
+  const HomeLayoutRestoreModuleAction(this.module);
+
+  final HomeModule module;
+}
+
+final class HomeLayoutAddCardAction extends HomeLayoutAddAction {
+  const HomeLayoutAddCardAction();
+}
+
+final class HomeLayoutAddDividerAction extends HomeLayoutAddAction {
+  const HomeLayoutAddDividerAction();
+}
+
+IconData homeModuleIcon(HomeModule module) => switch (module) {
+      HomeModule.todayCourse => Icons.event,
+      HomeModule.campusCard => Icons.account_balance_wallet_outlined,
+      HomeModule.announcements => Icons.developer_board,
+      HomeModule.emptyClassroom => Icons.location_on,
+      HomeModule.libraryBooking => Icons.local_library_outlined,
+      HomeModule.campusMap => Icons.map_outlined,
+      HomeModule.otp => Icons.password,
+    };
+
+Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
+  BuildContext context, {
+  required List<HomeModule> hiddenModules,
+}) {
+  return showModalBottomSheet<HomeLayoutAddAction>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useSafeArea: true,
+    builder: (sheetContext) {
+      final colors = sheetContext.shuyoColors;
+      return SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '添加首页内容',
+              style: ShuYoTextStyles.pageTitle(color: colors.textPrimary),
+            ),
+            const SizedBox(height: 14),
+            Divider(height: 1, color: colors.border),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(top: 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '已隐藏的模块',
+                      style: ShuYoTextStyles.meta(color: colors.textSecondary),
+                    ),
+                    const SizedBox(height: 6),
+                    if (hiddenModules.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Text(
+                          '全部模块已在首页显示',
+                          style: ShuYoTextStyles.bodyCompact(
+                              color: colors.textMuted),
+                        ),
+                      )
+                    else
+                      for (final module in hiddenModules)
+                        ListTile(
+                          key: ValueKey('home-restore-module:${module.id}'),
+                          contentPadding:
+                              const EdgeInsets.symmetric(horizontal: 4),
+                          leading: Icon(
+                            homeModuleIcon(module),
+                            size: 22,
+                            color: colors.textSecondary,
+                          ),
+                          title: Text(
+                            module.title,
+                            style: ShuYoTextStyles.body(
+                                color: colors.textPrimary),
+                          ),
+                          trailing: Icon(
+                            Icons.add_circle_outline,
+                            size: 22,
+                            color: colors.accent,
+                          ),
+                          onTap: () => Navigator.of(sheetContext)
+                              .pop(HomeLayoutRestoreModuleAction(module)),
+                        ),
+                    const SizedBox(height: 12),
+                    Divider(height: 1, color: colors.border),
+                    const SizedBox(height: 12),
+                    Text(
+                      '布局元素',
+                      style: ShuYoTextStyles.meta(color: colors.textSecondary),
+                    ),
+                    const SizedBox(height: 6),
+                    ListTile(
+                      key: const ValueKey('home-add-card'),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      leading: Icon(
+                        Icons.view_agenda_outlined,
+                        size: 22,
+                        color: colors.textSecondary,
+                      ),
+                      title: Text(
+                        '添加新卡片',
+                        style: ShuYoTextStyles.body(color: colors.textPrimary),
+                      ),
+                      subtitle: Text(
+                        '在首页底部新增空白分组卡片',
+                        style: ShuYoTextStyles.meta(color: colors.textTertiary),
+                      ),
+                      trailing: Icon(
+                        Icons.add,
+                        size: 20,
+                        color: colors.accent,
+                      ),
+                      onTap: () => Navigator.of(sheetContext)
+                          .pop(const HomeLayoutAddCardAction()),
+                    ),
+                    ListTile(
+                      key: const ValueKey('home-add-divider'),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      leading: Icon(
+                        Icons.horizontal_rule,
+                        size: 22,
+                        color: colors.textSecondary,
+                      ),
+                      title: Text(
+                        '添加分割线',
+                        style: ShuYoTextStyles.body(color: colors.textPrimary),
+                      ),
+                      subtitle: Text(
+                        '插入一条可拖动的分割线',
+                        style: ShuYoTextStyles.meta(color: colors.textTertiary),
+                      ),
+                      trailing: Icon(
+                        Icons.add,
+                        size: 20,
+                        color: colors.accent,
+                      ),
+                      onTap: () => Navigator.of(sheetContext)
+                          .pop(const HomeLayoutAddDividerAction()),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}

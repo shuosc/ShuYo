@@ -60,7 +60,6 @@ import '../features/home/announcements_page.dart';
 import '../features/home/campus_card_page.dart';
 import '../features/home/empty_classroom_page.dart';
 import '../features/home/home_dashboard_page.dart';
-import '../features/home/home_layout_page.dart';
 import '../features/home/otp_token_page.dart';
 import '../features/home/shuyo_content_page.dart';
 import '../features/library_booking/library_booking_page.dart';
@@ -647,11 +646,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  Widget _homeBody() {
-    final layout = _homeLayout;
-    if (layout == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
+  Widget _buildHomeDashboard({
+    required HomeLayout layout,
+    required bool isEditingLayout,
+    ValueChanged<HomeLayout>? onLayoutChanged,
+    int openAddSheetSignal = 0,
+  }) {
     final syncingSchedule = !_isGraduate && _syncingAcademicSchedule;
     return HomeDashboardPage(
       layout: layout,
@@ -686,12 +686,31 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           : null,
       announcementContent: _announcementSummaryText,
       isDemo: widget.isDemo,
+      isEditingLayout: isEditingLayout,
+      onLayoutChanged: onLayoutChanged,
+      openAddSheetSignal: openAddSheetSignal,
+    );
+  }
+
+  Widget _homeBody() {
+    final layout = _homeLayout;
+    if (layout == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return _buildHomeDashboard(
+      layout: layout,
+      isEditingLayout: false,
     );
   }
 
   Future<void> _loadHomeLayout() async {
     final layout =
         await _clientSettingsService.loadHomeLayout(isDemo: widget.isDemo);
+    if (mounted) setState(() => _homeLayout = layout);
+  }
+
+  Future<void> _saveHomeLayout(HomeLayout layout) async {
+    await _clientSettingsService.saveHomeLayout(layout, isDemo: widget.isDemo);
     if (mounted) setState(() => _homeLayout = layout);
   }
 
@@ -702,13 +721,20 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       await _homeLayoutReady;
       if (!mounted) return;
       await Navigator.of(context).push<void>(shuyoRoute(
-        builder: (_) => HomeLayoutPage(
-          initialLayout: _homeLayout!,
-          onChanged: (layout) async {
-            await _clientSettingsService.saveHomeLayout(layout,
-                isDemo: widget.isDemo);
-            if (mounted) setState(() => _homeLayout = layout);
-          },
+        builder: (_) => _HomeLayoutEditorRoutePage(
+          initialLayout: _homeLayout ?? HomeLayout.defaults(),
+          onSave: _saveHomeLayout,
+          buildDashboard: ({
+            required HomeLayout layout,
+            required ValueChanged<HomeLayout> onLayoutChanged,
+            required int openAddSheetSignal,
+          }) =>
+              _buildHomeDashboard(
+            layout: layout,
+            isEditingLayout: true,
+            onLayoutChanged: onLayoutChanged,
+            openAddSheetSignal: openAddSheetSignal,
+          ),
         ),
       ));
     } finally {
@@ -2223,4 +2249,114 @@ class _ScheduleServices {
   late final notifications =
       AcademicScheduleNotificationService(repository: repository);
   late final widget = AcademicScheduleWidgetService(repository: repository);
+}
+
+class _HomeLayoutEditorRoutePage extends StatefulWidget {
+  const _HomeLayoutEditorRoutePage({
+    required this.initialLayout,
+    required this.onSave,
+    required this.buildDashboard,
+  });
+
+  final HomeLayout initialLayout;
+  final Future<void> Function(HomeLayout layout) onSave;
+  final Widget Function({
+    required HomeLayout layout,
+    required ValueChanged<HomeLayout> onLayoutChanged,
+    required int openAddSheetSignal,
+  }) buildDashboard;
+
+  @override
+  State<_HomeLayoutEditorRoutePage> createState() =>
+      _HomeLayoutEditorRoutePageState();
+}
+
+class _HomeLayoutEditorRoutePageState
+    extends State<_HomeLayoutEditorRoutePage> {
+  late HomeLayout _draft = widget.initialLayout;
+  int _openAddSheetSignal = 0;
+  bool _saving = false;
+
+  void _handleReset() {
+    setState(() => _draft = HomeLayout.defaults());
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已恢复默认首页布局')),
+    );
+  }
+
+  Future<void> _handleDone() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await widget.onSave(_draft);
+      if (mounted) Navigator.of(context).pop();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _handleCancel() {
+    if (_saving) return;
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final customBg = CustomBackgroundScope.maybeOf(context);
+    final dashboard = widget.buildDashboard(
+      layout: _draft,
+      onLayoutChanged: (updated) => setState(() => _draft = updated),
+      openAddSheetSignal: _openAddSheetSignal,
+    );
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): _handleCancel,
+      },
+      child: Focus(
+        autofocus: true,
+        child: PopScope(
+          canPop: !_saving,
+          child: Scaffold(
+            backgroundColor: customBg != null ? Colors.transparent : null,
+            appBar: AppBar(
+              scrolledUnderElevation: 0,
+              leading: IconButton(
+                key: const ValueKey('home-editor-cancel'),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: _saving ? null : _handleCancel,
+                icon: const BackButtonIcon(),
+              ),
+              title: const Text('首页布局'),
+              actions: [
+                IconButton(
+                  key: const ValueKey('home-edit-add-button'),
+                  tooltip: '添加',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _saving
+                      ? null
+                      : () => setState(() => _openAddSheetSignal++),
+                  icon: const Icon(Icons.add),
+                ),
+                IconButton(
+                  key: const ValueKey('home-edit-reset-button'),
+                  tooltip: '恢复默认',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _saving ? null : _handleReset,
+                  icon: const Icon(Icons.restart_alt),
+                ),
+                TextButton(
+                  key: const ValueKey('home-edit-done-button'),
+                  onPressed: _saving ? null : () => unawaited(_handleDone()),
+                  child: const Text('完成'),
+                ),
+                const SizedBox(width: 4),
+              ],
+            ),
+            body: dashboard,
+          ),
+        ),
+      ),
+    );
+  }
 }
