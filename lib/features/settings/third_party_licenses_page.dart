@@ -3,6 +3,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/client_app_info.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -69,9 +70,17 @@ class _ThirdPartyLicensesPageState extends State<ThirdPartyLicensesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final regular = usesExpandedLayout(context);
     return Scaffold(
       appBar: AppBar(title: const Text('第三方开源许可')),
-      body: SafeArea(top: false, child: _buildContent(context)),
+      body: SafeArea(
+        top: false,
+        bottom: !regular,
+        child: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: _buildContent(context),
+        ),
+      ),
     );
   }
 
@@ -128,9 +137,12 @@ class _ThirdPartyLicensesPageState extends State<ThirdPartyLicensesPage> {
       ];
     }
     final colors = context.shuyoColors;
+    final bottomInset = usesExpandedLayout(context)
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return [
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        padding: EdgeInsets.fromLTRB(20, 8, 20, 32 + bottomInset),
         sliver: SliverList.separated(
           itemCount: packages.length,
           separatorBuilder: (_, __) => const Divider(height: 1),
@@ -258,74 +270,81 @@ class _PackageLicensePageState extends State<_PackageLicensePage> {
 
   @override
   Widget build(BuildContext context) {
+    final regular = usesExpandedLayout(context);
+    final bottomInset = regular ? MediaQuery.paddingOf(context).bottom : 0.0;
     return Scaffold(
       appBar: AppBar(title: Text(widget.package.name)),
       body: SafeArea(
         top: false,
-        child: FutureBuilder<List<LicenseParagraph?>>(
-          future: _paragraphs,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return _LicenseState(
-                child: EmptyState(
-                  icon: Icons.error_outline,
-                  title: '许可正文加载失败',
-                  message: '无法读取此软件包的许可正文，请重试',
-                  action: TextButton.icon(
-                    onPressed: () => setState(() {
-                      _paragraphs = widget.package.loadParagraphs();
-                    }),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('重试'),
+        bottom: !regular,
+        child: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: FutureBuilder<List<LicenseParagraph?>>(
+            future: _paragraphs,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return _LicenseState(
+                  child: EmptyState(
+                    icon: Icons.error_outline,
+                    title: '许可正文加载失败',
+                    message: '无法读取此软件包的许可正文，请重试',
+                    action: TextButton.icon(
+                      onPressed: () => setState(() {
+                        _paragraphs = widget.package.loadParagraphs();
+                      }),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('重试'),
+                    ),
                   ),
-                ),
-              );
-            }
-            final paragraphs = snapshot.data!;
-            return _LicenseScrollbar(
-              builder: (controller) => ListView.builder(
-                controller: controller,
-                primary: false,
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-                itemCount: paragraphs.length + 1,
-                itemBuilder: (context, index) {
-                  if (index == 0) {
+                );
+              }
+              final paragraphs = snapshot.data!;
+              return _LicenseScrollbar(
+                builder: (controller) => ListView.builder(
+                  controller: controller,
+                  primary: false,
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, 32 + bottomInset),
+                  itemCount: paragraphs.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          '${widget.package.entries.length} 项许可',
+                          style: ShuYoTextStyles.meta(
+                            color: context.shuyoColors.textTertiary,
+                          ),
+                        ),
+                      );
+                    }
+                    final paragraph = paragraphs[index - 1];
+                    if (paragraph == null) return const Divider(height: 32);
+                    final centered =
+                        paragraph.indent == LicenseParagraph.centeredIndent;
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        '${widget.package.entries.length} 项许可',
-                        style: ShuYoTextStyles.meta(
-                          color: context.shuyoColors.textTertiary,
+                      padding: EdgeInsetsDirectional.only(
+                        top: centered ? 16 : 8,
+                        start: centered ? 0 : 16.0 * paragraph.indent,
+                      ),
+                      child: SelectableText(
+                        paragraph.text,
+                        textAlign:
+                            centered ? TextAlign.center : TextAlign.start,
+                        style: ShuYoTextStyles.bodyCompact(
+                          color: context.shuyoColors.textPrimary,
+                          height: 1.5,
+                          weight: centered ? FontWeight.w600 : FontWeight.w400,
                         ),
                       ),
                     );
-                  }
-                  final paragraph = paragraphs[index - 1];
-                  if (paragraph == null) return const Divider(height: 32);
-                  final centered =
-                      paragraph.indent == LicenseParagraph.centeredIndent;
-                  return Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      top: centered ? 16 : 8,
-                      start: centered ? 0 : 16.0 * paragraph.indent,
-                    ),
-                    child: SelectableText(
-                      paragraph.text,
-                      textAlign: centered ? TextAlign.center : TextAlign.start,
-                      style: ShuYoTextStyles.bodyCompact(
-                        color: context.shuyoColors.textPrimary,
-                        height: 1.5,
-                        weight: centered ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            );
-          },
+                  },
+                ),
+              );
+            },
+          ),
         ),
       ),
     );

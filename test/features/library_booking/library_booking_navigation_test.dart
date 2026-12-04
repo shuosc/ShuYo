@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransition;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shuyo/data/demo/demo_library_booking.dart';
 import 'package:shuyo/data/services/academic_account_store.dart';
 import 'package:shuyo/data/services/there_booking_client.dart';
 import 'package:shuyo/data/services/unified_account_service.dart';
 import 'package:shuyo/features/library_booking/library_booking_names.dart';
 import 'package:shuyo/features/library_booking/library_booking_page.dart';
 import 'package:shuyo/features/library_booking/library_booking_resources.dart';
+import 'package:shuyo/shared/layout/adaptive_layout.dart';
 import 'package:shuyo/shared/navigation/shuyo_route.dart';
 import 'package:shuyo/shared/theme/custom_background.dart';
 import 'package:shuyo/shared/theme/shuyo_theme.dart';
@@ -485,5 +489,136 @@ void main() {
     await tester.tap(find.byKey(ValueKey(bookingDayKey())));
     await pumpBookingPage(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'wide iPad renders faithful two-column home and time layouts with full-bleed seat bar',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1194, 834);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final session = DemoLibraryBookingSession(schoolClock: bookingSchoolTime);
+    await tester.pumpWidget(MaterialApp(
+      home: LibraryBookingPage.demo(session: session),
+    ));
+    await pumpBookingPage(tester);
+
+    // Home renders faithful 2-column layout (venues left, active bookings right).
+    expect(find.byKey(const ValueKey('library-booking-ipad-home')),
+        findsOneWidget);
+    final venue1 = find.byKey(const ValueKey('home-venue-library'));
+    final bookings = find.byKey(const ValueKey('home-bookings-viewport'));
+    expect(venue1, findsOneWidget);
+    expect(bookings, findsOneWidget);
+    expect(tester.getTopLeft(bookings).dx,
+        greaterThan(tester.getTopLeft(venue1).dx));
+    expect(tester.takeException(), isNull);
+
+    // Expand library venue and open an area -> 2-column time layout.
+    await tester.tap(venue1);
+    await pumpBookingPage(tester);
+    await tester.tap(find.text('2楼东侧'));
+    await pumpBookingPage(tester);
+    expect(find.byKey(const ValueKey('library-booking-ipad-time')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('manual-seat-button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Open seat page -> multi-column grid + full-bleed bottom bar with inner readable pane.
+    await tester.tap(find.byKey(const ValueKey('manual-seat-button')));
+    await pumpBookingPage(tester);
+    expect(find.byKey(const ValueKey('library-booking-seat-grid')),
+        findsOneWidget);
+    final bottomBar =
+        tester.widget<Scaffold>(find.byType(Scaffold).last).bottomNavigationBar;
+    expect(bottomBar, isA<Container>());
+    final bottomBarFinder =
+        find.byKey(const ValueKey('library-booking-seat-bottom-bar'));
+    expect(tester.getSize(bottomBarFinder).width, 1194);
+    final innerPane = tester.widget<ShuYoReadablePane>(find.descendant(
+      of: bottomBarFinder,
+      matching: find.byType(ShuYoReadablePane),
+    ));
+    expect(innerPane.shrinkWrapHeight, isTrue);
+    expect(innerPane.maxWidth, ShuYoLayout.canvasMaxWidth);
+    expect(tester.takeException(), isNull);
+
+    // Select a seat, confirm, and create a booking from the iPad workspace.
+    await tester.tap(find.byTooltip('01，可选'));
+    await pumpBookingPage(tester);
+    await tester.tap(find.widgetWithText(FilledButton, '确认座位'));
+    await pumpBookingPage(tester);
+    expect(find.byKey(const ValueKey('library-booking-ipad-time')),
+        findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '创建预约'));
+    await pumpBookingPage(tester);
+    await tester.tap(find.text('提交'));
+    await pumpBookingPage(tester);
+
+    // Booking detail Form Sheet opens with close button and zero overflow.
+    expect(find.byTooltip('关闭'), findsOneWidget);
+    expect(find.text('取消预约'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('关闭'));
+    await pumpBookingPage(tester);
+
+    // Back on Home with an active booking; open My Bookings -> readable width.
+    expect(find.byKey(const ValueKey('library-booking-ipad-home')),
+        findsOneWidget);
+    await tester.tap(find.text('查看历史预约'));
+    await pumpBookingPage(tester);
+    expect(
+        find.byKey(const ValueKey('booking-history-refresh')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'portrait iPad renders readable single-column layout without overflow',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(834, 1194);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final session = DemoLibraryBookingSession(schoolClock: bookingSchoolTime);
+    await tester.pumpWidget(MaterialApp(
+      home: LibraryBookingPage.demo(session: session),
+    ));
+    await pumpBookingPage(tester);
+
+    expect(
+        find.byKey(const ValueKey('library-booking-ipad-home')), findsNothing);
+    expect(find.byKey(const ValueKey('home-venue-library')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'iOS step transitions use CupertinoPageTransition like shuyoRoute',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final session = DemoLibraryBookingSession(schoolClock: bookingSchoolTime);
+    await tester.pumpWidget(MaterialApp(
+      home: LibraryBookingPage.demo(session: session),
+    ));
+    await pumpBookingPage(tester);
+    await tester.tap(find.byKey(const ValueKey('home-venue-library')));
+    await pumpBookingPage(tester);
+    await tester.tap(find.text('2楼东侧'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(CupertinoPageTransition), findsWidgets);
+    await pumpBookingPage(tester);
+    await tester.tap(find.byTooltip('返回上一步'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(CupertinoPageTransition), findsWidgets);
+    await pumpBookingPage(tester);
+    expect(find.text('选择场馆'), findsOneWidget);
   });
 }

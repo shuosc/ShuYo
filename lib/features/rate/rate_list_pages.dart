@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/course_review.dart';
 import '../../data/repositories/course_review_repository.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/widgets/empty_state.dart';
@@ -83,50 +84,54 @@ class _RateRankingPageState extends State<RateRankingPage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
+    final hPad = regular ? 24.0 : 16.0;
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
-      body: Column(
-        children: [
-          if (_subcategories.isNotEmpty)
-            SizedBox(
-              height: 48,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                children: [
-                  for (final sub in ['', ..._subcategories])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(sub.isEmpty ? '全部' : sub),
-                        selected: _sub == sub,
-                        showCheckmark: false,
-                        onSelected: (_) {
-                          if (_sub != sub) unawaited(_reload(sub));
-                        },
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: Column(
+          children: [
+            if (_subcategories.isNotEmpty)
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 6),
+                  children: [
+                    for (final sub in ['', ..._subcategories])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(sub.isEmpty ? '全部' : sub),
+                          selected: _sub == sub,
+                          showCheckmark: false,
+                          onSelected: (_) {
+                            if (_sub != sub) unawaited(_reload(sub));
+                          },
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
+              ),
+            Expanded(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (notification) {
+                  if (notification.metrics.extentAfter < 400) {
+                    unawaited(_loadMore());
+                  }
+                  return false;
+                },
+                child: _list(colors, hPad: hPad),
               ),
             ),
-          Expanded(
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (notification) {
-                if (notification.metrics.extentAfter < 400) {
-                  unawaited(_loadMore());
-                }
-                return false;
-              },
-              child: _list(colors),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _list(ShuYoColors colors) {
+  Widget _list(ShuYoColors colors, {required double hPad}) {
     if (_items.isEmpty) {
       if (_error != null) {
         return RateLoadError(error: _error, onRetry: () => _reload(_sub));
@@ -140,8 +145,9 @@ class _RateRankingPageState extends State<RateRankingPage> {
         message: '有评价的课程会出现在这里。',
       );
     }
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
       children: [
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -199,64 +205,70 @@ class _RateCollegePageState extends State<RateCollegePage> {
 
   @override
   Widget build(BuildContext context) {
+    final regular = usesExpandedLayout(context);
+    final hPad = regular ? 24.0 : 16.0;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(title: Text(widget.college)),
-      body: FutureBuilder<List<RateCourseSummary>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-                child: CircularProgressIndicator(strokeWidth: 3));
-          }
-          if (snapshot.hasError) {
-            return RateLoadError(
-              error: snapshot.error,
-              onRetry: () => setState(() =>
-                  _future = widget.repository.collegeCourses(widget.college)),
-            );
-          }
-          final keyword = _filter.text.trim();
-          final courses = (snapshot.data ?? const <RateCourseSummary>[])
-              .where((item) =>
-                  keyword.isEmpty ||
-                  item.course.name.contains(keyword) ||
-                  item.course.id.contains(keyword))
-              .toList();
-          return ListView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-            children: [
-              TextField(
-                controller: _filter,
-                decoration: const InputDecoration(
-                  hintText: '筛选本学院课程',
-                  prefixIcon: Icon(Icons.filter_list),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<List<RateCourseSummary>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3));
+            }
+            if (snapshot.hasError) {
+              return RateLoadError(
+                error: snapshot.error,
+                onRetry: () => setState(() =>
+                    _future = widget.repository.collegeCourses(widget.college)),
+              );
+            }
+            final keyword = _filter.text.trim();
+            final courses = (snapshot.data ?? const <RateCourseSummary>[])
+                .where((item) =>
+                    keyword.isEmpty ||
+                    item.course.name.contains(keyword) ||
+                    item.course.id.contains(keyword))
+                .toList();
+            return ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
+              children: [
+                TextField(
+                  controller: _filter,
+                  decoration: const InputDecoration(
+                    hintText: '筛选本学院课程',
+                    prefixIcon: Icon(Icons.filter_list),
+                  ),
+                  onChanged: (_) => setState(() {}),
                 ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              if (courses.isEmpty)
-                const EmptyState(
-                  icon: Icons.search_off,
-                  title: '没有匹配的课程',
-                  message: '换个关键词试试。',
-                )
-              else
-                RateListCard(children: [
-                  for (final course in courses)
-                    RateListTile(
-                      title: course.course.name,
-                      subtitle:
-                          '${course.course.id} · ${course.teacherCount} 位教师',
-                      average: course.average,
-                      count: course.reviewCount,
-                      onTap: () => openRateCourse(
-                          context, widget.repository, course.course.id),
-                    ),
-                ]),
-            ],
-          );
-        },
+                const SizedBox(height: 12),
+                if (courses.isEmpty)
+                  const EmptyState(
+                    icon: Icons.search_off,
+                    title: '没有匹配的课程',
+                    message: '换个关键词试试。',
+                  )
+                else
+                  RateListCard(children: [
+                    for (final course in courses)
+                      RateListTile(
+                        title: course.course.name,
+                        subtitle:
+                            '${course.course.id} · ${course.teacherCount} 位教师',
+                        average: course.average,
+                        count: course.reviewCount,
+                        onTap: () => openRateCourse(
+                            context, widget.repository, course.course.id),
+                      ),
+                  ]),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

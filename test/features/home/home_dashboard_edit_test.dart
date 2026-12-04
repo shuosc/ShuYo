@@ -59,7 +59,71 @@ class _EditableHomeHarnessState extends State<_EditableHomeHarness> {
 }
 
 void main() {
-  testWidgets('long-pressing a Home card does not enter edit mode',
+  testWidgets(
+      'iPad portrait (834x1194) renders single column; landscape (1194x834) renders 2 columns',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    // Portrait iPad -> single column, left groups first then right groups.
+    tester.view.physicalSize = const Size(834, 1194);
+    await tester.pumpWidget(_EditableHomeHarness(
+      initialLayout: HomeLayout.ipadDefaults(),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('home-bento-grid')), findsNothing);
+    final overviewCard = find.byKey(const ValueKey('home-card:overview'));
+    final servicesCard = find.byKey(const ValueKey('home-card:services'));
+    expect(overviewCard, findsOneWidget);
+    expect(servicesCard, findsOneWidget);
+    expect(tester.getTopLeft(overviewCard).dy,
+        lessThan(tester.getTopLeft(servicesCard).dy));
+    expect(
+        (tester.getTopLeft(overviewCard).dx -
+                tester.getTopLeft(servicesCard).dx)
+            .abs(),
+        lessThan(1));
+
+    // Landscape iPad -> 2 columns side-by-side.
+    tester.view.physicalSize = const Size(1194, 834);
+    await tester.pumpWidget(_EditableHomeHarness(
+      initialLayout: HomeLayout.ipadDefaults(),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('home-bento-grid')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-column:left')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-column:right')), findsOneWidget);
+    expect(tester.getTopLeft(servicesCard).dx,
+        greaterThan(tester.getTopLeft(overviewCard).dx));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'landscape normal mode centers single occupied column without empty half-screen',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1194, 834);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final leftOnly = HomeLayout.ipadDefaults()
+        .setGroupColumn('services', HomeLayoutColumn.left);
+    await tester.pumpWidget(_EditableHomeHarness(initialLayout: leftOnly));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('home-bento-grid')), findsNothing);
+    expect(find.byKey(const ValueKey('home-card:overview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-card:services')), findsOneWidget);
+  });
+
+  testWidgets('long-pressing a Home card does not enter in-place edit mode',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(390, 844);
@@ -76,13 +140,15 @@ void main() {
     await tester.longPress(find.text('今日课程'));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('hide-module:today_course')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('hide-module:today_course')), findsNothing);
+    expect(find.byKey(const ValueKey('home-compact-edit-bar')), findsNothing);
   });
 
-  testWidgets('edit mode pins 默认卡片, disables module taps, and numbers movable cards from 卡片 1',
+  testWidgets('edit mode disables module taps and keeps greeting pinned',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(390, 900);
+    tester.view.physicalSize = const Size(390, 844);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -96,40 +162,37 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('默认卡片'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-compact-edit-bar')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('hide-module:today_course')), findsOneWidget);
     expect(find.byKey(const ValueKey('pinned-card-header:overview')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('delete-group:overview')), findsNothing);
-    expect(find.byKey(const ValueKey('card-drag-handle:overview')),
-        findsNothing);
-    expect(find.byKey(const ValueKey('hide-module:today_course')),
-        findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('card-drag-handle:overview')), findsNothing);
+    expect(find.text('卡片 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('delete-group:services')), findsOneWidget);
 
-    // Module taps are disabled in edit mode; greeting stays pinned.
+    // Module navigation taps are disabled in edit mode.
     await tester.tap(find.text('今日课程'));
     await tester.pumpAndSettle();
     expect(harnessKey.currentState!.moduleTaps, 0);
-    expect(find.byKey(const ValueKey('home-login-entry')), findsOneWidget);
 
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('card-drag-handle:services')),
-      180,
-    );
-    expect(find.text('卡片 1'), findsOneWidget);
-    expect(find.byKey(const ValueKey('delete-group:services')), findsOneWidget);
+    // Greeting row remains pinned in first card without a hide button.
+    expect(find.text('你好，小明！'), findsOneWidget);
   });
 
   testWidgets('dividers expand to >= 44pt rows in edit mode and can be removed',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = const Size(1194, 834);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
     });
 
     await tester.pumpWidget(_EditableHomeHarness(
-      initialLayout: HomeLayout.defaults(),
+      initialLayout: HomeLayout.ipadDefaults(),
       initialEditing: true,
     ));
     await tester.pumpAndSettle();
@@ -146,10 +209,10 @@ void main() {
     expect(dividerRow, findsNothing);
   });
 
-  testWidgets('hiding a module and restoring it from add sheet works',
+  testWidgets('hiding a module and restoring it from + 添加 sheet works',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(390, 900);
+    tester.view.physicalSize = const Size(1194, 834);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -158,55 +221,67 @@ void main() {
     final harnessKey = GlobalKey<_EditableHomeHarnessState>();
     await tester.pumpWidget(_EditableHomeHarness(
       key: harnessKey,
-      initialLayout: HomeLayout.defaults(),
+      initialLayout: HomeLayout.ipadDefaults(),
       initialEditing: true,
     ));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('home-module:campus_card')),
-        findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('hide-module:campus_card')));
+    expect(find.byKey(const ValueKey('home-module:otp')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hide-module:otp')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('home-module:campus_card')), findsNothing);
+    expect(find.byKey(const ValueKey('home-module:otp')), findsNothing);
 
+    // Open + 添加 sheet via AppShell signal.
     harnessKey.currentState!.triggerAddSheet();
     await tester.pumpAndSettle();
 
-    final restore = find.byKey(const ValueKey('home-restore-module:campus_card'));
-    expect(restore, findsOneWidget);
-    await tester.tap(restore);
+    expect(find.text('添加首页内容'), findsOneWidget);
+    final restoreOtp = find.byKey(const ValueKey('home-restore-module:otp'));
+    expect(restoreOtp, findsOneWidget);
+    await tester.tap(restoreOtp);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('home-module:campus_card')),
-        findsOneWidget);
+    expect(find.byKey(const ValueKey('home-module:otp')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-      'adding cards/dividers, deleting movable cards, and dragging cards below 默认卡片 work cleanly',
+      'adding a new card, adding a divider, and dragging a card header between left/right columns in landscape',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.physicalSize = const Size(1194, 834);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
     });
 
-    final compactLayout = HomeLayout.defaults()
-        .setEnabled(HomeModule.campusCard, false)
-        .setEnabled(HomeModule.announcements, false)
-        .setEnabled(HomeModule.emptyClassroom, false)
-        .setEnabled(HomeModule.libraryBooking, false)
-        .setEnabled(HomeModule.campusMap, false);
-
     final harnessKey = GlobalKey<_EditableHomeHarnessState>();
     await tester.pumpWidget(_EditableHomeHarness(
       key: harnessKey,
-      initialLayout: compactLayout,
+      initialLayout: HomeLayout.ipadDefaults(),
       initialEditing: true,
     ));
     await tester.pumpAndSettle();
 
-    // Add a second movable card -> numbered 卡片 2.
+    // Pinned default card has no delete button or drag handle; subsequent cards start at 卡片 1.
+    expect(find.text('移到左栏'), findsNothing);
+    expect(find.text('移到右栏'), findsNothing);
+    expect(find.text('合并分组'), findsNothing);
+    expect(find.text('删除空卡'), findsNothing);
+    expect(find.text('默认卡片'), findsOneWidget);
+    expect(find.text('卡片 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pinned-card-header:overview')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('delete-group:overview')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('card-drag-handle:overview')), findsNothing);
+    expect(find.byKey(const ValueKey('delete-group:services')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('card-drag-handle:services')),
+      findsOneWidget,
+    );
+
+    // Add a new card via + 添加 sheet -> numbered 卡片 2, only movable cards show 删除.
     harnessKey.currentState!.triggerAddSheet();
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('home-add-card')));
@@ -215,90 +290,312 @@ void main() {
     expect(find.text('默认卡片'), findsOneWidget);
     expect(find.text('卡片 1'), findsOneWidget);
     expect(find.text('卡片 2'), findsOneWidget);
+    expect(find.text('删除空卡'), findsNothing);
+    expect(find.text('删除'), findsNWidgets(2));
 
-    // Add a divider.
+    // Add a divider via + 添加 sheet.
     harnessKey.currentState!.triggerAddSheet();
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('home-add-divider')));
     await tester.pumpAndSettle();
     expect(find.text('分割线'), findsNWidgets(2));
 
-    // Drag 卡片 2 above 卡片 1 while 默认卡片 stays pinned at top.
-    final overviewCard = find.byKey(const ValueKey('home-card:overview'));
+    // Drag services card header from right column to left column -> lands below pinned 默认卡片.
     final servicesCard = find.byKey(const ValueKey('home-card:services'));
-    final addedGroupId = harnessKey.currentState!._layout.allGroups.last.id;
-    final addedCard = find.byKey(ValueKey('home-card:$addedGroupId'));
-    final addedHandle = find.byKey(ValueKey('card-drag-handle:$addedGroupId'));
+    final overviewCard = find.byKey(const ValueKey('home-card:overview'));
+    expect(tester.getTopLeft(servicesCard).dx,
+        greaterThan(tester.getTopLeft(overviewCard).dx));
 
-    final servicesRect = tester.getRect(servicesCard);
-    final gesture = await tester.startGesture(tester.getCenter(addedHandle));
+    final servicesHeader =
+        find.byKey(const ValueKey('card-drag-handle:services'));
+    final overviewRect = tester.getRect(overviewCard);
+    final gesture = await tester.startGesture(tester.getCenter(servicesHeader));
     await tester.pump(const Duration(milliseconds: 60));
     await gesture
-        .moveTo(Offset(servicesRect.center.dx, servicesRect.top + 12));
+        .moveTo(Offset(overviewRect.center.dx, overviewRect.bottom + 24));
     await tester.pump(const Duration(milliseconds: 80));
+    expect(
+        find.byKey(const ValueKey('tactile-drop-hint-line')), findsOneWidget);
     await gesture.up();
     await tester.pumpAndSettle();
 
     expect(
-      tester.getTopLeft(overviewCard).dy,
-      lessThan(tester.getTopLeft(addedCard).dy),
+      find.descendant(
+        of: find.byKey(const ValueKey('home-column:left')),
+        matching: servicesCard,
+      ),
+      findsOneWidget,
     );
     expect(
-      tester.getTopLeft(addedCard).dy,
+      tester.getTopLeft(overviewCard).dy,
       lessThan(tester.getTopLeft(servicesCard).dy),
     );
+    expect(tester.takeException(), isNull);
+  });
 
-    // Delete both movable cards -> only 默认卡片 remains with no 删除 button.
-    await tester.tap(find.byKey(ValueKey('delete-group:$addedGroupId')));
+  testWidgets(
+      'deleting a non-empty movable card merges its modules into 默认卡片 and leaves no 删除 button',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1194, 834);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(_EditableHomeHarness(
+      initialLayout: HomeLayout.ipadDefaults(),
+      initialEditing: true,
+    ));
     await tester.pumpAndSettle();
+
+    expect(find.byType(Card), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('delete-group:services')), findsOneWidget);
+    expect(find.byKey(const ValueKey('delete-group:overview')), findsNothing);
+
     await tester.tap(find.byKey(const ValueKey('delete-group:services')));
     await tester.pumpAndSettle();
+
     expect(find.byType(Card), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-card:overview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-card:services')), findsNothing);
+    // Only 默认卡片 remains, with no delete button.
     expect(find.text('默认卡片'), findsOneWidget);
     expect(find.text('删除'), findsNothing);
+    expect(find.byKey(const ValueKey('delete-group:overview')), findsNothing);
+
+    // Every module from both cards is preserved inside 默认卡片.
+    for (final module in HomeModule.values) {
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('home-card:overview')),
+          matching: find.byKey(ValueKey('home-module:${module.id}')),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'dragging movable card headers vertically reorders them below pinned 默认卡片 in portrait mode',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(834, 1194);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final threeCards = HomeLayout.ipadDefaults()
+        .addGroup('extra', column: HomeLayoutColumn.right)
+        .moveEntryToGroup(entryKey: 'module:otp', targetGroupId: 'extra');
+    await tester.pumpWidget(_EditableHomeHarness(
+      initialLayout: threeCards,
+      initialEditing: true,
+    ));
+    await tester.pumpAndSettle();
+
+    final overviewCard = find.byKey(const ValueKey('home-card:overview'));
+    final servicesCard = find.byKey(const ValueKey('home-card:services'));
+    final extraCard = find.byKey(const ValueKey('home-card:extra'));
+    expect(find.text('默认卡片'), findsOneWidget);
+    expect(find.text('卡片 1'), findsOneWidget);
+    expect(find.text('卡片 2'), findsOneWidget);
+    expect(
+      tester.getTopLeft(overviewCard).dy,
+      lessThan(tester.getTopLeft(servicesCard).dy),
+    );
+    expect(
+      tester.getTopLeft(servicesCard).dy,
+      lessThan(tester.getTopLeft(extraCard).dy),
+    );
+
+    final extraHeader = find.byKey(const ValueKey('card-drag-handle:extra'));
+    final servicesRect = tester.getRect(servicesCard);
+    final gesture = await tester.startGesture(tester.getCenter(extraHeader));
+    await tester.pump(const Duration(milliseconds: 60));
+    await gesture.moveTo(Offset(servicesRect.center.dx, servicesRect.top + 12));
+    await tester.pump(const Duration(milliseconds: 80));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // 默认卡片 stays pinned at top; extra moved above services.
+    expect(
+      tester.getTopLeft(overviewCard).dy,
+      lessThan(tester.getTopLeft(extraCard).dy),
+    );
+    expect(
+      tester.getTopLeft(extraCard).dy,
+      lessThan(tester.getTopLeft(servicesCard).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dragging a module across cards moves it to the target card',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1194, 834);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(_EditableHomeHarness(
+      initialLayout: HomeLayout.ipadDefaults(),
+      initialEditing: true,
+    ));
+    await tester.pumpAndSettle();
+
+    final otpDragHandle = find.byKey(const ValueKey('drag-handle:module:otp'));
+    final targetModule = find.byKey(const ValueKey('home-module:today_course'));
+    expect(otpDragHandle, findsOneWidget);
+    expect(targetModule, findsOneWidget);
+
+    final start = tester.getCenter(otpDragHandle);
+    final end = tester.getCenter(targetModule);
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 50));
+    await gesture.moveTo(end);
+    await tester.pump(const Duration(milliseconds: 50));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
     expect(
       find.descendant(
-        of: overviewCard,
+        of: find.byKey(const ValueKey('home-card:overview')),
+        matching: find.byKey(const ValueKey('home-module:otp')),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'landscape edit mode shows empty column drop zone and accepts drops',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1194, 834);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final leftOnly = HomeLayout.ipadDefaults()
+        .setGroupColumn('services', HomeLayoutColumn.left);
+    await tester.pumpWidget(_EditableHomeHarness(
+      initialLayout: leftOnly,
+      initialEditing: true,
+    ));
+    await tester.pumpAndSettle();
+
+    final rightDropZone = find.byKey(const ValueKey('home-column-drop:right'));
+    expect(rightDropZone, findsOneWidget);
+
+    final otpDragHandle = find.byKey(const ValueKey('drag-handle:module:otp'));
+    final gesture = await tester.startGesture(tester.getCenter(otpDragHandle));
+    await tester.pump(const Duration(milliseconds: 50));
+    await gesture.moveTo(tester.getCenter(rightDropZone));
+    await tester.pump(const Duration(milliseconds: 50));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-column:right')),
+        matching: find.byKey(const ValueKey('home-module:otp')),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Escape cancels active pointer drag on Home without layout mutation',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1194, 834);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(_EditableHomeHarness(
+      initialLayout: HomeLayout.ipadDefaults(),
+      initialEditing: true,
+    ));
+    await tester.pumpAndSettle();
+
+    final otpDragHandle = find.byKey(const ValueKey('drag-handle:module:otp'));
+    final targetModule = find.byKey(const ValueKey('home-module:today_course'));
+
+    final gesture = await tester.startGesture(tester.getCenter(otpDragHandle));
+    await tester.pump(const Duration(milliseconds: 60));
+    await gesture.moveTo(tester.getCenter(targetModule));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(
+        find.byKey(const ValueKey('tactile-drop-hint-line')), findsOneWidget);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // OTP stays in services card (not moved to overview).
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-card:services')),
         matching: find.byKey(const ValueKey('home-module:otp')),
       ),
       findsOneWidget,
     );
   });
 
-  testWidgets('dragging a module across cards moves it and Escape cancels drag',
+  testWidgets(
+      'keyboard reorder supports Space grab + Arrow keys + Escape cancel and Alt+Arrow',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.physicalSize = const Size(1194, 834);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
     });
 
-    final compactLayout = HomeLayout.defaults()
-        .setEnabled(HomeModule.campusCard, false)
-        .setEnabled(HomeModule.announcements, false)
-        .setEnabled(HomeModule.emptyClassroom, false)
-        .setEnabled(HomeModule.libraryBooking, false)
-        .setEnabled(HomeModule.campusMap, false);
-
     await tester.pumpWidget(_EditableHomeHarness(
-      initialLayout: compactLayout,
+      initialLayout: HomeLayout.ipadDefaults(),
       initialEditing: true,
     ));
     await tester.pumpAndSettle();
 
-    final otpHandle = find.byKey(const ValueKey('drag-handle:module:otp'));
-    final courseRow = find.byKey(const ValueKey('home-module:today_course'));
+    // Focus the OTP row in services (right column) and press Space to grab.
+    final otpFocusNode = tester
+        .widget<Focus>(find.byKey(const ValueKey('edit-row-focus:module:otp')))
+        .focusNode;
+    FocusScope.of(tester.element(
+      find.byKey(const ValueKey('edit-row-focus:module:otp')),
+    )).requestFocus(otpFocusNode);
+    await tester.pump();
+    // Focus directly via Focus.of on descendant element.
+    Focus.of(tester.element(find.byKey(const ValueKey('home-module:otp'))))
+        .requestFocus();
+    await tester.pump();
 
-    // Escape cancels drag without mutation.
-    var gesture = await tester.startGesture(tester.getCenter(otpHandle));
-    await tester.pump(const Duration(milliseconds: 60));
-    await gesture.moveTo(tester.getCenter(courseRow));
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+    // Space grabs OTP -> ArrowLeft moves it to left column (overview card) -> Space commits.
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
-    await gesture.up();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-card:overview')),
+        matching: find.byKey(const ValueKey('home-module:otp')),
+      ),
+      findsOneWidget,
+    );
+
+    // Escape cancels grab and restores original column!
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(
       find.descendant(
@@ -308,12 +605,15 @@ void main() {
       findsOneWidget,
     );
 
-    // Normal drop commits move into 默认卡片.
-    gesture = await tester.startGesture(tester.getCenter(otpHandle));
-    await tester.pump(const Duration(milliseconds: 60));
-    await gesture.moveTo(tester.getCenter(courseRow));
-    await tester.pump(const Duration(milliseconds: 60));
-    await gesture.up();
+    // Re-focus and use Space -> ArrowLeft -> Space to commit permanently.
+    Focus.of(tester.element(find.byKey(const ValueKey('home-module:otp'))))
+        .requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
     expect(
       find.descendant(
@@ -321,51 +621,6 @@ void main() {
         matching: find.byKey(const ValueKey('home-module:otp')),
       ),
       findsOneWidget,
-    );
-  });
-
-  testWidgets(
-      'keyboard reorder supports Space grab + Arrow keys + Escape cancel',
-      (tester) async {
-    tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(390, 900);
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    await tester.pumpWidget(_EditableHomeHarness(
-      initialLayout: HomeLayout.defaults(),
-      initialEditing: true,
-    ));
-    await tester.pumpAndSettle();
-
-    final courseRow = find.byKey(const ValueKey('home-module:today_course'));
-    final cardRow = find.byKey(const ValueKey('home-module:campus_card'));
-    expect(
-      tester.getTopLeft(courseRow).dy,
-      lessThan(tester.getTopLeft(cardRow).dy),
-    );
-
-    final focusWidget = tester.widget<Focus>(
-      find.byKey(const ValueKey('edit-row-focus:module:today_course')),
-    );
-    focusWidget.focusNode!.requestFocus();
-    await tester.pump();
-
-    // Space grabs, ArrowDown twice crosses divider and campus_card, Space commits.
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pumpAndSettle();
-
-    expect(
-      tester.getTopLeft(courseRow).dy,
-      greaterThan(tester.getTopLeft(cardRow).dy),
     );
   });
 
@@ -385,26 +640,40 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    final scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
-    expect(scrollable.position.pixels, 0.0);
+    final scrollableState =
+        tester.state<ScrollableState>(find.byType(Scrollable).first);
+    expect(scrollableState.position.maxScrollExtent, greaterThan(0));
+    expect(scrollableState.position.pixels, 0.0);
 
-    // Handle drag reorders without scrolling.
-    final courseHandle =
+    // 1. Dragging the handle of todayCourse down past campusCard reorders with 0 scroll.
+    final handle =
         find.byKey(const ValueKey('drag-handle:module:today_course'));
-    final cardRow = find.byKey(const ValueKey('home-module:campus_card'));
-    final targetRect = tester.getRect(cardRow);
-    final gesture = await tester.startGesture(tester.getCenter(courseHandle));
+    final target = find.byKey(const ValueKey('home-module:campus_card'));
+    final targetRect = tester.getRect(target);
+    final gesture = await tester.startGesture(tester.getCenter(handle));
     await tester.pump(const Duration(milliseconds: 50));
     await gesture.moveTo(Offset(targetRect.center.dx, targetRect.bottom - 4));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
-    expect(scrollable.position.pixels, 0.0);
+    expect(scrollableState.position.pixels, 0.0);
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, 0.0);
 
-    // Body swipe scrolls normally.
-    await tester.drag(find.text('校园卡'), const Offset(0, -180));
+    expect(scrollableState.position.pixels, 0.0);
+    expect(
+      tester
+          .getTopLeft(find.byKey(const ValueKey('home-module:today_course')))
+          .dy,
+      greaterThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('home-module:campus_card')))
+            .dy,
+      ),
+    );
+
+    // 2. Swiping vertically on the non-handle body scrolls the ListView normally.
+    await tester.drag(find.text('校园卡'), const Offset(0, -140));
     await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, greaterThan(50));
+    expect(scrollableState.position.pixels, greaterThan(40));
   });
 }

@@ -67,6 +67,7 @@ import '../features/onboarding/startup_onboarding.dart';
 import '../features/rate/rate_home_page.dart';
 import '../features/settings/client_settings_page.dart';
 import '../shared/layout/adaptive_layout.dart';
+import '../shared/layout/adaptive_navigation.dart';
 import '../shared/navigation/shuyo_route.dart';
 import '../shared/theme/custom_background.dart';
 import '../shared/theme/shuyo_theme.dart';
@@ -101,6 +102,7 @@ class AppShell extends StatefulWidget {
     this.academicNativeAuthServiceFactory,
     this.studentIdentityService,
     this.unifiedAccountService,
+    this.settingsService,
     this.initialOpenSchedule = false,
     this.initialStartupTab = AppTab.home,
     this.initialScheduleState,
@@ -135,6 +137,7 @@ class AppShell extends StatefulWidget {
   final AcademicNativeAuthService Function()? academicNativeAuthServiceFactory;
   final StudentIdentityService? studentIdentityService;
   final UnifiedAccountService? unifiedAccountService;
+  final ClientSettingsService? settingsService;
   final bool initialOpenSchedule;
   final AppTab initialStartupTab;
   final AcademicScheduleCacheState? initialScheduleState;
@@ -149,12 +152,13 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
-  static const _readingPaneMaxWidth = 820.0;
   static const _exitBackPressInterval = Duration(seconds: 2);
   static const _webVpnStatusRefreshInterval = Duration(minutes: 5);
 
+  final GlobalKey _tabStackKey = GlobalKey(debugLabel: 'app-tab-stack');
   AppTab _tab = AppTab.home;
   HomeLayout? _homeLayout;
+  bool _homeLayoutLoaded = false;
   late final Future<void> _homeLayoutReady;
   bool _openingHomeLayout = false;
   late AppTab _preferredStartupTab = widget.initialStartupTab;
@@ -247,7 +251,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final AnnouncementRepository _announcementRepository;
   late ClassroomRepository _classroomRepository;
   late final OtpTokenRepository _otpTokenRepository;
-  final _clientSettingsService = ClientSettingsService();
+  late final _clientSettingsService =
+      widget.settingsService ?? ClientSettingsService();
   final _profilePreferences = AcademicProfilePreferences();
   late final UnifiedAccountService _unifiedAccountService =
       widget.unifiedAccountService ?? UnifiedAccountService();
@@ -469,42 +474,79 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final expanded = usesExpandedLayout(context);
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) _handleRootPop();
-      },
-      child: Scaffold(
-        body: SafeArea(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (expanded) ...[
-                _buildNavigationRail(context),
-                const VerticalDivider(width: 1),
-              ],
-              // Keep the tab stack mounted when the navigation changes.
-              Expanded(
-                key: const ValueKey('app-tab-content'),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: expanded && _tab != AppTab.schedule
-                          ? _readingPaneMaxWidth
-                          : double.infinity,
-                    ),
-                    child: SizedBox.expand(child: _buildTabContent()),
-                  ),
+    final regular = usesExpandedLayout(context);
+    final tabStack = KeyedSubtree(
+      key: _tabStackKey,
+      child: _buildTabStack(),
+    );
+    final content = regular
+        ? ShuYoAdaptiveShellFrame(
+            tabs: [
+              for (final tab in _tabs)
+                ShuYoNavTab(
+                  id: tab.storageId,
+                  label: tab.label,
+                  icon: _tabIcon(tab),
+                  selectedIcon: _tabSelectedIcon(tab),
                 ),
-              ),
             ],
+            selectedIndex: _tabs.indexOf(_tab),
+            onTabSelected: (index) => _selectTab(_tabs[index]),
+            onNotificationTap: _openNotifications,
+            onSettingsTap: _openClientSettings,
+            child: tabStack,
+          )
+        : Column(
+            children: [
+              if (_tab == AppTab.home)
+                AppHeader(
+                  title: AppTab.home.label,
+                  showSettings: true,
+                  onSettings: _openClientSettings,
+                  onNotification: _openNotifications,
+                ),
+              Expanded(child: tabStack),
+            ],
+          );
+
+    return CallbackShortcuts(
+      bindings: _buildKeyboardShortcuts(),
+      child: Focus(
+        autofocus: true,
+        child: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop) _handleRootPop();
+          },
+          child: Scaffold(
+            body: SafeArea(
+              bottom: !regular,
+              child: KeyedSubtree(
+                key: const ValueKey('app-tab-content'),
+                child: content,
+              ),
+            ),
+            bottomNavigationBar: regular ? null : _buildBottomNavigation(),
           ),
         ),
-        bottomNavigationBar: expanded ? null : _buildBottomNavigation(),
       ),
     );
+  }
+
+  Map<ShortcutActivator, VoidCallback> _buildKeyboardShortcuts() {
+    final apple = usesAppleShortcuts();
+    ShortcutActivator key(LogicalKeyboardKey logicalKey) => SingleActivator(
+          logicalKey,
+          meta: apple,
+          control: !apple,
+        );
+    final bindings = <ShortcutActivator, VoidCallback>{
+      for (var i = 0; i < _tabs.length && i < 4; i++)
+        key(LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + i)): () =>
+            _selectTab(_tabs[i]),
+      key(LogicalKeyboardKey.comma): () => unawaited(_openClientSettings()),
+    };
+    return bindings;
   }
 
   Widget _buildBottomNavigation() => BottomNavigationBar(
@@ -514,57 +556,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         items: [
           for (final tab in _tabs)
             BottomNavigationBarItem(
-                icon: Icon(_tabIcon(tab)), label: tab.label),
+              icon: Icon(_tabIcon(tab)),
+              activeIcon: Icon(_tabSelectedIcon(tab)),
+              label: tab.label,
+            ),
         ],
       );
 
-  Widget _buildNavigationRail(BuildContext context) {
-    final colors = context.shuyoColors;
-    return NavigationRail(
-      backgroundColor: Colors.transparent,
-      minWidth: 72,
-      labelType: NavigationRailLabelType.all,
-      scrollable: true,
-      selectedIndex: _tabs.indexOf(_tab),
-      onDestinationSelected: (index) => _selectTab(_tabs[index]),
-      useIndicator: true,
-      indicatorColor: colors.accentSoft,
-      selectedIconTheme: IconThemeData(color: colors.onAccentSoft),
-      unselectedIconTheme: IconThemeData(color: colors.navUnselected),
-      selectedLabelTextStyle: TextStyle(
-        color: colors.navSelected,
-        fontWeight: FontWeight.w600,
-      ),
-      unselectedLabelTextStyle: TextStyle(color: colors.navUnselected),
-      destinations: [
-        for (final tab in _tabs)
-          NavigationRailDestination(
-            icon: Icon(_tabIcon(tab)),
-            label: Text(tab.label),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildTabContent() {
-    return Column(
+  Widget _buildTabStack() {
+    return IndexedStack(
+      index: _tabs.indexOf(_tab),
       children: [
-        if (_tab == AppTab.home)
-          AppHeader(
-            title: AppTab.home.label,
-            showSettings: true,
-            onSettings: _openClientSettings,
-            onNotification: _openNotifications,
-          ),
-        Expanded(
-          child: IndexedStack(
-            index: _tabs.indexOf(_tab),
-            children: [
-              for (final tab in _tabs)
-                KeyedSubtree(key: ValueKey(tab), child: _buildTab(tab)),
-            ],
-          ),
-        ),
+        for (final tab in _tabs)
+          KeyedSubtree(key: ValueKey(tab), child: _buildTab(tab)),
       ],
     );
   }
@@ -626,9 +630,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   IconData _tabIcon(AppTab tab) => switch (tab) {
-        AppTab.home => Icons.dashboard,
+        AppTab.home => Icons.dashboard_outlined,
         AppTab.rate => Icons.rate_review_outlined,
         AppTab.progress => Icons.school_outlined,
+        AppTab.schedule => Icons.calendar_month_outlined,
+      };
+
+  IconData _tabSelectedIcon(AppTab tab) => switch (tab) {
+        AppTab.home => Icons.dashboard,
+        AppTab.rate => Icons.rate_review,
+        AppTab.progress => Icons.school,
         AppTab.schedule => Icons.calendar_month,
       };
 
@@ -645,6 +656,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       unawaited(_refreshAnnouncementSummaryQuietly());
     }
   }
+
+  HomeLayout _defaultHomeLayout(BuildContext context) => isTabletDevice(context)
+      ? HomeLayout.tabletDefaults()
+      : HomeLayout.defaults();
+
+  HomeLayout _effectiveHomeLayout(BuildContext context) =>
+      _homeLayout ?? _defaultHomeLayout(context);
 
   Widget _buildHomeDashboard({
     required HomeLayout layout,
@@ -693,52 +711,63 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Widget _homeBody() {
-    final layout = _homeLayout;
-    if (layout == null) {
+    if (!_homeLayoutLoaded) {
       return const Center(child: CircularProgressIndicator());
     }
     return _buildHomeDashboard(
-      layout: layout,
+      layout: _effectiveHomeLayout(context),
       isEditingLayout: false,
     );
   }
 
-  Future<void> _loadHomeLayout() async {
-    final layout =
-        await _clientSettingsService.loadHomeLayout(isDemo: widget.isDemo);
-    if (mounted) setState(() => _homeLayout = layout);
-  }
-
-  Future<void> _saveHomeLayout(HomeLayout layout) async {
-    await _clientSettingsService.saveHomeLayout(layout, isDemo: widget.isDemo);
-    if (mounted) setState(() => _homeLayout = layout);
-  }
-
-  Future<void> _openHomeLayout() async {
+  Future<void> _openHomeLayoutFromSettings(BuildContext settingsContext) async {
     if (_openingHomeLayout) return;
     _openingHomeLayout = true;
     try {
       await _homeLayoutReady;
-      if (!mounted) return;
-      await Navigator.of(context).push<void>(shuyoRoute(
-        builder: (_) => _HomeLayoutEditorRoutePage(
-          initialLayout: _homeLayout ?? HomeLayout.defaults(),
-          onSave: _saveHomeLayout,
-          buildDashboard: ({
-            required HomeLayout layout,
-            required ValueChanged<HomeLayout> onLayoutChanged,
-            required int openAddSheetSignal,
-          }) =>
-              _buildHomeDashboard(
-            layout: layout,
-            isEditingLayout: true,
-            onLayoutChanged: onLayoutChanged,
-            openAddSheetSignal: openAddSheetSignal,
+      if (!mounted || !settingsContext.mounted) return;
+      await Navigator.of(settingsContext).push<void>(
+        shuyoRoute(
+          builder: (_) => _HomeLayoutEditorRoutePage(
+            initialLayout: _effectiveHomeLayout(settingsContext),
+            onSave: _updateHomeLayout,
+            buildDashboard: ({
+              required HomeLayout layout,
+              required ValueChanged<HomeLayout> onLayoutChanged,
+              required int openAddSheetSignal,
+            }) =>
+                _buildHomeDashboard(
+              layout: layout,
+              isEditingLayout: true,
+              onLayoutChanged: onLayoutChanged,
+              openAddSheetSignal: openAddSheetSignal,
+            ),
           ),
         ),
-      ));
+      );
     } finally {
       _openingHomeLayout = false;
+    }
+  }
+
+  Future<void> _loadHomeLayout() async {
+    final layout =
+        await _clientSettingsService.loadSavedHomeLayout(isDemo: widget.isDemo);
+    if (mounted) {
+      setState(() {
+        _homeLayout = layout;
+        _homeLayoutLoaded = true;
+      });
+    }
+  }
+
+  Future<void> _updateHomeLayout(HomeLayout layout) async {
+    await _clientSettingsService.saveHomeLayout(layout, isDemo: widget.isDemo);
+    if (mounted) {
+      setState(() {
+        _homeLayout = layout;
+        _homeLayoutLoaded = true;
+      });
     }
   }
 
@@ -1778,14 +1807,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _openClientSettings() async {
+    await _homeLayoutReady;
     final hasWebVpnSession = !widget.isDemo &&
         (_webVpnEnabled || await WebVpnSessionStore().hasStoredSession());
     if (!mounted) return;
     await Navigator.of(context).push<void>(
       shuyoRoute(
-        builder: (_) => ClientSettingsPage(
+        builder: (settingsContext) => ClientSettingsPage(
           settingsService: _clientSettingsService,
-          onOpenHomeLayout: () => unawaited(_openHomeLayout()),
+          onOpenHomeLayout: () =>
+              unawaited(_openHomeLayoutFromSettings(settingsContext)),
+          homeLayout: _effectiveHomeLayout(settingsContext),
+          onHomeLayoutChanged: _updateHomeLayout,
           scheduleNotificationService: _scheduleNotificationService,
           backendRepository: _clientBackendRepository,
           selectedThemeId: widget.selectedThemeId,
@@ -2277,8 +2310,15 @@ class _HomeLayoutEditorRoutePageState
   int _openAddSheetSignal = 0;
   bool _saving = false;
 
+  void _handleAdd() {
+    setState(() => _openAddSheetSignal++);
+  }
+
   void _handleReset() {
-    setState(() => _draft = HomeLayout.defaults());
+    final next = isTabletDevice(context)
+        ? HomeLayout.tabletDefaults()
+        : HomeLayout.defaults();
+    setState(() => _draft = next);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('已恢复默认首页布局')),
     );
@@ -2289,10 +2329,17 @@ class _HomeLayoutEditorRoutePageState
     setState(() => _saving = true);
     try {
       await widget.onSave(_draft);
-      if (mounted) Navigator.of(context).pop();
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('首页布局保存失败，请重试')),
+        );
+      }
+      return;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+    if (mounted) Navigator.of(context).pop();
   }
 
   void _handleCancel() {
@@ -2302,10 +2349,16 @@ class _HomeLayoutEditorRoutePageState
 
   @override
   Widget build(BuildContext context) {
+    final regular = usesExpandedLayout(context);
+    final colors = context.shuyoColors;
     final customBg = CustomBackgroundScope.maybeOf(context);
+    final horizontal = ShuYoLayout.horizontalMargin(context);
+
     final dashboard = widget.buildDashboard(
       layout: _draft,
-      onLayoutChanged: (updated) => setState(() => _draft = updated),
+      onLayoutChanged: (updated) {
+        if (!_saving) setState(() => _draft = updated);
+      },
       openAddSheetSignal: _openAddSheetSignal,
     );
 
@@ -2319,41 +2372,106 @@ class _HomeLayoutEditorRoutePageState
           canPop: !_saving,
           child: Scaffold(
             backgroundColor: customBg != null ? Colors.transparent : null,
-            appBar: AppBar(
-              scrolledUnderElevation: 0,
-              leading: IconButton(
-                key: const ValueKey('home-editor-cancel'),
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: _saving ? null : _handleCancel,
-                icon: const BackButtonIcon(),
+            appBar: regular
+                ? null
+                : AppBar(
+                    scrolledUnderElevation: 0,
+                    leading: IconButton(
+                      key: const ValueKey('home-editor-cancel'),
+                      tooltip:
+                          MaterialLocalizations.of(context).backButtonTooltip,
+                      onPressed: _saving ? null : _handleCancel,
+                      icon: const BackButtonIcon(),
+                    ),
+                    title: const Text('首页布局'),
+                    actions: [
+                      IconButton(
+                        key: const ValueKey('home-edit-add-button'),
+                        tooltip: '添加',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _saving ? null : _handleAdd,
+                        icon: const Icon(Icons.add),
+                      ),
+                      IconButton(
+                        key: const ValueKey('home-edit-reset-button'),
+                        tooltip: '恢复默认',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _saving ? null : _handleReset,
+                        icon: const Icon(Icons.restart_alt),
+                      ),
+                      TextButton(
+                        key: const ValueKey('home-edit-done-button'),
+                        onPressed:
+                            _saving ? null : () => unawaited(_handleDone()),
+                        child: const Text('完成'),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
+            body: SafeArea(
+              top: regular,
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (regular) ...[
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 56),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: horizontal - 4,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 84,
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: IconButton(
+                                  key: const ValueKey('home-editor-cancel'),
+                                  tooltip: MaterialLocalizations.of(context)
+                                      .backButtonTooltip,
+                                  onPressed: _saving ? null : _handleCancel,
+                                  color: colors.textSecondary,
+                                  icon: const BackButtonIcon(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Center(
+                                child: ShuYoHomeEditPillBar(
+                                  onAdd: _saving ? null : _handleAdd,
+                                  onReset: _saving ? null : _handleReset,
+                                  onDone: _saving
+                                      ? null
+                                      : () => unawaited(_handleDone()),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const SizedBox(width: 84),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: colors.border
+                          .withValues(alpha: customBg != null ? 0.35 : 0.6),
+                    ),
+                  ],
+                  Expanded(
+                    child: ExcludeFocus(
+                      excluding: _saving,
+                      child: IgnorePointer(ignoring: _saving, child: dashboard),
+                    ),
+                  ),
+                ],
               ),
-              title: const Text('首页布局'),
-              actions: [
-                IconButton(
-                  key: const ValueKey('home-edit-add-button'),
-                  tooltip: '添加',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _saving
-                      ? null
-                      : () => setState(() => _openAddSheetSignal++),
-                  icon: const Icon(Icons.add),
-                ),
-                IconButton(
-                  key: const ValueKey('home-edit-reset-button'),
-                  tooltip: '恢复默认',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _saving ? null : _handleReset,
-                  icon: const Icon(Icons.restart_alt),
-                ),
-                TextButton(
-                  key: const ValueKey('home-edit-done-button'),
-                  onPressed: _saving ? null : () => unawaited(_handleDone()),
-                  child: const Text('完成'),
-                ),
-                const SizedBox(width: 4),
-              ],
             ),
-            body: dashboard,
           ),
         ),
       ),

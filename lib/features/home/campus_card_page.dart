@@ -9,6 +9,7 @@ import '../../data/models/campus_card_snapshot.dart';
 import '../../data/services/academic_account_store.dart';
 import '../../data/services/campus_card_service.dart';
 import '../../data/services/campus_card_cache.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/navigation/shuyo_route.dart';
@@ -656,6 +657,8 @@ class _CampusCardPageState extends State<CampusCardPage> {
     };
     final balances =
         _billBalances ?? List<double?>.filled(bills?.length ?? 0, null);
+    final expanded = usesExpandedLayout(context);
+    final bottomInset = expanded ? MediaQuery.paddingOf(context).bottom : 0.0;
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -689,105 +692,219 @@ class _CampusCardPageState extends State<CampusCardPage> {
       ),
       body: SafeArea(
         top: false,
-        child: RefreshIndicator(
-          onRefresh: () async {
-            if (!_pullRefreshing && !_loggingIn) {
-              await _refresh(interactive: true, pullToRefresh: true);
+        bottom: !expanded,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            Future<void> refresh() async {
+              if (!_pullRefreshing && !_loggingIn) {
+                await _refresh(interactive: true, pullToRefresh: true);
+              }
             }
-          },
-          child: CustomScrollView(
-            key: const ValueKey('campus-card-scroll-view'),
-            controller: _scrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                sliver: SliverList.list(children: [
-                  Semantics(
-                    header: true,
-                    child: Text('余额',
-                        style: ShuYoTextStyles.sectionTitle(
-                            color: colors.textPrimary)),
-                  ),
-                  _cardSection(),
-                  const SizedBox(height: 24),
-                  CampusCardSpendingChart(
-                    bills: _chartBills,
-                    endDate: _chartEndDate,
-                    loading: _loadingChart,
-                    error: _chartError,
-                    onRetry: _loggingIn
-                        ? null
-                        : _chartError is CampusCardAuthRequiredException ||
-                                _chartError is CampusCardException &&
-                                    (_chartError as CampusCardException).code ==
-                                        'accountMismatch'
-                            ? () => _login()
-                            : _loadChart,
-                  ),
-                  const SizedBox(height: 28),
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      '消费记录',
-                      style: ShuYoTextStyles.sectionTitle(
-                          color: colors.textPrimary),
-                    ),
-                  ),
-                  if (!_loadingBills && _billsError != null) ...[
-                    const SizedBox(height: 16),
-                    _errorSection(_billsError!,
-                        onRetry: () => _refresh(interactive: true)),
-                  ] else if (!_loadingBills && _bills?.isEmpty == true)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 28),
-                      child: Text(
-                        '近一年暂无记录，可前往历史记录选择其他日期。',
-                        style: TextStyle(color: colors.textSecondary),
-                      ),
-                    ),
-                ]),
-              ),
-              if (_bills != null)
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  sliver: SliverList.separated(
-                    itemCount: _bills!.length.clamp(0, _recentBillLimit),
-                    findItemIndexCallback: (key) => billIndexes[key],
-                    itemBuilder: (context, index) => CampusCardBillRow(
-                      key: billKeys[index],
-                      bill: _bills![index],
-                      balanceAfter: balances[index],
-                    ),
-                    separatorBuilder: (context, index) =>
-                        const CampusCardBillSeparator(),
-                  ),
+
+            final chartWidget = CampusCardSpendingChart(
+              bills: _chartBills,
+              endDate: _chartEndDate,
+              loading: _loadingChart,
+              error: _chartError,
+              onRetry: _loggingIn
+                  ? null
+                  : _chartError is CampusCardAuthRequiredException ||
+                          _chartError is CampusCardException &&
+                              (_chartError as CampusCardException).code ==
+                                  'accountMismatch'
+                      ? () => _login()
+                      : _loadChart,
+            );
+            final historyAction = Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const ValueKey('campus-card-history'),
+                onPressed: _loggingIn ? null : _openHistory,
+                style:
+                    TextButton.styleFrom(foregroundColor: colors.textSecondary),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('查看历史记录'),
+                    SizedBox(width: 2),
+                    Icon(Icons.chevron_right, size: 18),
+                  ],
                 ),
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                sliver: SliverToBoxAdapter(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      key: const ValueKey('campus-card-history'),
-                      onPressed: _loggingIn ? null : _openHistory,
-                      style: TextButton.styleFrom(
-                          foregroundColor: colors.textSecondary),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
+              ),
+            );
+
+            if (expanded && constraints.maxWidth >= 900) {
+              final leftWidth =
+                  (constraints.maxWidth * 0.44).clamp(360.0, 480.0);
+              return Row(
+                key: const ValueKey('campus-card-split-layout'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: leftWidth,
+                    child: RefreshIndicator(
+                      onRefresh: refresh,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding:
+                            EdgeInsets.fromLTRB(24, 16, 20, 28 + bottomInset),
                         children: [
-                          Text('查看历史记录'),
-                          SizedBox(width: 2),
-                          Icon(Icons.chevron_right, size: 18),
+                          Semantics(
+                            header: true,
+                            child: Text('余额',
+                                style: ShuYoTextStyles.sectionTitle(
+                                    color: colors.textPrimary)),
+                          ),
+                          _cardSection(),
+                          const SizedBox(height: 24),
+                          chartWidget,
                         ],
                       ),
                     ),
                   ),
+                  VerticalDivider(width: 1, thickness: 1, color: colors.border),
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: refresh,
+                      child: CustomScrollView(
+                        key: const ValueKey('campus-card-scroll-view'),
+                        controller: _scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        slivers: [
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+                            sliver: SliverList.list(children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Semantics(
+                                      header: true,
+                                      child: Text(
+                                        '消费记录',
+                                        style: ShuYoTextStyles.sectionTitle(
+                                            color: colors.textPrimary),
+                                      ),
+                                    ),
+                                  ),
+                                  historyAction,
+                                ],
+                              ),
+                              if (!_loadingBills && _billsError != null) ...[
+                                const SizedBox(height: 16),
+                                _errorSection(_billsError!,
+                                    onRetry: () => _refresh(interactive: true)),
+                              ] else if (!_loadingBills &&
+                                  _bills?.isEmpty == true)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 28),
+                                  child: Text(
+                                    '近一年暂无记录，可前往历史记录选择其他日期。',
+                                    style:
+                                        TextStyle(color: colors.textSecondary),
+                                  ),
+                                ),
+                            ]),
+                          ),
+                          if (_bills != null)
+                            SliverPadding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 24),
+                              sliver: SliverList.separated(
+                                itemCount:
+                                    _bills!.length.clamp(0, _recentBillLimit),
+                                findItemIndexCallback: (key) =>
+                                    billIndexes[key],
+                                itemBuilder: (context, index) =>
+                                    CampusCardBillRow(
+                                  key: billKeys[index],
+                                  bill: _bills![index],
+                                  balanceAfter: balances[index],
+                                ),
+                                separatorBuilder: (context, index) =>
+                                    const CampusCardBillSeparator(),
+                              ),
+                            ),
+                          SliverToBoxAdapter(
+                              child: SizedBox(height: 28 + bottomInset)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            return ShuYoReadablePane(
+              maxWidth: ShuYoLayout.contentMaxWidth,
+              child: RefreshIndicator(
+                onRefresh: refresh,
+                child: CustomScrollView(
+                  key: const ValueKey('campus-card-scroll-view'),
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      sliver: SliverList.list(children: [
+                        Semantics(
+                          header: true,
+                          child: Text('余额',
+                              style: ShuYoTextStyles.sectionTitle(
+                                  color: colors.textPrimary)),
+                        ),
+                        _cardSection(),
+                        const SizedBox(height: 24),
+                        chartWidget,
+                        const SizedBox(height: 28),
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            '消费记录',
+                            style: ShuYoTextStyles.sectionTitle(
+                                color: colors.textPrimary),
+                          ),
+                        ),
+                        if (!_loadingBills && _billsError != null) ...[
+                          const SizedBox(height: 16),
+                          _errorSection(_billsError!,
+                              onRetry: () => _refresh(interactive: true)),
+                        ] else if (!_loadingBills && _bills?.isEmpty == true)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 28),
+                            child: Text(
+                              '近一年暂无记录，可前往历史记录选择其他日期。',
+                              style: TextStyle(color: colors.textSecondary),
+                            ),
+                          ),
+                      ]),
+                    ),
+                    if (_bills != null)
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        sliver: SliverList.separated(
+                          itemCount: _bills!.length.clamp(0, _recentBillLimit),
+                          findItemIndexCallback: (key) => billIndexes[key],
+                          itemBuilder: (context, index) => CampusCardBillRow(
+                            key: billKeys[index],
+                            bill: _bills![index],
+                            balanceAfter: balances[index],
+                          ),
+                          separatorBuilder: (context, index) =>
+                              const CampusCardBillSeparator(),
+                        ),
+                      ),
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      sliver: SliverToBoxAdapter(child: historyAction),
+                    ),
+                    SliverToBoxAdapter(
+                        child: SizedBox(height: 28 + bottomInset)),
+                  ],
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

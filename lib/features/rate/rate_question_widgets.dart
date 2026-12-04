@@ -26,26 +26,30 @@ class RateOverallPicker extends StatelessWidget {
         : '点击星星评分';
     return Column(
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var star = 1; star <= 5; star++)
-              Semantics(
-                button: true,
-                selected: value == star,
-                label: '$star 星',
-                child: IconButton(
-                  iconSize: 40,
-                  onPressed: () => onChanged(star),
-                  icon: Icon(
-                    star <= value
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
-                    color: star <= value ? colors.accent : colors.borderStrong,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var star = 1; star <= 5; star++)
+                Semantics(
+                  button: true,
+                  selected: value == star,
+                  label: '$star 星',
+                  child: IconButton(
+                    iconSize: 40,
+                    onPressed: () => onChanged(star),
+                    icon: Icon(
+                      star <= value
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
+                      color:
+                          star <= value ? colors.accent : colors.borderStrong,
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 6),
         Text(label,
@@ -60,8 +64,9 @@ class RateOverallPicker extends StatelessWidget {
   }
 }
 
-/// Two equal columns of options. Selecting changes only the border color
-/// and the check icon; the cell keeps its size.
+/// Responsive columns of options (2 on compact, 2–3 on wide layouts).
+/// Selecting changes only the border color and the check icon; the cell keeps
+/// its size.
 class RateOptionGrid extends StatelessWidget {
   const RateOptionGrid({
     super.key,
@@ -95,7 +100,13 @@ class RateOptionGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, constraints) {
       const gap = 10.0;
-      final width = (constraints.maxWidth - gap) / 2;
+      final optionCount = question.options.length;
+      final columns =
+          constraints.maxWidth >= 520 && (optionCount == 3 || optionCount >= 5)
+              ? 3
+              : 2;
+      final width = ((constraints.maxWidth - gap * (columns - 1)) / columns)
+          .clamp(0.0, double.infinity);
       return Wrap(
         spacing: gap,
         runSpacing: gap,

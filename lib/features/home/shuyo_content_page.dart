@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/repositories/shuyo_content_repository.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/custom_background.dart';
@@ -43,17 +44,20 @@ class ShuyoContentPage extends StatelessWidget {
             ],
           ),
         ),
-        body: TabBarView(
-          children: [
-            _ContentList(
-                kind: ShuyoContentKind.tips,
-                repository: repository,
-                isDemo: isDemo),
-            _ContentList(
-                kind: ShuyoContentKind.announcements,
-                repository: repository,
-                isDemo: isDemo),
-          ],
+        body: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: TabBarView(
+            children: [
+              _ContentList(
+                  kind: ShuyoContentKind.tips,
+                  repository: repository,
+                  isDemo: isDemo),
+              _ContentList(
+                  kind: ShuyoContentKind.announcements,
+                  repository: repository,
+                  isDemo: isDemo),
+            ],
+          ),
         ),
       ),
     );
@@ -169,7 +173,8 @@ class _ContentListState extends State<_ContentList>
                     : ListView.separated(
                         physics: const AlwaysScrollableScrollPhysics(),
                         scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                        padding: const EdgeInsets.fromLTRB(0, 0, 0, 24),
+                        padding: EdgeInsets.fromLTRB(
+                            0, 0, 0, 24 + MediaQuery.paddingOf(context).bottom),
                         itemCount: loaded.items.length,
                         itemBuilder: (context, index) {
                           final item = loaded.items[index];
@@ -352,97 +357,106 @@ class ShuyoContentDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(kind.label)),
-      body: SelectionArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 48),
-          children: [
-            Text(item.title, style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text(
-              _date(item.createdAt),
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 24),
-            if (kind == ShuyoContentKind.announcements)
-              Text(item.content,
-                  style: const TextStyle(fontSize: 16, height: 1.65))
-            else
-              LegacyMaterialBridge(
-                child: MarkdownBody(
-                  data: item.content,
-                  selectable: true,
-                  imageBuilder: (uri, title, alt) {
-                    final safe = _safeImage(uri);
-                    if (safe == null) return const Text('图片地址不可用');
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: GestureDetector(
-                        onTap: () => Navigator.of(context).push<void>(
-                          shuyoRoute(
-                            builder: (_) =>
-                                FullscreenImagePage(url: safe.toString()),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: SelectionArea(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+                20, 24, 20, 48 + MediaQuery.paddingOf(context).bottom),
+            children: [
+              Text(item.title,
+                  style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text(
+                _date(item.createdAt),
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 24),
+              if (kind == ShuyoContentKind.announcements)
+                Text(item.content,
+                    style: const TextStyle(fontSize: 16, height: 1.65))
+              else
+                LegacyMaterialBridge(
+                  child: MarkdownBody(
+                    data: item.content,
+                    selectable: true,
+                    imageBuilder: (uri, title, alt) {
+                      final safe = _safeImage(uri);
+                      if (safe == null) return const Text('图片地址不可用');
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: GestureDetector(
+                          onTap: () => Navigator.of(context).push<void>(
+                            shuyoRoute(
+                              builder: (_) =>
+                                  FullscreenImagePage(url: safe.toString()),
+                            ),
                           ),
-                        ),
-                        child: AnimatedSize(
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOutCubic,
-                          alignment: Alignment.topCenter,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              safe.toString(),
-                              fit: BoxFit.cover,
-                              cacheWidth: _imageDecodeWidth(context),
-                              frameBuilder: (context, child, frame,
-                                  wasSynchronouslyLoaded) {
-                                if (wasSynchronouslyLoaded || frame != null) {
-                                  return child;
-                                }
-                                final colors = context.shuyoColors;
-                                return Container(
-                                  key: shuyoTipImagePlaceholderKey,
-                                  height: 180,
-                                  alignment: Alignment.center,
-                                  color: colors.surfaceAlt,
-                                  child: Icon(Icons.image_outlined,
-                                      size: 22, color: colors.textMuted),
-                                );
-                              },
-                              errorBuilder: (context, error, stack) {
-                                final colors = context.shuyoColors;
-                                return Container(
-                                  height: 120,
-                                  alignment: Alignment.center,
-                                  color: colors.surfaceAlt,
-                                  child: Text('图片加载失败',
-                                      style: TextStyle(
-                                          color: colors.textTertiary)),
-                                );
-                              },
+                          child: AnimatedSize(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.topCenter,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.network(
+                                safe.toString(),
+                                fit: BoxFit.cover,
+                                cacheWidth: _imageDecodeWidth(context),
+                                frameBuilder: (context, child, frame,
+                                    wasSynchronouslyLoaded) {
+                                  if (wasSynchronouslyLoaded || frame != null) {
+                                    return child;
+                                  }
+                                  final colors = context.shuyoColors;
+                                  return Container(
+                                    key: shuyoTipImagePlaceholderKey,
+                                    height: 180,
+                                    alignment: Alignment.center,
+                                    color: colors.surfaceAlt,
+                                    child: Icon(Icons.image_outlined,
+                                        size: 22, color: colors.textMuted),
+                                  );
+                                },
+                                errorBuilder: (context, error, stack) {
+                                  final colors = context.shuyoColors;
+                                  return Container(
+                                    height: 120,
+                                    alignment: Alignment.center,
+                                    color: colors.surfaceAlt,
+                                    child: Text('图片加载失败',
+                                        style: TextStyle(
+                                            color: colors.textTertiary)),
+                                  );
+                                },
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                  onTapLink: (text, href, title) {
-                    final uri = Uri.tryParse(href ?? '');
-                    if (uri?.scheme == 'https') {
-                      unawaited(launchUrl(uri!,
-                          mode: LaunchMode.externalApplication));
-                    }
-                  },
+                      );
+                    },
+                    onTapLink: (text, href, title) {
+                      final uri = Uri.tryParse(href ?? '');
+                      if (uri?.scheme == 'https') {
+                        unawaited(launchUrl(uri!,
+                            mode: LaunchMode.externalApplication));
+                      }
+                    },
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
   int _imageDecodeWidth(BuildContext context) {
-    final logicalWidth = MediaQuery.sizeOf(context).width - 40;
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final contentWidth = usesExpandedLayout(context)
+        ? viewportWidth.clamp(0.0, ShuYoLayout.contentMaxWidth)
+        : viewportWidth;
+    final logicalWidth = contentWidth - 40;
     final pixels =
         (logicalWidth * MediaQuery.devicePixelRatioOf(context)).round();
     return pixels < 1 ? 1 : pixels;

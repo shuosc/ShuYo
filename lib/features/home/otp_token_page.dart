@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/models/otp_token.dart';
 import '../../data/repositories/otp_token_repository.dart';
 import '../../data/services/otp_token_api_client.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 
@@ -297,7 +298,10 @@ class _OtpTokenPageState extends State<OtpTokenPage>
           ),
         ),
       ),
-      body: _buildBody(),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.compactFocusMaxWidth,
+        child: _buildBody(),
+      ),
     );
   }
 
@@ -340,7 +344,8 @@ class _OtpTokenPageState extends State<OtpTokenPage>
     final hasToken = token != null;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 48, 24, 32),
+      padding: EdgeInsets.fromLTRB(
+          24, 48, 24, 32 + MediaQuery.paddingOf(context).bottom),
       children: [
         FittedBox(
           fit: BoxFit.scaleDown,

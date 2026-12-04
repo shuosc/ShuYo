@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/confirmation_window.dart';
@@ -19,6 +20,7 @@ import '../../data/services/student_identity_service.dart';
 import '../../data/services/schedule_share_service.dart';
 import '../../data/services/schedule_comparison.dart';
 import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -145,110 +147,250 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
 
   @override
   Widget build(BuildContext context) {
+    final regular = usesExpandedLayout(context);
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: InkWell(
-                key: const ValueKey('schedule-term-picker'),
-                splashFactory: NoSplash.splashFactory,
-                highlightColor: Colors.transparent,
-                borderRadius: BorderRadius.circular(4),
-                onTap: widget.repository.supportsScheduleManagement
-                    ? _openTermPicker
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Flexible(
-                        child: Text(_schedule?.term.displayName ?? '课表',
-                            maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    if (widget.repository.supportsScheduleManagement)
-                      const Icon(Icons.arrow_drop_down, size: 20),
-                  ]),
-                ),
+      appBar: regular
+          ? null
+          : AppBar(
+              automaticallyImplyLeading: false,
+              title: _buildTermPickerTitle(context, slim: false),
+              actions: [
+                ..._buildToolbarActions(context, slim: false),
+                const SizedBox(width: 2),
+              ],
+            ),
+      body: CallbackShortcuts(
+        bindings: _buildScheduleShortcuts(),
+        child: Column(children: [
+          if (_schedule != null && (!_viewingPrimary || !_calendarConfigured))
+            Material(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: Row(children: [
+                  Expanded(
+                      child: Text(
+                    !_viewingPrimary ? '正在浏览其他学期，首页、组件和提醒仍使用常用课表' : '开学日期未设置',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  )),
+                  if (!_calendarConfigured)
+                    TextButton(
+                        onPressed: _setFirstWeekStartDate,
+                        child: const Text('设置日期')),
+                ]),
               ),
             ),
-            Transform.translate(
-              offset: const Offset(-3, -0.5),
-              child: Opacity(
-                opacity: 0.65,
-                child: IconButton(
-                  tooltip: '课表信息说明',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  icon: const Icon(Icons.info_outline, size: 18),
-                  onPressed: _showScheduleDataInfo,
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          if (!widget.isDemo)
-            IconButton(
-              tooltip: '分享与导入',
-              onPressed: _openShareHub,
-              icon: const Icon(Icons.people_outlined),
-            ),
-          IconButton(
-            tooltip: '设置开学日期',
-            onPressed: _schedule == null ? null : _setFirstWeekStartDate,
-            icon: const Icon(Icons.edit_calendar_outlined),
-          ),
-          IconButton(
-            key: const ValueKey('schedule-more-menu'),
-            tooltip: '更多',
-            onPressed: _openMoreMenu,
-            icon: const Icon(Icons.more_horiz),
-          ),
-          const SizedBox(width: 2),
-        ],
-      ),
-      body: Column(children: [
-        if (_schedule != null && (!_viewingPrimary || !_calendarConfigured))
-          Material(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Row(children: [
-                Expanded(
-                    child: Text(
-                  !_viewingPrimary ? '正在浏览其他学期，首页、组件和提醒仍使用常用课表' : '开学日期未设置',
-                  style: Theme.of(context).textTheme.bodySmall,
-                )),
-                if (!_calendarConfigured)
-                  TextButton(
-                      onPressed: _setFirstWeekStartDate,
-                      child: const Text('设置日期')),
-              ]),
-            ),
-          ),
-        Expanded(
+          Expanded(
             child: _usingInitialState
-                ? _buildLoadedBody(_initialLoadError)
+                ? _buildLoadedBody(_initialLoadError, regular: regular)
                 : FutureBuilder<void>(
                     future: _loadFuture,
                     builder: (context, snapshot) {
                       if (snapshot.connectionState != ConnectionState.done) {
-                        return const Center(
-                            child: CircularProgressIndicator(strokeWidth: 3));
+                        return _wrapWithRegularToolbar(
+                          context,
+                          regular: regular,
+                          child: const Center(
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                            ),
+                          ),
+                        );
                       }
                       if (snapshot.hasError) {
-                        return _buildLoadedBody(snapshot.error.toString());
+                        return _buildLoadedBody(
+                          snapshot.error.toString(),
+                          regular: regular,
+                        );
                       }
-                      return _buildLoadedBody(null);
+                      return _buildLoadedBody(null, regular: regular);
                     },
-                  )),
-      ]),
+                  ),
+          ),
+        ]),
+      ),
     );
+  }
+
+  Widget _buildTermPickerTitle(BuildContext context, {required bool slim}) {
+    final picker = InkWell(
+      key: const ValueKey('schedule-term-picker'),
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
+      borderRadius: BorderRadius.circular(4),
+      onTap:
+          widget.repository.supportsScheduleManagement ? _openTermPicker : null,
+      child: Padding(
+        padding: slim
+            ? const EdgeInsets.symmetric(horizontal: 4, vertical: 6)
+            : const EdgeInsets.symmetric(vertical: 8),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+            child: Text(
+              _schedule?.term.displayName ?? '课表',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: slim ? Theme.of(context).textTheme.titleMedium : null,
+            ),
+          ),
+          if (widget.repository.supportsScheduleManagement)
+            const Icon(Icons.arrow_drop_down, size: 20),
+        ]),
+      ),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: picker),
+        Transform.translate(
+          offset: Offset(slim ? -1 : -3, -0.5),
+          child: Opacity(
+            opacity: 0.65,
+            child: IconButton(
+              tooltip: '课表信息说明',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(
+                minWidth: 28,
+                minHeight: 28,
+              ),
+              icon: const Icon(Icons.info_outline, size: 18),
+              onPressed: _showScheduleDataInfo,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildToolbarActions(
+    BuildContext context, {
+    required bool slim,
+  }) {
+    final density = slim ? VisualDensity.compact : null;
+    return [
+      if (!widget.isDemo)
+        IconButton(
+          tooltip: '分享与导入',
+          onPressed: _openShareHub,
+          visualDensity: density,
+          icon: const Icon(Icons.people_outlined),
+        ),
+      IconButton(
+        tooltip: '设置开学日期',
+        onPressed: _schedule == null ? null : _setFirstWeekStartDate,
+        visualDensity: density,
+        icon: const Icon(Icons.edit_calendar_outlined),
+      ),
+      IconButton(
+        key: const ValueKey('schedule-more-menu'),
+        tooltip: '更多',
+        onPressed: _openMoreMenu,
+        visualDensity: density,
+        icon: const Icon(Icons.more_horiz),
+      ),
+    ];
+  }
+
+  Widget _buildInlineToolbar(BuildContext context, {Widget? center}) {
+    final colors = context.shuyoColors;
+    return Column(
+      key: const ValueKey('schedule-inline-toolbar'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: center != null
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _buildTermPickerTitle(context, slim: true),
+                        ),
+                      ),
+                      SizedBox(width: 240, child: center),
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: _buildToolbarActions(context, slim: true),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _buildTermPickerTitle(context, slim: true),
+                        ),
+                      ),
+                      ..._buildToolbarActions(context, slim: true),
+                    ],
+                  ),
+          ),
+        ),
+        Divider(height: 1, thickness: 1, color: colors.border),
+      ],
+    );
+  }
+
+  Widget _wrapWithRegularToolbar(
+    BuildContext context, {
+    required bool regular,
+    required Widget child,
+  }) {
+    if (!regular) return child;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildInlineToolbar(context),
+        Expanded(child: child),
+      ],
+    );
+  }
+
+  Map<ShortcutActivator, VoidCallback> _buildScheduleShortcuts() {
+    final schedule = _schedule;
+    final weekState = _weekState;
+    final apple = usesAppleShortcuts();
+    ShortcutActivator key(LogicalKeyboardKey logicalKey) => SingleActivator(
+          logicalKey,
+          meta: apple,
+          control: !apple,
+        );
+    final bindings = <ShortcutActivator, VoidCallback>{};
+    if (schedule != null) {
+      if (_displayedWeek > 1) {
+        bindings[key(LogicalKeyboardKey.arrowLeft)] = () => setState(() {
+              _displayedWeek--;
+              _followsCurrentWeek = false;
+              _selectedManualSlot = null;
+            });
+      }
+      if (_displayedWeek < schedule.maxWeek) {
+        bindings[key(LogicalKeyboardKey.arrowRight)] = () => setState(() {
+              _displayedWeek++;
+              _followsCurrentWeek = false;
+              _selectedManualSlot = null;
+            });
+      }
+      if (weekState != null) {
+        bindings[key(LogicalKeyboardKey.keyT)] = () => setState(() {
+              _displayedWeek = weekState.currentWeek.clamp(1, schedule.maxWeek);
+              _followsCurrentWeek = true;
+              _selectedManualSlot = null;
+            });
+      }
+    }
+    return bindings;
   }
 
   Future<void> _openShareHub() async {
@@ -262,11 +404,15 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
     ));
   }
 
-  Widget _buildLoadedBody(String? error) {
+  Widget _buildLoadedBody(String? error, {required bool regular}) {
     if (error != null) {
-      return _ScheduleErrorState(
-        message: error,
-        onRetry: _retryLoadCached,
+      return _wrapWithRegularToolbar(
+        context,
+        regular: regular,
+        child: _ScheduleErrorState(
+          message: error,
+          onRetry: _retryLoadCached,
+        ),
       );
     }
     final schedule = _schedule;
@@ -278,24 +424,28 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
         icon: const Icon(Icons.refresh),
         label: const Text('同步课表'),
       );
-      return EmptyState(
-        icon: Icons.calendar_month_outlined,
-        title: '还没有课表',
-        message:
-            selectTerm ? '同步研究生系统的当前课表，或选择其他学期导入。' : '登录教务后刷新一次，就可以在本地显示课表。',
-        action: selectTerm
-            ? Wrap(
-                spacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  sync,
-                  TextButton(
-                    onPressed: _openScheduleManager,
-                    child: const Text('选择学期'),
-                  ),
-                ],
-              )
-            : sync,
+      return _wrapWithRegularToolbar(
+        context,
+        regular: regular,
+        child: EmptyState(
+          icon: Icons.calendar_month_outlined,
+          title: '还没有课表',
+          message:
+              selectTerm ? '同步研究生系统的当前课表，或选择其他学期导入。' : '登录教务后刷新一次，就可以在本地显示课表。',
+          action: selectTerm
+              ? Wrap(
+                  spacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    sync,
+                    TextButton(
+                      onPressed: _openScheduleManager,
+                      child: const Text('选择学期'),
+                    ),
+                  ],
+                )
+              : sync,
+        ),
       );
     }
     return _ScheduleBody(
@@ -328,6 +478,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       onEmptySlotTap: _handleEmptySlotTap,
       onCourseTap: _handleCourseTap,
       onDayHeaderTap: _handleDayHeaderTap,
+      regularToolbarBuilder: regular
+          ? (center) => _buildInlineToolbar(context, center: center)
+          : null,
     );
   }
 
@@ -426,9 +579,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   }
 
   Future<void> _openTermPicker() async {
-    final key = await showModalBottomSheet<String>(
+    final key = await showShuYoAdaptiveSheet<String>(
       context: context,
-      isScrollControlled: true,
+      maxWidth: 460,
       backgroundColor: Colors.transparent,
       builder: (_) => AcademicScheduleTermPicker(
         repository: widget.repository,
@@ -845,18 +998,15 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       return;
     }
     final result = await Navigator.of(context).push<ScheduleCourseEditorResult>(
-      MaterialPageRoute(
-        builder: (context) => ShuYoRouteSurface(
-          child: AcademicScheduleEditorPage(
-            initialWeek: _displayedWeek,
-            maxWeek: schedule.maxWeek,
-            initialWeekday: slot.weekday,
-            initialStartSection: slot.section,
-            colorful: _displaySettings.colorful,
-            palette: context.shuyoColors.schedulePalette,
-            conflictValidator: (result) =>
-                _findEditorConflicts(schedule, result),
-          ),
+      shuyoRoute(
+        builder: (context) => AcademicScheduleEditorPage(
+          initialWeek: _displayedWeek,
+          maxWeek: schedule.maxWeek,
+          initialWeekday: slot.weekday,
+          initialStartSection: slot.section,
+          colorful: _displaySettings.colorful,
+          palette: context.shuyoColors.schedulePalette,
+          conflictValidator: (result) => _findEditorConflicts(schedule, result),
         ),
       ),
     );
@@ -894,12 +1044,14 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
     final targetDate = weekState.anchorMonday.add(
       Duration(days: (targetWeek - weekState.currentWeek) * 7 + weekday - 1),
     );
-    final action = await showModalBottomSheet<_DayAction>(
+    final action = await showShuYoActionSheet<_DayAction>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
         final colors = context.shuyoColors;
-        final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+        final bottomPadding =
+            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
         return SafeArea(
           top: false,
           bottom: false,
@@ -1163,8 +1315,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
     final color = colorValue == null
         ? _courseColorForSession(context, session)
         : Color(colorValue);
-    final action = await showModalBottomSheet<_ManualCourseAction>(
+    final action = await showShuYoAdaptiveSheet<_ManualCourseAction>(
       context: context,
+      maxWidth: 460,
       backgroundColor: Colors.transparent,
       builder: (context) => _CourseDetailSheet(
         session: session,
@@ -1179,14 +1332,18 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       case _ManualCourseAction.edit:
         await _openCourseEditSheet(session);
       case _ManualCourseAction.delete:
-        final scope = await _openDeleteScopeMenu(session);
-        if (scope == null || !mounted) {
-          return;
-        }
-        final confirmed = await _confirmDeleteCourse(session, scope);
-        if (confirmed) {
-          await _deleteCourse(session, scope);
-        }
+        await _deleteCourseWithConfirmation(session);
+    }
+  }
+
+  Future<void> _deleteCourseWithConfirmation(CourseSession session) async {
+    final scope = await _openDeleteScopeMenu(session);
+    if (scope == null || !mounted) {
+      return;
+    }
+    final confirmed = await _confirmDeleteCourse(session, scope);
+    if (confirmed) {
+      await _deleteCourse(session, scope);
     }
   }
 
@@ -1201,22 +1358,20 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
     final previousColorValue = _courseColorValues[colorKey] ??
         _courseColor(context, colorKey).toARGB32();
     final result = await Navigator.of(context).push<ScheduleCourseEditorResult>(
-      MaterialPageRoute(
-        builder: (context) => ShuYoRouteSurface(
-          child: AcademicScheduleEditorPage(
-            initialWeek: _displayedWeek,
-            maxWeek: schedule.maxWeek,
-            initialWeekday: session.weekday,
-            initialStartSection: session.startSection,
-            initialSessions: relatedSessions,
-            colorful: _displaySettings.colorful,
-            palette: context.shuyoColors.schedulePalette,
-            initialColorValue: _courseColorValues[colorKey],
-            conflictValidator: (result) => _findEditorConflicts(
-              schedule,
-              result,
-              excludingCourse: session,
-            ),
+      shuyoRoute(
+        builder: (context) => AcademicScheduleEditorPage(
+          initialWeek: _displayedWeek,
+          maxWeek: schedule.maxWeek,
+          initialWeekday: session.weekday,
+          initialStartSection: session.startSection,
+          initialSessions: relatedSessions,
+          colorful: _displaySettings.colorful,
+          palette: context.shuyoColors.schedulePalette,
+          initialColorValue: _courseColorValues[colorKey],
+          conflictValidator: (result) => _findEditorConflicts(
+            schedule,
+            result,
+            excludingCourse: session,
           ),
         ),
       ),
@@ -1303,12 +1458,14 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   Future<_CourseDeleteScope?> _openDeleteScopeMenu(
     CourseSession session,
   ) {
-    return showModalBottomSheet<_CourseDeleteScope>(
+    return showShuYoActionSheet<_CourseDeleteScope>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
         final colors = context.shuyoColors;
-        final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+        final bottomPadding =
+            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
         final week = _displayedWeek;
         final weekday = _weekdayName(session.weekday);
         return SafeArea(
@@ -1481,11 +1638,13 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   }
 
   Future<void> _openMoreMenu() async {
-    final action = await showModalBottomSheet<_ScheduleMenuAction>(
+    final action = await showShuYoActionSheet<_ScheduleMenuAction>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+        final bottomPadding =
+            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
         final colors = context.shuyoColors;
         return SafeArea(
           top: false,
@@ -1571,8 +1730,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   }
 
   Future<void> _openDisplaySettings() async {
-    final next = await showModalBottomSheet<AcademicScheduleDisplaySettings>(
+    final next = await showShuYoAdaptiveSheet<AcademicScheduleDisplaySettings>(
       context: context,
+      maxWidth: 480,
       backgroundColor: Colors.transparent,
       builder: (context) => _DisplaySettingsSheet(initial: _displaySettings),
     );
@@ -1602,9 +1762,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       return;
     }
     final next =
-        await showModalBottomSheet<_ScheduleNotificationSettingsResult>(
+        await showShuYoAdaptiveSheet<_ScheduleNotificationSettingsResult>(
       context: context,
-      isScrollControlled: true,
+      maxWidth: 520,
       backgroundColor: Colors.transparent,
       builder: (context) => _NotificationSettingsSheet(
         initial: initial,
@@ -1885,7 +2045,9 @@ class _DisplaySettingsSheetState extends State<_DisplaySettingsSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+    final bottomPadding =
+        isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
     return SafeArea(
       top: false,
       bottom: false,
@@ -2323,9 +2485,12 @@ class _NotificationSettingsSheetState
     const minuteOptions = <int>[15, 20, 30, 45, 60, 90, 120];
     final mediaQuery = MediaQuery.of(context);
     final colors = context.shuyoColors;
-    final bottomInset = mediaQuery.viewInsets.bottom > 0
-        ? mediaQuery.viewInsets.bottom
-        : mediaQuery.viewPadding.bottom;
+    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+    final bottomInset = isForm
+        ? 0.0
+        : (mediaQuery.viewInsets.bottom > 0
+            ? mediaQuery.viewInsets.bottom
+            : mediaQuery.viewPadding.bottom);
 
     return SafeArea(
       top: false,
@@ -2698,9 +2863,13 @@ class _ManualCourseSheetState extends State<_ManualCourseSheet> {
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
     final mediaQuery = MediaQuery.of(context);
-    final bottomInset = mediaQuery.viewInsets.bottom > 0
-        ? mediaQuery.viewInsets.bottom
-        : mediaQuery.viewPadding.bottom;
+    final isForm =
+        !widget.fullPage && ShuYoSheetPresentation.isFormSheetOf(context);
+    final bottomInset = isForm
+        ? 0.0
+        : (mediaQuery.viewInsets.bottom > 0
+            ? mediaQuery.viewInsets.bottom
+            : mediaQuery.viewPadding.bottom);
     final content = SafeArea(
       top: false,
       bottom: false,
@@ -2980,6 +3149,7 @@ class _ScheduleBody extends StatelessWidget {
     required this.onDayHeaderTap,
     this.freeSlots,
     this.sectionCount,
+    this.regularToolbarBuilder,
   });
 
   final AcademicSchedule schedule;
@@ -2997,6 +3167,7 @@ class _ScheduleBody extends StatelessWidget {
   final ValueChanged<int>? onDayHeaderTap;
   final Set<_ScheduleSlot>? freeSlots;
   final int? sectionCount;
+  final Widget Function(Widget? center)? regularToolbarBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -3012,6 +3183,7 @@ class _ScheduleBody extends StatelessWidget {
     const weekdays = [1, 2, 3, 4, 5, 6, 7];
 
     final expanded = usesExpandedLayout(context);
+    final bottomInset = expanded ? MediaQuery.paddingOf(context).bottom : 0.0;
     final textScale = expanded
         ? max(1.0, MediaQuery.textScalerOf(context).scale(12.5) / 12.5)
         : 1.0;
@@ -3027,6 +3199,10 @@ class _ScheduleBody extends StatelessWidget {
             constraints.maxHeight >= expandedHeaderHeight + 120 &&
             paddedWidth >=
                 _scheduleTimeColumnWidth + weekdays.length * minDayWidth;
+        final mergeWeekIntoToolbar = regularToolbarBuilder != null &&
+            fullWeek &&
+            constraints.maxWidth >= 720 &&
+            textScale <= 1.3;
         // Keep the existing five-day viewport on compact screens. The weekend
         // remains reachable by scrolling the dates and course rows together.
         final dayWidth = fullWeek
@@ -3042,6 +3218,7 @@ class _ScheduleBody extends StatelessWidget {
           onNext: onNextWeek,
           onQuickWeekSelected: onQuickWeekSelected,
           pinnedHeaderHeight: fullWeek ? expandedHeaderHeight : 0,
+          compact: mergeWeekIntoToolbar,
         );
         final dayHeaders = _ScheduleDayHeaders(
           weekdays: weekdays,
@@ -3070,35 +3247,47 @@ class _ScheduleBody extends StatelessWidget {
         );
         final footer = [
           if (untimed.isNotEmpty) _UntimedCourseList(courses: untimed),
-          const SizedBox(height: 24),
+          SizedBox(height: 24 + bottomInset),
         ];
         if (fullWeek) {
-          return Padding(
-            padding: wideInsets,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 460),
-                    child: weekSwitcher,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (regularToolbarBuilder != null)
+                regularToolbarBuilder!(
+                  mergeWeekIntoToolbar ? weekSwitcher : null,
+                ),
+              Expanded(
+                child: Padding(
+                  padding: wideInsets,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!mergeWeekIntoToolbar)
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 460),
+                            child: weekSwitcher,
+                          ),
+                        ),
+                      dayHeaders,
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: verticalScrollKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [grid, ...footer],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                dayHeaders,
-                Expanded(
-                  child: SingleChildScrollView(
-                    key: verticalScrollKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [grid, ...footer],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           );
         }
-        return SingleChildScrollView(
+        final compactBody = SingleChildScrollView(
           key: verticalScrollKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3118,6 +3307,16 @@ class _ScheduleBody extends StatelessWidget {
               ),
             ],
           ),
+        );
+        if (regularToolbarBuilder == null) {
+          return compactBody;
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            regularToolbarBuilder!(null),
+            Expanded(child: compactBody),
+          ],
         );
       },
     );
@@ -3175,6 +3374,7 @@ class _WeekSwitcher extends StatefulWidget {
     required this.onNext,
     required this.onQuickWeekSelected,
     required this.pinnedHeaderHeight,
+    this.compact = false,
   });
 
   final int week;
@@ -3183,6 +3383,7 @@ class _WeekSwitcher extends StatefulWidget {
   final VoidCallback? onNext;
   final ValueChanged<int> onQuickWeekSelected;
   final double pinnedHeaderHeight;
+  final bool compact;
 
   @override
   State<_WeekSwitcher> createState() => _WeekSwitcherState();
@@ -3220,12 +3421,19 @@ class _WeekSwitcherState extends State<_WeekSwitcher> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = widget.compact;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+      padding:
+          compact ? EdgeInsets.zero : const EdgeInsets.fromLTRB(10, 2, 10, 6),
       child: Row(
         children: [
           IconButton(
             tooltip: '上一周',
+            visualDensity: compact ? VisualDensity.compact : null,
+            iconSize: compact ? 20 : null,
+            constraints: compact
+                ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                : null,
             onPressed: _fastSwitching ? null : widget.onPrevious,
             icon: const Icon(Icons.chevron_left),
           ),
@@ -3247,10 +3455,12 @@ class _WeekSwitcherState extends State<_WeekSwitcher> {
                   onHorizontalDragCancel:
                       widget.maxWeek > 1 ? _cancelFastSwitch : null,
                   child: SizedBox(
-                    height: 48,
+                    height: compact ? 42 : 48,
                     child: Center(
                       child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 120),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 120),
                         child: _fastSwitching
                             ? SizedBox(
                                 key: const ValueKey('quick-week-scrubber'),
@@ -3265,7 +3475,7 @@ class _WeekSwitcherState extends State<_WeekSwitcher> {
                                 key: const ValueKey('week-title'),
                                 textAlign: TextAlign.center,
                                 style: ShuYoTextStyles.title(
-                                  size: 16.5,
+                                  size: compact ? 15 : 16.5,
                                   weight: FontWeight.w600,
                                 ),
                               ),
@@ -3278,6 +3488,11 @@ class _WeekSwitcherState extends State<_WeekSwitcher> {
           ),
           IconButton(
             tooltip: '下一周',
+            visualDensity: compact ? VisualDensity.compact : null,
+            iconSize: compact ? 20 : null,
+            constraints: compact
+                ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                : null,
             onPressed: _fastSwitching ? null : widget.onNext,
             icon: const Icon(Icons.chevron_right),
           ),
@@ -3958,7 +4173,9 @@ class _CourseDetailSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+    final bottomPadding =
+        isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
     final weekText = session.weekText.trim().isNotEmpty
         ? session.weekText.trim()
         : session.weeks.isEmpty
@@ -4194,8 +4411,9 @@ class _ImportedSchedulePageState extends State<ImportedSchedulePage> {
   Future<void> _openDisplaySettings() async {
     final current = _display ?? await _displayFuture;
     if (!mounted) return;
-    final next = await showModalBottomSheet<AcademicScheduleDisplaySettings>(
+    final next = await showShuYoAdaptiveSheet<AcademicScheduleDisplaySettings>(
       context: context,
+      maxWidth: 480,
       backgroundColor: Colors.transparent,
       builder: (_) => _DisplaySettingsSheet(initial: current.settings),
     );
@@ -4208,11 +4426,13 @@ class _ImportedSchedulePageState extends State<ImportedSchedulePage> {
   }
 
   Future<void> _openMore() async {
-    final selected = await showModalBottomSheet<bool>(
+    final selected = await showShuYoActionSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+        final bottomPadding =
+            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
         return SafeArea(
           top: false,
           bottom: false,
@@ -4246,8 +4466,9 @@ class _ImportedSchedulePageState extends State<ImportedSchedulePage> {
     final color = colorValue == null
         ? _courseColorForSession(context, item)
         : Color(colorValue);
-    await showModalBottomSheet<void>(
+    await showShuYoAdaptiveSheet<void>(
       context: context,
+      maxWidth: 460,
       backgroundColor: Colors.transparent,
       builder: (context) => _CourseDetailSheet(
         session: item,

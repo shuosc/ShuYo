@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/services/student_identity_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
 
 class StudentIdentityPage extends StatefulWidget {
   const StudentIdentityPage({super.key, required this.service});
@@ -35,46 +36,53 @@ class _StudentIdentityPageState extends State<StudentIdentityPage> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = usesExpandedLayout(context)
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return Scaffold(
       appBar: AppBar(title: const Text('认证状态')),
-      body: FutureBuilder<StudentIdentitySession?>(
-        future: _session,
-        builder: (context, snapshot) {
-          if (!snapshot.hasData &&
-              snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final session = snapshot.data;
-          return ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Text(
-                  session == null ? '未认证' : '已认证 · ${session.maskedStudentId}'),
-              if (session == null) ...[
-                const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: _busy ? null : _verify,
-                  child: const Text('尝试认证'),
-                ),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<StudentIdentitySession?>(
+          future: _session,
+          builder: (context, snapshot) {
+            if (!snapshot.hasData &&
+                snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final session = snapshot.data;
+            return ListView(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+              children: [
+                Text(session == null
+                    ? '未认证'
+                    : '已认证 · ${session.maskedStudentId}'),
+                if (session == null) ...[
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: _busy ? null : _verify,
+                    child: const Text('尝试认证'),
+                  ),
+                ],
+                if (session != null) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _signOut,
+                    child: const Text('撤销当前设备的认证'),
+                  ),
+                  TextButton(
+                    onPressed: _busy ? null : _revokeAll,
+                    child: const Text('撤销全部设备的认证'),
+                  ),
+                ],
+                if (_message != null) ...[
+                  const SizedBox(height: 16),
+                  Text(_message!),
+                ],
               ],
-              if (session != null) ...[
-                const SizedBox(height: 10),
-                OutlinedButton(
-                  onPressed: _busy ? null : _signOut,
-                  child: const Text('撤销当前设备的认证'),
-                ),
-                TextButton(
-                  onPressed: _busy ? null : _revokeAll,
-                  child: const Text('撤销全部设备的认证'),
-                ),
-              ],
-              if (_message != null) ...[
-                const SizedBox(height: 16),
-                Text(_message!),
-              ],
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

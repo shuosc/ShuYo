@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/home_layout.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 
@@ -35,24 +37,47 @@ IconData homeModuleIcon(HomeModule module) => switch (module) {
 Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
   BuildContext context, {
   required List<HomeModule> hiddenModules,
+  required bool isTwoColumn,
 }) {
-  return showModalBottomSheet<HomeLayoutAddAction>(
+  return showShuYoAdaptiveSheet<HomeLayoutAddAction>(
     context: context,
-    isScrollControlled: true,
+    maxWidth: ShuYoLayout.formSheetMaxWidth,
     showDragHandle: true,
     useSafeArea: true,
     builder: (sheetContext) {
       final colors = sheetContext.shuyoColors;
+      final isForm = ShuYoSheetPresentation.isFormSheetOf(sheetContext);
       return SafeArea(
         top: false,
-        minimum: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        bottom: !isForm,
+        minimum: isForm
+            ? const EdgeInsets.all(24)
+            : const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              '添加首页内容',
-              style: ShuYoTextStyles.pageTitle(color: colors.textPrimary),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    '添加首页内容',
+                    style: ShuYoTextStyles.pageTitle(color: colors.textPrimary),
+                  ),
+                ),
+                if (isForm)
+                  IconButton(
+                    tooltip: '关闭',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 32, minHeight: 32),
+                    icon: Icon(Icons.close,
+                        size: 20, color: colors.textSecondary),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                  ),
+              ],
             ),
             const SizedBox(height: 14),
             Divider(height: 1, color: colors.border),
@@ -90,8 +115,8 @@ Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
                           ),
                           title: Text(
                             module.title,
-                            style: ShuYoTextStyles.body(
-                                color: colors.textPrimary),
+                            style:
+                                ShuYoTextStyles.body(color: colors.textPrimary),
                           ),
                           trailing: Icon(
                             Icons.add_circle_outline,
@@ -122,7 +147,7 @@ Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
                         style: ShuYoTextStyles.body(color: colors.textPrimary),
                       ),
                       subtitle: Text(
-                        '在首页底部新增空白分组卡片',
+                        isTwoColumn ? '在较短一栏新增空白分组卡片' : '在首页底部新增空白分组卡片',
                         style: ShuYoTextStyles.meta(color: colors.textTertiary),
                       ),
                       trailing: Icon(

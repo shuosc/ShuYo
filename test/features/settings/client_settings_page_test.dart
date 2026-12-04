@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/core/app_tab.dart';
 import 'package:shuyo/data/models/announcement_source.dart';
+import 'package:shuyo/data/models/home_layout.dart';
 import 'package:shuyo/data/repositories/academic_schedule_repository.dart';
 import 'package:shuyo/data/repositories/client_backend_repository.dart';
 import 'package:shuyo/data/services/academic_schedule_notification_service.dart';
@@ -16,6 +17,7 @@ import 'package:shuyo/data/services/academic_auth_service.dart';
 import 'package:shuyo/data/services/client_settings_service.dart';
 import 'package:shuyo/data/services/student_identity_service.dart';
 import 'package:shuyo/features/auth/native_login_page.dart';
+import 'package:shuyo/features/home/home_layout_page.dart';
 import 'package:shuyo/features/settings/client_settings_page.dart';
 import 'package:shuyo/features/settings/contributors_page.dart';
 import 'package:shuyo/features/settings/privacy_data_page.dart';
@@ -877,6 +879,200 @@ void main() {
     expect(tester.widget<ListTile>(find.widgetWithText(ListTile, '退出登录')).onTap,
         isNull);
   });
+
+  testWidgets(
+      'iPad split settings renders single top bar, direct home layout jump, no sidebar chevrons, and flash-free switching',
+      (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPadding();
+    });
+
+    final identity = StudentIdentityService();
+    addTearDown(identity.dispose);
+    var externalHomeLayoutOpens = 0;
+
+    for (final themeId in [ShuYoThemes.defaultId, ShuYoThemes.systemDarkId]) {
+      externalHomeLayoutOpens = 0;
+      await _pumpSettings(
+        tester,
+        themeId: themeId,
+        hasAcademicAccount: true,
+        onAcademicLogout: () async => true,
+        studentIdentityService: identity,
+        onOpenHomeLayout: () => externalHomeLayoutOpens++,
+        homeLayout: HomeLayout.defaults(),
+      );
+
+      // Single unified top bar (no outer Scaffold AppBar stacked above detail AppBar).
+      final outerScaffold =
+          tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(outerScaffold.appBar, isNull);
+      expect(find.byType(AppBar), findsOneWidget);
+      final leftHeaderCenterY = tester.getCenter(find.text('设置')).dy;
+      final rightAppBarRect = tester.getRect(find.byType(AppBar));
+      expect(rightAppBarRect.top, 0);
+      expect(leftHeaderCenterY, closeTo(24 + kToolbarHeight / 2, 1.0));
+
+      // Vertical divider runs edge-to-edge from top to bottom under Home Indicator.
+      final dividerRect = tester.getRect(find.byType(VerticalDivider));
+      expect(dividerRect.top, 0);
+      expect(dividerRect.bottom, 834);
+
+      // Left sidebar has zero trailing '>' chevrons (including 首页布局 and 退出登录).
+      final masterList = find.byType(ListView).first;
+      expect(
+        find.descendant(
+          of: masterList,
+          matching: find.byIcon(Icons.chevron_right),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('settings-split-item-homeLayout')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('settings-split-item-logout')),
+        findsOneWidget,
+      );
+
+      // Left rail InkWells use NoSplash and crisp non-animated DecoratedBox (no grey lerp flash).
+      final sidebarInkWell = tester.widget<InkWell>(
+        find.byKey(const ValueKey('settings-split-item-homeLayout')),
+      );
+      expect(sidebarInkWell.splashFactory, NoSplash.splashFactory);
+      expect(sidebarInkWell.splashColor, Colors.transparent);
+      expect(
+        find.descendant(
+            of: masterList, matching: find.byType(AnimatedContainer)),
+        findsNothing,
+      );
+
+      // Verify unselected row background uses accentSoft with alpha 0 (never transparent black).
+      final colors = ShuYoThemes.byId(themeId).colors;
+      final homeLayoutBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-split-item-homeLayout')),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      expect(
+        (homeLayoutBox.decoration as BoxDecoration).color,
+        colors.accentSoft.withValues(alpha: 0),
+      );
+
+      // Persistent detail Navigator stays mounted across all section switches.
+      final detailNavigator = tester.state<NavigatorState>(
+        find.byType(Navigator).last,
+      );
+
+      // Tapping 首页布局 in split view directly invokes onOpenHomeLayout (no intermediate page)
+      // and keeps the active right detail pane intact.
+      await tester
+          .tap(find.byKey(const ValueKey('settings-split-item-homeLayout')));
+      await tester.pump();
+      expect(externalHomeLayoutOpens, 1);
+      expect(find.text('前往首页编辑布局'), findsNothing);
+      expect(find.text('跟随系统'), findsOneWidget);
+      expect(
+        tester.state<NavigatorState>(find.byType(Navigator).last),
+        same(detailNavigator),
+      );
+
+      // Switching to another section snaps selection cleanly in 1 frame with zero dual-grey flash.
+      await tester.tap(
+          find.byKey(const ValueKey('settings-split-item-startupDisplay')));
+      await tester.pump();
+      final selectedStartupBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-split-item-startupDisplay')),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      final unselectedThemeBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-split-item-theme')),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      expect(
+        (selectedStartupBox.decoration as BoxDecoration).color,
+        colors.accentSoft,
+      );
+      expect(
+        (unselectedThemeBox.decoration as BoxDecoration).color,
+        colors.accentSoft.withValues(alpha: 0),
+      );
+
+      // Switch across all remaining sections instantaneously without tearing down Navigator.
+      for (final sectionKey in [
+        'defaultAnnouncement',
+        'webVpn',
+        'privacy',
+        'about',
+        'theme',
+      ]) {
+        await tester
+            .tap(find.byKey(ValueKey('settings-split-item-$sectionKey')));
+        await tester.pump();
+        expect(find.byType(AppBar), findsOneWidget);
+        expect(
+          tester.widget<AppBar>(find.byType(AppBar)).automaticallyImplyLeading,
+          isFalse,
+        );
+        expect(
+          tester.state<NavigatorState>(find.byType(Navigator).last),
+          same(detailNavigator),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets(
+      'standalone settings without onOpenHomeLayout falls back to HomeLayoutPage',
+      (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    HomeLayout? savedHomeLayout;
+    await _pumpSettings(
+      tester,
+      homeLayout: HomeLayout.defaults(),
+      onHomeLayoutChanged: (layout) async => savedHomeLayout = layout,
+    );
+
+    await tester
+        .tap(find.byKey(const ValueKey('settings-split-item-homeLayout')));
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeLayoutPage), findsOneWidget);
+    await tester.tap(find.text('恢复默认'));
+    await tester.pumpAndSettle();
+    expect(savedHomeLayout, isNotNull);
+  });
+
+  testWidgets('compact settings home layout row invokes onOpenHomeLayout',
+      (tester) async {
+    var openCount = 0;
+    await _pumpSettings(
+      tester,
+      onOpenHomeLayout: () => openCount++,
+    );
+
+    await tester.tap(find.text('首页布局'));
+    await tester.pumpAndSettle();
+    expect(openCount, 1);
+    expect(find.text('前往首页编辑布局'), findsNothing);
+  });
 }
 
 Future<void> _expectLocationPermissionLast(WidgetTester tester) async {
@@ -890,10 +1086,14 @@ Future<void> _expectLocationPermissionLast(WidgetTester tester) async {
 
 Future<void> _pumpSettings(
   WidgetTester tester, {
+  String themeId = 'default',
   bool isDemo = false,
   bool hasAcademicAccount = false,
   bool hasWebVpnSession = false,
   Future<bool> Function()? onAcademicLogout,
+  VoidCallback? onOpenHomeLayout,
+  HomeLayout? homeLayout,
+  Future<void> Function(HomeLayout)? onHomeLayoutChanged,
   StartupOnboardingController? webVpnController,
   AppTab selectedStartupTab = AppTab.home,
   Future<void> Function(AppTab)? onStartupTabChanged,
@@ -904,10 +1104,16 @@ Future<void> _pumpSettings(
 }) async {
   final controller = webVpnController ?? StartupOnboardingController();
   if (webVpnController == null) addTearDown(controller.dispose);
+  final theme =
+      themeId == 'default' ? null : ShuYoThemes.byId(themeId).themeData();
   await tester.pumpWidget(
     MaterialApp(
+      theme: theme,
       home: ClientSettingsPage(
         settingsService: ClientSettingsService(),
+        onOpenHomeLayout: onOpenHomeLayout,
+        homeLayout: homeLayout,
+        onHomeLayoutChanged: onHomeLayoutChanged,
         scheduleNotificationService: AcademicScheduleNotificationService(
           repository: AcademicScheduleRepository(
             apiClient: AcademicScheduleApiClient(
@@ -917,7 +1123,7 @@ Future<void> _pumpSettings(
           ),
         ),
         backendRepository: ClientBackendRepository(),
-        selectedThemeId: 'default',
+        selectedThemeId: themeId,
         followSystemTheme: false,
         onThemeChanged: onThemeChanged ?? (_) async {},
         onFollowSystemThemeChanged: (_) async {},

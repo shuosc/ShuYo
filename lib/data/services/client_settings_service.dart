@@ -72,25 +72,49 @@ class ClientSettingsService {
   final Future<SharedPreferences> Function() _preferencesLoader;
   final Future<Directory> Function() _supportDirectoryLoader;
 
-  Future<HomeLayout> loadHomeLayout({bool isDemo = false}) async {
+  Future<HomeLayout?> loadSavedHomeLayout({bool isDemo = false}) async {
     try {
       final prefs = await _preferencesLoader();
       final raw = prefs.getString(isDemo ? demoHomeLayoutKey : homeLayoutKey);
-      return raw == null
-          ? HomeLayout.defaults()
-          : HomeLayout.fromJson(jsonDecode(raw));
+      return raw == null ? null : HomeLayout.fromJson(jsonDecode(raw));
     } on Object {
-      return HomeLayout.defaults();
+      return null;
     }
+  }
+
+  Future<HomeLayout> loadHomeLayout({bool isDemo = false}) async {
+    return (await loadSavedHomeLayout(isDemo: isDemo)) ?? HomeLayout.defaults();
   }
 
   Future<void> saveHomeLayout(HomeLayout layout, {bool isDemo = false}) async {
     final prefs = await _preferencesLoader();
-    final saved = await prefs.setString(
+    await _writeStringPreference(
+      prefs,
       isDemo ? demoHomeLayoutKey : homeLayoutKey,
       jsonEncode(layout.toJson()),
+      failureMessage: '首页布局保存失败',
     );
-    if (!saved) throw StateError('首页布局保存失败');
+  }
+
+  Future<void> _writeStringPreference(
+    SharedPreferences prefs,
+    String key,
+    String value, {
+    required String failureMessage,
+  }) async {
+    try {
+      if (!await prefs.setString(key, value)) {
+        throw StateError(failureMessage);
+      }
+    } on Object {
+      // SharedPreferences updates its cache before the platform write succeeds.
+      try {
+        await prefs.reload();
+      } on Object {
+        // Preserve the original save error.
+      }
+      rethrow;
+    }
   }
 
   Future<File> createCustomBackgroundPhoto(List<int> bytes) async {
@@ -241,23 +265,12 @@ class ClientSettingsService {
       }
     }
     final storedSettings = settings.copyWith(imagePath: imageName ?? '');
-    try {
-      if (!await prefs.setString(
-        customBackgroundKey,
-        jsonEncode(storedSettings.toJson()),
-      )) {
-        throw StateError('无法保存自定义主题');
-      }
-    } on Object {
-      // SharedPreferences updates its cache before the platform write succeeds.
-      // Restore that cache as well as leaving the previous photo untouched.
-      try {
-        await prefs.reload();
-      } on Object {
-        // Preserve the original save error.
-      }
-      rethrow;
-    }
+    await _writeStringPreference(
+      prefs,
+      customBackgroundKey,
+      jsonEncode(storedSettings.toJson()),
+      failureMessage: '无法保存自定义主题',
+    );
     if (imageName != null) {
       _pendingBackgroundImages.remove(
         _backgroundImageKey(File('${directory!.path}/$imageName')),

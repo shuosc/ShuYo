@@ -593,4 +593,187 @@ void main() {
     }
     expect(tester.getSize(placeholder).height, greaterThan(0));
   });
+
+  testWidgets(
+      'iPad split announcements eliminates stacked AppBars and aligns pane headers',
+      (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPadding();
+    });
+
+    final repository = _repositoryWith();
+    await tester.pumpWidget(MaterialApp(
+      home: AnnouncementsPage(repository: repository),
+    ));
+    await tester.pumpAndSettle();
+
+    // Outer Scaffold has no full-width AppBar in split view.
+    expect(tester.widget<Scaffold>(find.byType(Scaffold).first).appBar, isNull);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.text('选择一条公告阅读'), findsOneWidget);
+
+    // Vertical divider spans edge-to-edge from top to bottom under Home Indicator.
+    final dividerRect = tester.getRect(find.byType(VerticalDivider));
+    expect(dividerRect.top, 0);
+    expect(dividerRect.bottom, 834);
+
+    // Selecting an announcement renders a single aligned detail AppBar at y = 0.
+    await tester.tap(find.text(_listTitle));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppBar), findsOneWidget);
+    final detailAppBarRect = tester.getRect(find.byType(AppBar));
+    expect(detailAppBarRect.top, 0);
+    expect(
+      tester.widget<AppBar>(find.byType(AppBar)).automaticallyImplyLeading,
+      isFalse,
+    );
+    expect(
+      tester.getCenter(find.text('通知公告')).dy,
+      closeTo(tester.getCenter(find.text('公告详情')).dy, 1.0),
+    );
+    expect(find.text(_detailBody), findsAtLeastNWidgets(1));
+  });
+
+  testWidgets(
+      'iPad split announcements switches items without replaying tile entrance animations or loading flashes',
+      (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const secondItem = AnnouncementListItem(
+      title: '第二条校园通知',
+      url: 'https://www.shu.edu.cn/info/1051/2.htm',
+    );
+    const secondBody = '请各学院按时提交材料。';
+    final repository = _FakeAnnouncementRepository(
+      items: const [_listItem, secondItem],
+      details: {
+        _listTitle: const AnnouncementDetail(
+          title: _listTitle,
+          url: 'https://www.shu.edu.cn/info/1051/1.htm',
+          blocks: [AnnouncementContentBlock.text(_detailBody)],
+        ),
+        secondItem.title: const AnnouncementDetail(
+          title: '第二条校园通知',
+          url: 'https://www.shu.edu.cn/info/1051/2.htm',
+          blocks: [AnnouncementContentBlock.text(secondBody)],
+        ),
+      },
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: AnnouncementsPage(repository: repository),
+    ));
+    await tester.pumpAndSettle();
+
+    void expectNoEntranceReplay() {
+      for (final item in const [_listItem, secondItem]) {
+        final tileFinder = find.byKey(ValueKey(item.url));
+        final slide = tester.widget<SlideTransition>(
+          find.descendant(
+              of: tileFinder, matching: find.byType(SlideTransition)),
+        );
+        final fade = tester.widget<FadeTransition>(
+          find.descendant(
+              of: tileFinder, matching: find.byType(FadeTransition)),
+        );
+        expect(slide.position.value, Offset.zero);
+        expect(fade.opacity.value, 1.0);
+      }
+    }
+
+    expectNoEntranceReplay();
+
+    // Select first item: tiles must not unmount or replay entrance animations.
+    await tester.tap(find.text(_listTitle));
+    await tester.pump();
+    expectNoEntranceReplay();
+    await tester.pumpAndSettle();
+    expect(find.text(_detailBody), findsAtLeastNWidgets(1));
+
+    // Switch to second item: tiles stay settled and detail page stays mounted.
+    final detailState = tester.state(find.byType(AnnouncementDetailPage));
+    await tester.tap(find.text(secondItem.title));
+    await tester.pump();
+    expectNoEntranceReplay();
+    expect(
+        tester.state(find.byType(AnnouncementDetailPage)), same(detailState));
+    await tester.pumpAndSettle();
+    expect(find.text(secondBody), findsAtLeastNWidgets(1));
+
+    // Switch back to first item: cached detail renders immediately with zero spinner.
+    await tester.tap(find.text(_listTitle));
+    await tester.pump();
+    expectNoEntranceReplay();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text(_detailBody), findsAtLeastNWidgets(1));
+  });
+
+  testWidgets(
+      'iPad split source filter menu anchors below filter button and drops downward',
+      (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final repository = _repositoryWith();
+    await tester.pumpWidget(MaterialApp(
+      home: AnnouncementsPage(repository: repository),
+    ));
+    await tester.pumpAndSettle();
+
+    final filterButton = find.byTooltip('选择公告来源');
+    final buttonRect = tester.getRect(filterButton);
+    await tester.tap(filterButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+
+    // Mid-transition must drop downward (no leftward horizontal slide).
+    final menu = find.byKey(announcementSourceMenuKey);
+    final slide = tester.widget<SlideTransition>(
+      find.ancestor(of: menu, matching: find.byType(SlideTransition)).first,
+    );
+    expect(slide.position.value.dx, 0);
+    expect(slide.position.value.dy, lessThanOrEqualTo(0));
+
+    await tester.pumpAndSettle();
+    final menuRect = tester.getRect(menu);
+    // Right edge of menu aligns under the master header's filter button (~368pt).
+    expect(menuRect.right, closeTo(380 - 12, 1));
+    expect(menuRect.right, closeTo(buttonRect.right, 12));
+    expect(menuRect.top, greaterThanOrEqualTo(buttonRect.bottom));
+  });
+
+  testWidgets(
+      'portrait iPad 834pt renders announcements split view consistently',
+      (tester) async {
+    tester.view.physicalSize = const Size(834, 1194);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final repository = _repositoryWith();
+    await tester.pumpWidget(MaterialApp(
+      home: AnnouncementsPage(repository: repository),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Scaffold>(find.byType(Scaffold).first).appBar, isNull);
+    expect(find.byType(VerticalDivider), findsOneWidget);
+    expect(find.text('选择一条公告阅读'), findsOneWidget);
+  });
 }

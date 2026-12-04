@@ -9,6 +9,8 @@ import '../../data/models/announcement.dart';
 import '../../data/models/announcement_source.dart';
 import '../../data/repositories/announcement_repository.dart';
 import '../../data/services/announcement_api_client.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_split_view.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -52,6 +54,7 @@ class AnnouncementsPage extends StatefulWidget {
 class _AnnouncementsPageState extends State<AnnouncementsPage> {
   Future<_LoadedAnnouncementList>? _future;
   AnnouncementSource? _source;
+  AnnouncementListItem? _selectedItem;
 
   @override
   void initState() {
@@ -103,25 +106,103 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final split = ShuYoMasterDetailLayout.canSplit(context, breakpoint: 820);
+    final title = _source == null || _source == AnnouncementSource.official
+        ? '通知公告'
+        : _source!.name;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_source == null || _source == AnnouncementSource.official
-            ? '通知公告'
-            : _source!.name),
-        actions: [
+      appBar: split
+          ? null
+          : AppBar(
+              title: Text(title),
+              actions: [
+                if (!widget.isDemo)
+                  IconButton(
+                    tooltip: '选择公告来源',
+                    onPressed: _source == null ? null : _chooseSource,
+                    icon: const Icon(Icons.format_list_bulleted),
+                  ),
+              ],
+            ),
+      body: !split && _future == null
+          ? const _AnnouncementLoadingState()
+          : ShuYoMasterDetailLayout(
+              key: const ValueKey('announcements-split-layout'),
+              breakpoint: 820,
+              masterMinWidth: 320,
+              masterMaxWidth: 380,
+              master: split
+                  ? SafeArea(
+                      bottom: false,
+                      right: false,
+                      child: Column(
+                        children: [
+                          _buildSplitMasterHeader(context, title),
+                          Expanded(
+                            child: _future == null
+                                ? const _AnnouncementLoadingState()
+                                : _buildList(split: true),
+                          ),
+                        ],
+                      ),
+                    )
+                  : _buildList(split: false),
+              detail: _selectedItem == null
+                  ? const SafeArea(
+                      bottom: false,
+                      left: false,
+                      child: ShuYoSplitEmptyState(
+                        icon: Icons.campaign_outlined,
+                        title: '选择一条公告阅读',
+                        subtitle: '在左侧列表点选通知即可在此处查看正文与附件',
+                      ),
+                    )
+                  : AnnouncementDetailPage(
+                      repository: widget.repository,
+                      item: _selectedItem!,
+                      embedded: true,
+                    ),
+            ),
+    );
+  }
+
+  Widget _buildSplitMasterHeader(BuildContext context, String title) {
+    final colors = context.shuyoColors;
+    final canPop = Navigator.of(context).canPop();
+    return SizedBox(
+      height: kToolbarHeight,
+      child: Row(
+        children: [
+          if (canPop)
+            const Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: BackButton(),
+            )
+          else
+            const SizedBox(width: 16),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ShuYoTextStyles.headerTitle(color: colors.textPrimary),
+            ),
+          ),
           if (!widget.isDemo)
             IconButton(
               tooltip: '选择公告来源',
               onPressed: _source == null ? null : _chooseSource,
               icon: const Icon(Icons.format_list_bulleted),
             ),
+          const SizedBox(width: 4),
         ],
       ),
-      body: _future == null ? const _AnnouncementLoadingState() : _buildList(),
     );
   }
 
-  Widget _buildList() {
+  Widget _buildList({required bool split}) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return FutureBuilder<_LoadedAnnouncementList>(
       future: _future,
       builder: (context, snapshot) {
@@ -141,6 +222,7 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
             onRefresh: _refresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(bottom: bottomInset),
               children: const [
                 SizedBox(height: 96),
                 EmptyState(
@@ -157,17 +239,21 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
           child: ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
             scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-            padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
+            padding: EdgeInsets.fromLTRB(0, 8, 0, 24 + bottomInset),
             itemBuilder: (context, index) {
+              final item = items[index];
+              final selected = _selectedItem?.url == item.url && split;
               return _AnnouncementTile(
-                key: ValueKey(items[index].url),
+                key: ValueKey(item.url),
                 index: index,
-                item: items[index],
+                item: item,
                 repository: widget.repository,
                 initialPreviewReady:
-                    loaded.initialPreviews.containsKey(items[index].url),
-                initialPreview: loaded.initialPreviews[items[index].url],
-                onTap: () => _openDetail(items[index]),
+                    loaded.initialPreviews.containsKey(item.url),
+                initialPreview: loaded.initialPreviews[item.url],
+                split: split,
+                selected: selected,
+                onTap: () => _openDetail(item),
               );
             },
             separatorBuilder: (context, index) {
@@ -202,6 +288,7 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
       );
     }
     if (!mounted || _source == null) return;
+    final split = ShuYoMasterDetailLayout.canSplit(context, breakpoint: 820);
     final choice = await showGeneralDialog<AnnouncementSource>(
       context: context,
       barrierDismissible: true,
@@ -211,7 +298,7 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         return SlideTransition(
           position: Tween<Offset>(
-            begin: const Offset(0.18, 0),
+            begin: split ? const Offset(0, -0.04) : const Offset(0.18, 0),
             end: Offset.zero,
           ).animate(CurvedAnimation(
             parent: animation,
@@ -220,26 +307,39 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
           child: FadeTransition(opacity: animation, child: child),
         );
       },
-      pageBuilder: (menuContext, animation, secondaryAnimation) => SafeArea(
-        child: Align(
-          alignment: Alignment.topRight,
-          child: Padding(
-            padding: const EdgeInsets.only(top: kToolbarHeight + 8, right: 12),
-            child: _AnnouncementSourceMenu(
-              selected: _source!,
-              initialFavorites: favorites,
-              initialExpansion: expansion,
-              onToggleFavorite: widget.repository.toggleFavoriteSource,
-              onExpansionChanged: widget.repository.saveMenuExpansion,
-              onSelect: (source) => Navigator.of(menuContext).pop(source),
+      pageBuilder: (menuContext, animation, secondaryAnimation) {
+        final screenWidth = MediaQuery.sizeOf(menuContext).width;
+        final menuWidth = math.min(264.0, screenWidth * 0.68);
+        final masterWidth = ShuYoLayout.masterPaneWidth(
+          screenWidth,
+          minWidth: 320,
+          maxWidth: 380,
+        );
+        final splitLeft = math.max(12.0, masterWidth - menuWidth - 12);
+        return SafeArea(
+          child: Align(
+            alignment: split ? Alignment.topLeft : Alignment.topRight,
+            child: Padding(
+              padding: split
+                  ? EdgeInsets.only(top: kToolbarHeight + 8, left: splitLeft)
+                  : const EdgeInsets.only(top: kToolbarHeight + 8, right: 12),
+              child: _AnnouncementSourceMenu(
+                selected: _source!,
+                initialFavorites: favorites,
+                initialExpansion: expansion,
+                onToggleFavorite: widget.repository.toggleFavoriteSource,
+                onExpansionChanged: widget.repository.saveMenuExpansion,
+                onSelect: (source) => Navigator.of(menuContext).pop(source),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
     if (!mounted || choice == null) return;
     setState(() {
       _source = choice;
+      _selectedItem = null;
       _future = _loadList(choice);
     });
   }
@@ -255,6 +355,10 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
   }
 
   void _openDetail(AnnouncementListItem item) {
+    if (ShuYoMasterDetailLayout.canSplit(context, breakpoint: 820)) {
+      setState(() => _selectedItem = item);
+      return;
+    }
     Navigator.of(context).push<void>(
       shuyoRoute(
         builder: (context) => AnnouncementDetailPage(
@@ -456,10 +560,12 @@ class AnnouncementDetailPage extends StatefulWidget {
     super.key,
     required this.repository,
     required this.item,
+    this.embedded = false,
   });
 
   final AnnouncementRepository repository;
   final AnnouncementListItem item;
+  final bool embedded;
 
   @override
   State<AnnouncementDetailPage> createState() => _AnnouncementDetailPageState();
@@ -470,22 +576,54 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
   ModalRoute<dynamic>? _route;
 
   Future<AnnouncementDetail>? _future;
+  final Map<String, AnnouncementDetail> _loadedDetails = {};
+
+  String _detailKey(AnnouncementListItem item) =>
+      '${item.sourceId}|${item.url}';
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _route = ModalRoute.of<dynamic>(context);
     // The request is fired on the first frame, but _load holds its result back
-    // until the push animation has settled.
+    // until the push animation has settled (for pushed full-screen routes).
     _future ??= _load();
   }
 
+  @override
+  void didUpdateWidget(covariant AnnouncementDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.url != widget.item.url ||
+        oldWidget.item.sourceId != widget.item.sourceId ||
+        oldWidget.repository != widget.repository) {
+      if (oldWidget.repository != widget.repository) {
+        _loadedDetails.clear();
+      }
+      _future = _load();
+    }
+  }
+
   Future<AnnouncementDetail> _load() {
+    final item = widget.item;
+    final key = _detailKey(item);
+    final cached = _loadedDetails[key];
+    if (cached != null && widget.embedded) {
+      return Future<AnnouncementDetail>.value(cached);
+    }
+    Future<AnnouncementDetail> fetchAndCache() async {
+      final detail = await widget.repository.fetchDetail(item);
+      _loadedDetails[key] = detail;
+      return detail;
+    }
+
+    if (widget.embedded) {
+      return fetchAndCache();
+    }
     // Future.wait subscribes to the request right away, which avoids an
     // unhandled async error while the animation is still running. Its
     // eagerError defaults to false, so a failure also waits for the animation.
     return Future.wait<AnnouncementDetail?>([
-      widget.repository.fetchDetail(widget.item),
+      fetchAndCache(),
       _waitForRoutePushAnimation().then((_) => null),
     ]).then((results) => results.first!);
   }
@@ -530,8 +668,12 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: !widget.embedded,
+        centerTitle: widget.embedded ? false : null,
+        scrolledUnderElevation: widget.embedded ? 0 : null,
         title: const Text('公告详情'),
         actions: [
           IconButton(
@@ -548,11 +690,16 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
       ),
       body: FutureBuilder<AnnouncementDetail>(
         future: _future,
+        initialData:
+            widget.embedded ? _loadedDetails[_detailKey(widget.item)] : null,
         builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
+          final cached =
+              widget.embedded ? _loadedDetails[_detailKey(widget.item)] : null;
+          if (cached == null &&
+              snapshot.connectionState != ConnectionState.done) {
             return const _AnnouncementLoadingState();
           }
-          if (snapshot.hasError) {
+          if (cached == null && snapshot.hasError) {
             return _AnnouncementErrorState(
               message: '公告详情加载失败，请稍后重试',
               onRetry: () async {
@@ -562,7 +709,7 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
               },
             );
           }
-          final detail = snapshot.data!;
+          final detail = cached ?? snapshot.data!;
           final colors = context.shuyoColors;
           final imageUrls = detail.blocks
               .where((block) => block.isImage)
@@ -576,40 +723,43 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
               imageIndexByBlock[index] = imageIndexByBlock.length;
             }
           }
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(
-              _announcementDetailPadding,
-              10,
-              _announcementDetailPadding,
-              28,
-            ),
-            children: [
-              Text(
-                detail.title,
-                style: ShuYoTextStyles.title(
-                  color: colors.textPrimary,
-                  size: 20,
-                  height: 1.22,
-                  weight: FontWeight.w600,
-                ),
+          return ShuYoReadablePane(
+            maxWidth: ShuYoLayout.contentMaxWidth,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                _announcementDetailPadding,
+                10,
+                _announcementDetailPadding,
+                28 + bottomInset,
               ),
-              const SizedBox(height: 12),
-              _AnnouncementMetadata(detail: detail),
-              const SizedBox(height: 22),
-              if (!detail.hasContent)
+              children: [
                 Text(
-                  '这条公告暂时没有解析到正文。',
-                  style: TextStyle(color: colors.textTertiary),
-                )
-              else
-                ...List.generate(detail.blocks.length, (index) {
-                  return _blockWidget(
-                    detail.blocks[index],
-                    imageUrls: imageUrls,
-                    imageIndex: imageIndexByBlock[index] ?? 0,
-                  );
-                }),
-            ],
+                  detail.title,
+                  style: ShuYoTextStyles.title(
+                    color: colors.textPrimary,
+                    size: 20,
+                    height: 1.22,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _AnnouncementMetadata(detail: detail),
+                const SizedBox(height: 22),
+                if (!detail.hasContent)
+                  Text(
+                    '这条公告暂时没有解析到正文。',
+                    style: TextStyle(color: colors.textTertiary),
+                  )
+                else
+                  ...List.generate(detail.blocks.length, (index) {
+                    return _blockWidget(
+                      detail.blocks[index],
+                      imageUrls: imageUrls,
+                      imageIndex: imageIndexByBlock[index] ?? 0,
+                    );
+                  }),
+              ],
+            ),
           );
         },
       ),
@@ -828,6 +978,8 @@ class _AnnouncementTile extends StatefulWidget {
     required this.initialPreviewReady,
     required this.initialPreview,
     required this.onTap,
+    this.split = false,
+    this.selected = false,
   });
 
   final int index;
@@ -836,6 +988,8 @@ class _AnnouncementTile extends StatefulWidget {
   final bool initialPreviewReady;
   final String? initialPreview;
   final VoidCallback onTap;
+  final bool split;
+  final bool selected;
 
   @override
   State<_AnnouncementTile> createState() => _AnnouncementTileState();
@@ -954,61 +1108,78 @@ class _AnnouncementTileState extends State<_AnnouncementTile>
       if (item.column.isNotEmpty) item.column,
       if (item.dateText.isNotEmpty) item.dateText,
     ].join(' · ');
-    return InkWell(
-      onTap: widget.onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 148),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: ShuYoTextStyles.title(
-                        color: colors.textPrimary,
-                        size: 16,
-                        height: 1.26,
-                        weight: FontWeight.w500,
-                      ),
-                    ),
-                    if (preview != null && preview.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 7),
-                        child: Text(
-                          preview,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.textTertiary,
-                            fontSize: 14.5,
-                            height: 1.46,
-                          ),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: widget.selected
+            ? colors.accentSoft.withValues(alpha: 0.45)
+            : colors.accentSoft.withValues(alpha: 0),
+      ),
+      child: InkWell(
+        splashFactory: widget.split ? NoSplash.splashFactory : null,
+        splashColor: widget.split ? Colors.transparent : null,
+        highlightColor: widget.split
+            ? (widget.selected
+                ? colors.accentSoft.withValues(alpha: 0)
+                : colors.accentSoft.withValues(alpha: 0.35))
+            : null,
+        hoverColor:
+            widget.split ? colors.textPrimary.withValues(alpha: 0.05) : null,
+        focusColor: widget.split ? Colors.transparent : null,
+        onTap: widget.onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 148),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        item.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: ShuYoTextStyles.title(
+                          color: colors.textPrimary,
+                          size: 16,
+                          height: 1.26,
+                          weight: FontWeight.w500,
                         ),
                       ),
-                    if (metadata.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          metadata,
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 12.5,
+                      if (preview != null && preview.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 7),
+                          child: Text(
+                            preview,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.textTertiary,
+                              fontSize: 14.5,
+                              height: 1.46,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                      if (metadata.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            metadata,
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Icon(Icons.chevron_right, color: colors.textMuted),
-            ],
+                const SizedBox(width: 10),
+                Icon(Icons.chevron_right, color: colors.textMuted),
+              ],
+            ),
           ),
         ),
       ),

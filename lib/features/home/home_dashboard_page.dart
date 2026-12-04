@@ -6,6 +6,7 @@ import 'package:lunar/calendar/Lunar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/home_layout.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/layout/tactile_reorder.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/custom_background.dart';
@@ -170,6 +171,21 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     TactileDragPayload payload,
     TactileDropTarget target,
   ) {
+    if (target.isDropZone) {
+      final column = target.containerId == 'column:right'
+          ? HomeLayoutColumn.right
+          : HomeLayoutColumn.left;
+      final newId = _nextCustomId('card');
+      final withGroup = _effectiveLayout.addGroup(newId, column: column);
+      _emitLayout(
+        withGroup.moveEntryToGroup(
+          entryKey: payload.itemKey,
+          targetGroupId: newId,
+        ),
+      );
+      return;
+    }
+
     _emitLayout(
       _effectiveLayout.moveEntryToGroup(
         entryKey: payload.itemKey,
@@ -188,10 +204,22 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     final layout = _effectiveLayout;
     final pinnedId = layout.pinnedGroupId;
     if (groupId == pinnedId) return;
-    final pinnedOffset = pinnedId != null ? 1 : 0;
+    final HomeLayoutColumn? targetColumn = switch (target.containerId) {
+      'cards:left' => HomeLayoutColumn.left,
+      'cards:right' => HomeLayoutColumn.right,
+      _ => null,
+    };
+    final pinnedOffset = switch (targetColumn) {
+      null => pinnedId != null ? 1 : 0,
+      final col => pinnedId != null &&
+              layout.allGroups.any((g) => g.id == pinnedId && g.column == col)
+          ? 1
+          : 0,
+    };
     _emitLayout(
       layout.moveGroup(
         groupId: groupId,
+        targetColumn: targetColumn,
         insertIndex: target.insertIndex + pinnedOffset,
       ),
     );
@@ -200,11 +228,35 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
   bool _moveCardVerticallyByKeyboard({
     required HomeLayoutGroup group,
     required int delta,
+    required bool twoColumns,
   }) {
     final layout = _effectiveLayout;
     final pinnedId = layout.pinnedGroupId;
     if (group.id == pinnedId) return false;
     final groups = layout.allGroups;
+    if (twoColumns) {
+      final columnGroups = [
+        for (final g in groups)
+          if (g.column == group.column) g,
+      ];
+      final currentIndex = columnGroups.indexWhere((g) => g.id == group.id);
+      if (currentIndex < 0) return false;
+      final minIndex =
+          columnGroups.isNotEmpty && columnGroups.first.id == pinnedId ? 1 : 0;
+      final targetIndex = currentIndex + delta;
+      if (targetIndex < minIndex || targetIndex >= columnGroups.length) {
+        return false;
+      }
+      _emitLayout(
+        layout.moveGroup(
+          groupId: group.id,
+          targetColumn: group.column,
+          insertIndex: targetIndex,
+        ),
+      );
+      _refocusEntryAfterFrame('group:${group.id}');
+      return true;
+    }
     final currentIndex = groups.indexWhere((g) => g.id == group.id);
     if (currentIndex < 0) return false;
     final minIndex = groups.isNotEmpty && groups.first.id == pinnedId ? 1 : 0;
@@ -213,7 +265,28 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     _emitLayout(
       layout.moveGroup(
         groupId: group.id,
+        targetColumn: null,
         insertIndex: targetIndex,
+      ),
+    );
+    _refocusEntryAfterFrame('group:${group.id}');
+    return true;
+  }
+
+  bool _moveCardAcrossColumnByKeyboard({
+    required HomeLayoutGroup group,
+    required HomeLayoutColumn targetColumn,
+  }) {
+    final layout = _effectiveLayout;
+    if (group.id == layout.pinnedGroupId) return false;
+    if (group.column == targetColumn) return false;
+    final targetCount =
+        layout.allGroups.where((g) => g.column == targetColumn).length;
+    _emitLayout(
+      layout.moveGroup(
+        groupId: group.id,
+        targetColumn: targetColumn,
+        insertIndex: targetCount,
       ),
     );
     _refocusEntryAfterFrame('group:${group.id}');
@@ -223,6 +296,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
   KeyEventResult _handleCardKeyEvent({
     required KeyEvent event,
     required HomeLayoutGroup group,
+    required bool twoColumns,
   }) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -262,12 +336,36 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
 
     if (isGrabbed || isAltPressed) {
       if (key == LogicalKeyboardKey.arrowUp) {
-        return _moveCardVerticallyByKeyboard(group: group, delta: -1)
+        return _moveCardVerticallyByKeyboard(
+          group: group,
+          delta: -1,
+          twoColumns: twoColumns,
+        )
             ? KeyEventResult.handled
             : KeyEventResult.ignored;
       }
       if (key == LogicalKeyboardKey.arrowDown) {
-        return _moveCardVerticallyByKeyboard(group: group, delta: 1)
+        return _moveCardVerticallyByKeyboard(
+          group: group,
+          delta: 1,
+          twoColumns: twoColumns,
+        )
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      }
+      if (twoColumns && key == LogicalKeyboardKey.arrowLeft) {
+        return _moveCardAcrossColumnByKeyboard(
+          group: group,
+          targetColumn: HomeLayoutColumn.left,
+        )
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      }
+      if (twoColumns && key == LogicalKeyboardKey.arrowRight) {
+        return _moveCardAcrossColumnByKeyboard(
+          group: group,
+          targetColumn: HomeLayoutColumn.right,
+        )
             ? KeyEventResult.handled
             : KeyEventResult.ignored;
       }
@@ -318,11 +416,44 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     return false;
   }
 
+  bool _moveEntryAcrossColumnByKeyboard({
+    required String entryKey,
+    required String groupId,
+    required HomeLayoutColumn targetColumn,
+  }) {
+    final layout = _effectiveLayout;
+    final groups = layout.allGroups;
+    final sourceGroup = groups.where((g) => g.id == groupId).firstOrNull;
+    if (sourceGroup == null || sourceGroup.column == targetColumn) {
+      return false;
+    }
+    final destination =
+        groups.where((g) => g.column == targetColumn).firstOrNull;
+    if (destination != null) {
+      _emitLayout(
+        layout.moveEntryToGroup(
+          entryKey: entryKey,
+          targetGroupId: destination.id,
+        ),
+      );
+      _refocusEntryAfterFrame(entryKey);
+      return true;
+    }
+    final newId = _nextCustomId('card');
+    final withGroup = layout.addGroup(newId, column: targetColumn);
+    _emitLayout(
+      withGroup.moveEntryToGroup(entryKey: entryKey, targetGroupId: newId),
+    );
+    _refocusEntryAfterFrame(entryKey);
+    return true;
+  }
+
   KeyEventResult _handleRowKeyEvent({
     required KeyEvent event,
     required String entryKey,
     required String groupId,
     required int visibleIndex,
+    required bool twoColumns,
   }) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -380,6 +511,24 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
             ? KeyEventResult.handled
             : KeyEventResult.ignored;
       }
+      if (twoColumns && key == LogicalKeyboardKey.arrowLeft) {
+        return _moveEntryAcrossColumnByKeyboard(
+          entryKey: entryKey,
+          groupId: groupId,
+          targetColumn: HomeLayoutColumn.left,
+        )
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      }
+      if (twoColumns && key == LogicalKeyboardKey.arrowRight) {
+        return _moveEntryAcrossColumnByKeyboard(
+          entryKey: entryKey,
+          groupId: groupId,
+          targetColumn: HomeLayoutColumn.right,
+        )
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      }
     }
 
     return KeyEventResult.ignored;
@@ -387,9 +536,11 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
 
   Future<void> _openAddSheet() async {
     final layout = _effectiveLayout;
+    final twoColumns = usesHomeTwoColumnLayout(context);
     final action = await showHomeLayoutAddSheet(
       context,
       hiddenModules: layout.hiddenModules,
+      isTwoColumn: twoColumns,
     );
     if (!mounted || action == null) return;
 
@@ -403,7 +554,20 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         );
       case HomeLayoutAddCardAction():
         final newId = _nextCustomId('card');
-        _emitLayout(current.addGroup(newId));
+        if (twoColumns) {
+          final leftRows = groups
+              .where((g) => g.column == HomeLayoutColumn.left)
+              .fold<int>(1, (sum, g) => sum + g.entries.length);
+          final rightRows = groups
+              .where((g) => g.column == HomeLayoutColumn.right)
+              .fold<int>(0, (sum, g) => sum + g.entries.length);
+          final column = leftRows <= rightRows
+              ? HomeLayoutColumn.left
+              : HomeLayoutColumn.right;
+          _emitLayout(current.addGroup(newId, column: column));
+        } else {
+          _emitLayout(current.addGroup(newId));
+        }
       case HomeLayoutAddDividerAction():
         final newId = _nextCustomId('divider');
         if (groups.isNotEmpty) {
@@ -439,6 +603,15 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         groups = visible;
       }
     }
+    final leftGroups = [
+      for (final group in groups)
+        if (group.column == HomeLayoutColumn.left) group,
+    ];
+    final rightGroups = [
+      for (final group in groups)
+        if (group.column == HomeLayoutColumn.right) group,
+    ];
+    final orderedGroups = groups;
 
     final accountRow = _HomeRow(
       key: const ValueKey('home-login-entry'),
@@ -471,33 +644,44 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
               : const Icon(Icons.account_circle_outlined),
         ),
       ),
-      onTap: isEditing || widget.isAcademicLoginCompleting
-          ? null
-          : widget.onLogin,
+      onTap:
+          isEditing || widget.isAcademicLoginCompleting ? null : widget.onLogin,
     );
 
-    final firstGroupId =
-        pinnedGroupId ?? (groups.isNotEmpty ? groups.first.id : null);
-    final movableGroups = [
-      for (final g in groups)
+    final regular = usesExpandedLayout(context);
+    final twoColumnsEligible = usesHomeTwoColumnLayout(context);
+    final showTwoColumns = twoColumnsEligible &&
+        (isEditing || (leftGroups.isNotEmpty && rightGroups.isNotEmpty));
+    final firstGroupId = pinnedGroupId ??
+        (showTwoColumns
+            ? (leftGroups.isNotEmpty
+                ? leftGroups.first.id
+                : (rightGroups.isNotEmpty ? rightGroups.first.id : null))
+            : (orderedGroups.isNotEmpty ? orderedGroups.first.id : null));
+    final movableOrderedGroups = [
+      for (final g in orderedGroups)
         if (g.id != firstGroupId) g,
     ];
-    final pinnedGroup = groups.where((g) => g.id == firstGroupId).firstOrNull;
     final isAnyDragging =
         _reorderController.isDragging || _cardReorderController.isDragging;
 
     Widget buildGroupCard(
       HomeLayoutGroup group, {
+      required String cardContainerId,
       required int indexInContainer,
     }) {
       final isFirst = group.id == firstGroupId;
-      final cardOrdinal =
-          isFirst ? 0 : movableGroups.indexWhere((g) => g.id == group.id) + 1;
+      final cardOrdinal = isFirst
+          ? 0
+          : movableOrderedGroups.indexWhere((g) => g.id == group.id) + 1;
       return _buildCardForGroup(
         context,
         group: group,
         cardOrdinal: cardOrdinal,
         isFirst: isFirst,
+        regular: regular,
+        twoColumns: showTwoColumns,
+        cardContainerId: cardContainerId,
         indexInContainer: indexInContainer,
         accountRow: accountRow,
       );
@@ -505,9 +689,258 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
 
     final standaloneAccountCard = _HomeCard(
       key: const ValueKey('home-account'),
+      regular: regular,
       isEditing: isEditing,
       children: [accountRow],
     );
+
+    final pinnedLeftGroup =
+        leftGroups.where((g) => g.id == firstGroupId).firstOrNull;
+    final movableLeftGroups = [
+      for (final g in leftGroups)
+        if (g.id != firstGroupId) g,
+    ];
+    final pinnedRightGroup =
+        rightGroups.where((g) => g.id == firstGroupId).firstOrNull;
+    final movableRightGroups = [
+      for (final g in rightGroups)
+        if (g.id != firstGroupId) g,
+    ];
+    final pinnedSingleGroup =
+        orderedGroups.where((g) => g.id == firstGroupId).firstOrNull;
+
+    final leftCards = <Widget>[
+      if (orderedGroups.isEmpty) standaloneAccountCard,
+      for (var i = 0; i < leftGroups.length; i++)
+        buildGroupCard(
+          leftGroups[i],
+          cardContainerId: 'cards:left',
+          indexInContainer: i,
+        ),
+    ];
+    final rightCards = <Widget>[
+      for (var i = 0; i < rightGroups.length; i++)
+        buildGroupCard(
+          rightGroups[i],
+          cardContainerId: 'cards:right',
+          indexInContainer: i,
+        ),
+    ];
+    final singleColumnCards = <Widget>[
+      if (orderedGroups.isEmpty) standaloneAccountCard,
+      for (var i = 0; i < orderedGroups.length; i++)
+        buildGroupCard(
+          orderedGroups[i],
+          cardContainerId: 'cards:single',
+          indexInContainer: i,
+        ),
+    ];
+
+    final movableLeftCards = <Widget>[
+      for (var i = 0; i < movableLeftGroups.length; i++)
+        buildGroupCard(
+          movableLeftGroups[i],
+          cardContainerId: 'cards:left',
+          indexInContainer: i,
+        ),
+    ];
+    final movableRightCards = <Widget>[
+      for (var i = 0; i < movableRightGroups.length; i++)
+        buildGroupCard(
+          movableRightGroups[i],
+          cardContainerId: 'cards:right',
+          indexInContainer: i,
+        ),
+    ];
+    final movableSingleCards = <Widget>[
+      for (var i = 0; i < movableOrderedGroups.length; i++)
+        buildGroupCard(
+          movableOrderedGroups[i],
+          cardContainerId: 'cards:single',
+          indexInContainer: i,
+        ),
+    ];
+
+    bool hasOtherVisibleCards(List<HomeLayoutGroup> columnGroups) {
+      final draggingKey = _cardReorderController.draggingItemKey;
+      return columnGroups.any((g) => 'group:${g.id}' != draggingKey);
+    }
+
+    Widget buildCardColumnLandingPad(List<HomeLayoutGroup> columnGroups) {
+      final hasOthers = hasOtherVisibleCards(columnGroups);
+      if (!hasOthers) {
+        return const SizedBox(height: 84);
+      }
+      if (_cardReorderController.isDragging) {
+        return const SizedBox(height: 56);
+      }
+      return const SizedBox.shrink();
+    }
+
+    Widget demoBanner({EdgeInsetsGeometry? margin}) => Container(
+          margin: margin ?? const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: context.shuyoColors.surfaceAlt,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: context.shuyoColors.border),
+          ),
+          child: Text(
+            '演示模式 · 校园服务使用本地示例数据',
+            style: TextStyle(
+              color: context.shuyoColors.textSecondary,
+              fontSize: 13,
+            ),
+          ),
+        );
+
+    Widget buildEditingSingleColumn() => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (orderedGroups.isEmpty) standaloneAccountCard,
+            if (pinnedSingleGroup != null)
+              buildGroupCard(
+                pinnedSingleGroup,
+                cardContainerId: 'cards:single',
+                indexInContainer: -1,
+              ),
+            TactileReorderContainer(
+              controller: _cardReorderController,
+              containerId: 'cards:single',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: movableSingleCards,
+              ),
+            ),
+          ],
+        );
+
+    if (regular) {
+      final hMargin = ShuYoLayout.horizontalMargin(context);
+      final bottomInset = MediaQuery.paddingOf(context).bottom;
+      final maxWidth = showTwoColumns
+          ? ShuYoLayout.canvasMaxWidth
+          : ShuYoLayout.contentMaxWidth;
+      return ColoredBox(
+        key: const ValueKey('home-background'),
+        color: background,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: ListView(
+              key: const PageStorageKey('home-dashboard'),
+              physics:
+                  isAnyDragging ? const NeverScrollableScrollPhysics() : null,
+              scrollCacheExtent:
+                  isEditing ? const ScrollCacheExtent.pixels(2000) : null,
+              padding: EdgeInsets.fromLTRB(
+                hMargin,
+                16,
+                hMargin,
+                28 + bottomInset,
+              ),
+              children: [
+                if (widget.isDemo) ...[
+                  demoBanner(margin: EdgeInsets.zero),
+                  const SizedBox(height: 14),
+                ],
+                if (showTwoColumns)
+                  Row(
+                    key: const ValueKey('home-bento-grid'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: isEditing
+                            ? Column(
+                                key: const ValueKey('home-column:left'),
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (orderedGroups.isEmpty)
+                                    standaloneAccountCard,
+                                  if (pinnedLeftGroup != null)
+                                    buildGroupCard(
+                                      pinnedLeftGroup,
+                                      cardContainerId: 'cards:left',
+                                      indexInContainer: -1,
+                                    ),
+                                  TactileReorderContainer(
+                                    controller: _cardReorderController,
+                                    containerId: 'cards:left',
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        ...movableLeftCards,
+                                        _buildColumnDropZone(
+                                          context,
+                                          column: HomeLayoutColumn.left,
+                                          isEmpty: leftGroups.isEmpty,
+                                        ),
+                                        buildCardColumnLandingPad(
+                                            movableLeftGroups),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Column(
+                                key: const ValueKey('home-column:left'),
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: leftCards,
+                              ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: isEditing
+                            ? Column(
+                                key: const ValueKey('home-column:right'),
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (pinnedRightGroup != null)
+                                    buildGroupCard(
+                                      pinnedRightGroup,
+                                      cardContainerId: 'cards:right',
+                                      indexInContainer: -1,
+                                    ),
+                                  TactileReorderContainer(
+                                    controller: _cardReorderController,
+                                    containerId: 'cards:right',
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        ...movableRightCards,
+                                        _buildColumnDropZone(
+                                          context,
+                                          column: HomeLayoutColumn.right,
+                                          isEmpty: rightGroups.isEmpty,
+                                        ),
+                                        buildCardColumnLandingPad(
+                                            movableRightGroups),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Column(
+                                key: const ValueKey('home-column:right'),
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: rightCards,
+                              ),
+                      ),
+                    ],
+                  )
+                else if (isEditing)
+                  buildEditingSingleColumn()
+                else
+                  ...singleColumnCards,
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     final bottomInset = isEditing ? MediaQuery.paddingOf(context).bottom : 0.0;
     return ColoredBox(
@@ -521,49 +954,10 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         padding: EdgeInsets.only(top: 6, bottom: 16 + bottomInset),
         children: [
           if (widget.isDemo) ...[
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: context.shuyoColors.surfaceAlt,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: context.shuyoColors.border),
-              ),
-              child: Text(
-                '演示模式 · 校园服务使用本地示例数据',
-                style: TextStyle(
-                  color: context.shuyoColors.textSecondary,
-                  fontSize: 13,
-                ),
-              ),
-            ),
+            demoBanner(),
             const SizedBox(height: 10),
           ],
-          if (isEditing)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (groups.isEmpty) standaloneAccountCard,
-                if (pinnedGroup != null)
-                  buildGroupCard(pinnedGroup, indexInContainer: -1),
-                TactileReorderContainer(
-                  controller: _cardReorderController,
-                  containerId: 'cards:single',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < movableGroups.length; i++)
-                        buildGroupCard(movableGroups[i], indexInContainer: i),
-                    ],
-                  ),
-                ),
-              ],
-            )
-          else ...[
-            if (groups.isEmpty) standaloneAccountCard,
-            for (var i = 0; i < groups.length; i++)
-              buildGroupCard(groups[i], indexInContainer: i),
-          ],
+          if (isEditing) buildEditingSingleColumn() else ...singleColumnCards,
         ],
       ),
     );
@@ -574,6 +968,9 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     required HomeLayoutGroup group,
     required int cardOrdinal,
     required bool isFirst,
+    required bool regular,
+    required bool twoColumns,
+    required String cardContainerId,
     required int indexInContainer,
     required Widget accountRow,
   }) {
@@ -583,6 +980,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     if (!isEditing) {
       return _HomeCard(
         key: ValueKey('home-card:${group.id}'),
+        regular: regular,
         children: [
           if (isFirst) accountRow,
           for (final entry in group.entries)
@@ -606,6 +1004,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
       containerId: group.id,
       child: _HomeCard(
         key: ValueKey('home-card:${group.id}'),
+        regular: regular,
         isEditing: true,
         children: [
           _buildCardEditHeader(
@@ -613,6 +1012,8 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
             group: group,
             cardOrdinal: cardOrdinal,
             isPinned: isFirst,
+            twoColumns: twoColumns,
+            cardContainerId: cardContainerId,
             indexInContainer: indexInContainer,
           ),
           if (isFirst) accountRow,
@@ -622,6 +1023,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
               groupId: group.id,
               entry: group.entries[index],
               visibleIndex: index,
+              twoColumns: twoColumns,
             ),
           if (group.entries.isEmpty)
             Container(
@@ -647,7 +1049,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     return TactileReorderItem(
       key: ValueKey('tactile-card:${group.id}'),
       controller: _cardReorderController,
-      containerId: 'cards:single',
+      containerId: cardContainerId,
       itemKey: 'group:${group.id}',
       visibleIndex: indexInContainer,
       child: editableCard,
@@ -659,6 +1061,8 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     required HomeLayoutGroup group,
     required int cardOrdinal,
     required bool isPinned,
+    required bool twoColumns,
+    required String cardContainerId,
     required int indexInContainer,
   }) {
     final colors = context.shuyoColors;
@@ -709,6 +1113,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
           onKeyEvent: (_, event) => _handleCardKeyEvent(
             event: event,
             group: group,
+            twoColumns: twoColumns,
           ),
           child: Semantics(
             label: isKeyboardGrabbed ? '正在调整$cardTitle位置' : cardTitle,
@@ -730,7 +1135,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                       itemContextProvider: () => headerKey.currentContext,
                       payloadBuilder: () => TactileDragPayload(
                         itemKey: 'group:${group.id}',
-                        sourceContainerId: 'cards:single',
+                        sourceContainerId: cardContainerId,
                         sourceIndex: indexInContainer,
                         label: cardTitle,
                         previewBuilder: (previewContext, _) =>
@@ -774,7 +1179,10 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                     child: TextButton(
                       key: ValueKey('delete-group:${group.id}'),
                       onPressed: () => _emitLayout(
-                        _effectiveLayout.deleteGroupAndMerge(group.id),
+                        _effectiveLayout.deleteGroupAndMerge(
+                          group.id,
+                          preferSameColumn: twoColumns,
+                        ),
                       ),
                       style: TextButton.styleFrom(
                         foregroundColor: colors.danger,
@@ -853,6 +1261,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     required String groupId,
     required HomeLayoutEntry entry,
     required int visibleIndex,
+    required bool twoColumns,
   }) {
     final colors = context.shuyoColors;
     final isDivider = entry.isDivider;
@@ -1018,10 +1427,13 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
           entryKey: entry.key,
           groupId: groupId,
           visibleIndex: visibleIndex,
+          twoColumns: twoColumns,
         ),
         child: Semantics(
           label: isKeyboardGrabbed ? '正在调整$label位置' : label,
-          hint: '按空格键或 Option 加方向键调整顺序',
+          hint: usesAppleShortcuts()
+              ? '按空格键或 Option 加方向键调整顺序'
+              : '按空格键或 Alt 加方向键调整顺序',
           child: DecoratedBox(
             key: rowKey,
             decoration: BoxDecoration(
@@ -1110,6 +1522,49 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     );
   }
 
+  Widget _buildColumnDropZone(
+    BuildContext context, {
+    required HomeLayoutColumn column,
+    required bool isEmpty,
+  }) {
+    final colors = context.shuyoColors;
+    final zoneId = 'column:${column.name}';
+    final isDragging = _reorderController.isDragging;
+    final isHovered = _reorderController.activeTarget?.containerId == zoneId;
+    if (!isEmpty && !isDragging && !isHovered) {
+      return const SizedBox.shrink();
+    }
+    final columnLabel = column == HomeLayoutColumn.left ? '左栏' : '右栏';
+    return TactileReorderContainer(
+      controller: _reorderController,
+      containerId: zoneId,
+      isDropZone: true,
+      child: Container(
+        key: ValueKey('home-column-drop:${column.name}'),
+        height: isEmpty ? 84 : 52,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isHovered ? colors.accentSoft : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isHovered ? colors.accent : colors.borderStrong,
+            width: isHovered ? 1.5 : 0.8,
+          ),
+        ),
+        child: Text(
+          isHovered
+              ? '松开以在$columnLabel新建卡片'
+              : isEmpty
+                  ? '拖到此处移入$columnLabel'
+                  : '拖到此处在$columnLabel新建卡片',
+          style: ShuYoTextStyles.meta(
+            color: isHovered ? colors.accent : colors.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+
   String _moduleTitle(HomeModule module) {
     final previewDate = widget.coursePreviewDate;
     if (module == HomeModule.todayCourse && previewDate != null) {
@@ -1130,25 +1585,25 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
 
   Widget _moduleRow(BuildContext context, HomeModule module) {
     final key = ValueKey('home-module:${module.id}');
-    final icon = homeModuleIcon(module);
     return switch (module) {
       HomeModule.todayCourse => _HomeRow(
           key: key,
-          icon: icon,
+          icon: homeModuleIcon(module),
           title: _moduleTitle(module),
           content: _moduleSubtitle(module),
           onTap: widget.onOpenAcademicSystem,
         ),
       HomeModule.campusCard => _HomeRow(
           key: key,
-          icon: icon,
-          title: module.title,
+          icon: homeModuleIcon(module),
+          title: _moduleTitle(module),
           content: _moduleSubtitle(module),
           onTap: widget.onOpenCampusCard,
           trailingAction: IconButton(
             tooltip: widget.isCampusCardRefreshing ? '正在刷新校园卡余额' : '刷新校园卡余额',
-            onPressed:
-                widget.isCampusCardRefreshing ? null : widget.onRefreshCampusCard,
+            onPressed: widget.isCampusCardRefreshing
+                ? null
+                : widget.onRefreshCampusCard,
             color: context.shuyoColors.textSecondary,
             style: const ButtonStyle(
               splashFactory: NoSplash.splashFactory,
@@ -1168,36 +1623,36 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         ),
       HomeModule.announcements => _HomeRow(
           key: key,
-          icon: icon,
-          title: module.title,
+          icon: homeModuleIcon(module),
+          title: _moduleTitle(module),
           content: _moduleSubtitle(module),
           onTap: widget.onOpenAnnouncements,
         ),
       HomeModule.emptyClassroom => _HomeRow(
           key: key,
-          icon: icon,
-          title: module.title,
+          icon: homeModuleIcon(module),
+          title: _moduleTitle(module),
           content: _moduleSubtitle(module),
           onTap: widget.onOpenEmptyClassroom,
         ),
       HomeModule.libraryBooking => _HomeRow(
           key: key,
-          icon: icon,
-          title: module.title,
+          icon: homeModuleIcon(module),
+          title: _moduleTitle(module),
           content: _moduleSubtitle(module),
           onTap: widget.onOpenLibraryBooking,
         ),
       HomeModule.campusMap => _HomeRow(
           key: key,
-          icon: icon,
-          title: module.title,
+          icon: homeModuleIcon(module),
+          title: _moduleTitle(module),
           content: _moduleSubtitle(module),
           onTap: widget.onOpenCampusMap,
         ),
       HomeModule.otp => _HomeRow(
           key: key,
-          icon: icon,
-          title: module.title,
+          icon: homeModuleIcon(module),
+          title: _moduleTitle(module),
           content: _moduleSubtitle(module),
           onTap: widget.onOpenOtp,
         ),
@@ -1335,10 +1790,12 @@ class _HomeCard extends StatelessWidget {
   const _HomeCard({
     super.key,
     required this.children,
+    this.regular = false,
     this.isEditing = false,
   });
 
   final List<Widget> children;
+  final bool regular;
   final bool isEditing;
 
   @override
@@ -1353,7 +1810,9 @@ class _HomeCard extends StatelessWidget {
             ? const Color(0xFFFFFEFC)
             : colors.surface;
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      margin: regular
+          ? const EdgeInsets.only(bottom: 16)
+          : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       color: surface,
       elevation: lightCard ? 0.5 : 0,
       surfaceTintColor: Colors.transparent,

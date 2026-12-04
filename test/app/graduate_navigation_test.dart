@@ -65,9 +65,25 @@ void main() {
 
     tester.view.physicalSize = const Size(820, 1100);
     await tester.pumpAndSettle();
-    final tablet = tester.widget<NavigationRail>(find.byType(NavigationRail));
-    expect(tablet.destinations.map((item) => (item.label as Text).data),
-        ['首页', '日程']);
-    expect(tablet.selectedIndex, 1);
+    final floatingBar = find.byKey(const ValueKey('ipad-floating-tab-bar'));
+    expect(floatingBar, findsOneWidget);
+    expect(find.byKey(const ValueKey('ipad-sidebar-toggle')), findsNothing);
+    expect(find.byKey(const ValueKey('ipad-sidebar')), findsNothing);
+    expect(find.descendant(of: floatingBar, matching: find.text('首页')),
+        findsOneWidget);
+    expect(find.descendant(of: floatingBar, matching: find.text('日程')),
+        findsOneWidget);
+    expect(find.descendant(of: floatingBar, matching: find.text('学业')),
+        findsNothing);
+    expect(find.descendant(of: floatingBar, matching: find.text('课评')),
+        findsNothing);
+    expect(find.byType(AcademicSchedulePage), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AcademicSchedulePage),
+        matching: find.byType(AppBar),
+      ),
+      findsNothing,
+    );
   });
 }
