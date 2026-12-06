@@ -83,6 +83,110 @@ class ShuYoFormSheetFrame extends StatelessWidget {
   }
 }
 
+/// Standard full-bleed surface for modal bottom sheets and iPad Form Sheets.
+///
+/// Enforces ShuYo's touch-feedback contract (`docs/TOUCH_FEEDBACK.md`):
+/// - Renders a clipped [Material] surface (never an opaque [Container] over an
+///   ancestor [Material]) so [ListTile] / [SwitchListTile] / [InkWell] ink
+///   splashes are always visible and cleanly clipped to the sheet corners.
+/// - Applies zero horizontal outer padding so list rows span the full sheet
+///   width edge-to-edge, while merging [ListTileThemeData.contentPadding] to
+///   [listTilePadding] so text and controls align with [horizontalPadding].
+/// - Automatically applies bottom safe-area (and optional keyboard) insets on
+///   compact bottom sheets while skipping redundant bottom safe-area insets
+///   inside centered iPad Form Sheets.
+///
+/// Pass `backgroundColor: Colors.transparent` when the enclosing modal sheet
+/// already owns the surface (for example, sheets using `showDragHandle: true`
+/// or a custom `showShuYoActionSheet(backgroundColor: ...)`).
+class ShuYoSheetSurface extends StatelessWidget {
+  const ShuYoSheetSurface({
+    super.key,
+    required this.child,
+    this.backgroundColor,
+    this.topPadding = 8,
+    this.bottomPadding = 12,
+    this.includeViewInsets = false,
+    this.compactTopRadius = 8,
+    this.maxHeight,
+    this.tileContentPadding = listTilePadding,
+  });
+
+  static const double horizontalPadding = 20;
+  static const EdgeInsets listTilePadding =
+      EdgeInsets.symmetric(horizontal: horizontalPadding);
+
+  final Widget child;
+  final Color? backgroundColor;
+  final double topPadding;
+  final double bottomPadding;
+  final bool includeViewInsets;
+  final double compactTopRadius;
+  final double? maxHeight;
+  final EdgeInsetsGeometry? tileContentPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.shuyoColors;
+    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+    final mediaQuery = MediaQuery.of(context);
+    final systemBottom = isForm
+        ? 0.0
+        : includeViewInsets && mediaQuery.viewInsets.bottom > 0
+            ? mediaQuery.viewInsets.bottom
+            : mediaQuery.viewPadding.bottom;
+
+    Widget content = Padding(
+      padding: EdgeInsets.only(
+        top: topPadding,
+        bottom: bottomPadding + systemBottom,
+      ),
+      child: child,
+    );
+
+    if (tileContentPadding != null) {
+      content = ListTileTheme.merge(
+        contentPadding: tileContentPadding,
+        child: content,
+      );
+    }
+
+    if (maxHeight != null) {
+      content = ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight!),
+        child: content,
+      );
+    }
+
+    content = SizedBox(width: double.infinity, child: content);
+
+    final transparentSurface = backgroundColor == Colors.transparent;
+    if (isForm) {
+      if (backgroundColor == null || transparentSurface) {
+        return content;
+      }
+      return Material(color: backgroundColor, child: content);
+    }
+
+    if (transparentSurface) {
+      return SafeArea(top: false, bottom: false, child: content);
+    }
+
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: Material(
+        color: backgroundColor ?? colors.surface,
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(compactTopRadius),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: content,
+      ),
+    );
+  }
+}
+
 /// Presents a modal sheet following Apple iPadOS HIG:
 /// - Compact screens: standard bottom sheet.
 /// - Regular / Expanded screens (iPad & tablets): centered rounded Form Sheet
