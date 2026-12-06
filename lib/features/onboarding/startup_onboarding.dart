@@ -1270,6 +1270,9 @@ class _StartupOnboardingState extends State<StartupOnboarding>
       child: Column(
         children: [
           ListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             contentPadding: const EdgeInsets.only(left: 56, right: 4),
             title: Text(_webVpnPendingRecovery
                 ? '使用 WebVPN 连接 · 登录待恢复'

@@ -43,15 +43,16 @@ class _ClassroomResults extends StatelessWidget {
   bool get _allLoaded => loads.every((load) => load.schedule != null);
 
   @override
-  Widget build(BuildContext context) => SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        sliver: SliverList.list(
-          children: switch (view) {
-            _ClassroomView.available => _availableRows(context),
-            _ClassroomView.arrangements => _arrangementRows(),
-          },
-        ),
-      );
+  Widget build(BuildContext context) => switch (view) {
+        _ClassroomView.available => SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            sliver: SliverList.list(children: _availableRows(context)),
+          ),
+        _ClassroomView.arrangements => SliverPadding(
+            padding: const EdgeInsets.fromLTRB(0, 4, 0, 24),
+            sliver: SliverList.list(children: _arrangementRows()),
+          ),
+      };
 
   List<Widget> _availableRows(BuildContext context) {
     final availability = {
@@ -93,15 +94,20 @@ class _ClassroomResults extends StatelessWidget {
     ];
   }
 
+  Widget _inset(Widget child) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: child,
+      );
+
   List<Widget> _arrangementRows() {
     final rows = <Widget>[];
     for (final load in loads) {
       final schedule = load.schedule;
       if (schedule == null) {
-        rows.add(_BuildingStatus(
+        rows.add(_inset(_BuildingStatus(
           load: load,
           titleWeight: _arrangementTitleWeight,
-        ));
+        )));
         continue;
       }
       final buildingRows = <Widget>[];
@@ -118,20 +124,20 @@ class _ClassroomResults extends StatelessWidget {
           ));
         }
         if (roomRows.isNotEmpty) {
-          buildingRows.addAll([_FloorLabel(floor.name), ...roomRows]);
+          buildingRows.addAll([_inset(_FloorLabel(floor.name)), ...roomRows]);
         }
       }
       if (buildingRows.isNotEmpty) {
         if (loads.length > 1) {
-          rows.add(_BuildingLabel(
+          rows.add(_inset(_BuildingLabel(
             schedule.building.name,
             weight: _arrangementTitleWeight,
-          ));
+          )));
         }
         rows.addAll(buildingRows);
       }
     }
-    if (rows.isEmpty) rows.add(const _ResultMessage('没有匹配结果'));
+    if (rows.isEmpty) rows.add(_inset(const _ResultMessage('没有匹配结果')));
     return rows;
   }
 
@@ -340,7 +346,7 @@ class _RoomScheduleRow extends StatelessWidget {
           child: Container(
             alignment: Alignment.centerLeft,
             constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -368,7 +374,7 @@ class _RoomScheduleRow extends StatelessWidget {
             ),
           ),
         ),
-        const Divider(),
+        const Divider(indent: 16, endIndent: 16),
       ],
     );
   }
