@@ -556,7 +556,7 @@ void main() {
     expect(find.text('检查更新'), findsNothing);
     expect(find.text('通知设置'), findsNothing);
     expect(find.text('课表提醒'), findsNothing);
-    expect(find.text('关于ShuYo'), findsOneWidget);
+    expect(find.text('关于 ShuYo'), findsOneWidget);
   });
 
   testWidgets('default announcement setting saves one college source',
@@ -593,8 +593,8 @@ void main() {
     await _pumpSettings(tester, webVpnController: controller);
 
     expect(tester.getTopLeft(find.text('主题切换')).dy,
-        lessThan(tester.getTopLeft(find.text('WebVPN连接')).dy));
-    await tester.tap(find.text('WebVPN连接'));
+        lessThan(tester.getTopLeft(find.text('WebVPN 连接')).dy));
+    await tester.tap(find.text('WebVPN 连接'));
     await tester.pumpAndSettle();
     expect(find.text('WebVPN'), findsOneWidget);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
@@ -623,7 +623,7 @@ void main() {
     expect(tester.getTopLeft(find.text('主题切换')).dy,
         lessThan(tester.getTopLeft(find.text('启动显示')).dy));
     expect(tester.getTopLeft(find.text('启动显示')).dy,
-        lessThan(tester.getTopLeft(find.text('WebVPN连接')).dy));
+        lessThan(tester.getTopLeft(find.text('WebVPN 连接')).dy));
     await tester.tap(find.text('启动显示'));
     await tester.pumpAndSettle();
     expect(find.text('首页'), findsOneWidget);
@@ -649,7 +649,7 @@ void main() {
     final pending = Completer<bool>();
     controller.setWebVpnChangeHandler((_) => pending.future);
     await _pumpSettings(tester, webVpnController: controller);
-    await tester.tap(find.text('WebVPN连接'));
+    await tester.tap(find.text('WebVPN 连接'));
     await tester.pumpAndSettle();
     final labelWidth = tester.getSize(find.text('WebVPN')).width;
 
@@ -681,7 +681,7 @@ void main() {
       (tester) async {
     await _pumpSettings(tester);
 
-    await tester.tap(find.text('关于ShuYo'));
+    await tester.tap(find.text('关于 ShuYo'));
     await tester.pumpAndSettle();
 
     expect(
@@ -748,7 +748,7 @@ void main() {
   testWidgets('third-party licenses open with the shared child-page route',
       (tester) async {
     await _pumpSettings(tester);
-    await tester.tap(find.text('关于ShuYo'));
+    await tester.tap(find.text('关于 ShuYo'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('第三方开源许可'), 200);
     await tester.tap(find.text('第三方开源许可'));
@@ -765,12 +765,12 @@ void main() {
     );
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('关于ShuYo'), findsOneWidget);
+    expect(find.text('关于 ShuYo'), findsOneWidget);
   });
 
   testWidgets('about page opens the contributors page', (tester) async {
     await _pumpSettings(tester);
-    await tester.tap(find.text('关于ShuYo'));
+    await tester.tap(find.text('关于 ShuYo'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('贡献者'), 200);
     await tester.tap(find.text('贡献者'));
@@ -783,7 +783,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       await _pumpSettings(tester);
-      await tester.tap(find.text('关于ShuYo'));
+      await tester.tap(find.text('关于 ShuYo'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('权限说明'), 250);
       await tester.tap(find.text('权限说明'));
@@ -805,14 +805,14 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
       await _pumpSettings(tester);
-      await tester.tap(find.text('关于ShuYo'));
+      await tester.tap(find.text('关于 ShuYo'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('权限说明'), 250);
       await tester.tap(find.text('权限说明'));
       await tester.pumpAndSettle();
 
       expect(find.text('闹钟'), findsOneWidget);
-      expect(find.textContaining('AlarmKit'), findsOneWidget);
+      expect(find.text('用于为早课设置系统闹钟。'), findsOneWidget);
       expect(find.text('精确闹钟'), findsNothing);
       await _expectLocationPermissionLast(tester);
       expect(find.text('开机后恢复提醒'), findsNothing);
@@ -823,7 +823,7 @@ void main() {
 
   testWidgets('demo about page hides online support actions', (tester) async {
     await _pumpSettings(tester, isDemo: true);
-    await tester.tap(find.text('关于ShuYo'));
+    await tester.tap(find.text('关于 ShuYo'));
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -1200));
     await tester.pumpAndSettle();
@@ -861,7 +861,13 @@ void main() {
     expect(find.text('退出登录'), findsOneWidget);
     await tester.tap(find.text('退出登录'));
     await tester.pumpAndSettle();
-    expect(find.text('确认退出'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('退出登录'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('退出后将需要重新登录，仍可查看已保存的课表和学业信息'), findsOneWidget);
     expect(find.text('选择要退出的会话'), findsNothing);
     expect(logoutCalls, 0);
@@ -875,7 +881,7 @@ void main() {
     await tester.tap(find.text('退出'));
     await tester.pumpAndSettle();
     expect(logoutCalls, 1);
-    expect(find.text('已退出上大校园账户'), findsOneWidget);
+    expect(find.text('已退出校园账户'), findsOneWidget);
     expect(tester.widget<ListTile>(find.widgetWithText(ListTile, '退出登录')).onTap,
         isNull);
   });

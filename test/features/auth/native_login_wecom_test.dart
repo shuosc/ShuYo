@@ -79,7 +79,7 @@ void main() {
     await tester.enterText(fields.last, 'wrong');
     await tester.tap(submit);
     await tester.pumpAndSettle();
-    expect(find.text('演示账号密码不正确'), findsOneWidget);
+    expect(find.text('演示账户密码不正确'), findsOneWidget);
     await tester.enterText(fields.last, DemoSession.password);
     await tester.tap(submit);
     await tester.pumpAndSettle();

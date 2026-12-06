@@ -66,7 +66,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('WebVPN连接'));
+    await tester.tap(find.text('WebVPN 连接'));
     await tester.pumpAndSettle();
     expect(
         tester.widget<WebVpnToggle>(find.byType(WebVpnToggle)).value, isFalse);

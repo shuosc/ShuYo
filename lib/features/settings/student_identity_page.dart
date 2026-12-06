@@ -114,7 +114,7 @@ class _StudentIdentityPageState extends State<StudentIdentityPage> {
               ? '身份已认证'
               : error is StudentIdentityException
                   ? error.message
-                  : '当前暂时无法验证您的身份，请稍后再试';
+                  : '暂时无法完成身份认证，请稍后重试';
         });
         if (confirmed != null) _refresh();
       }
@@ -127,12 +127,12 @@ class _StudentIdentityPageState extends State<StudentIdentityPage> {
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('身份验证'),
+          title: const Text('身份认证'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'ShuYo 服务器会临时使用你当前校园系统的会话向学校核实学号。认证后可使用问题反馈等功能。',
+                'ShuYo 服务器会临时使用你当前的校园登录状态向学校核实学号。认证后可使用课评、课表分享和问题反馈等功能。',
               ),
               TextButton(
                 onPressed: () => launchUrl(
@@ -150,7 +150,7 @@ class _StudentIdentityPageState extends State<StudentIdentityPage> {
             ),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('确认'),
+              child: const Text('确定'),
             ),
           ],
         ),
@@ -161,10 +161,10 @@ class _StudentIdentityPageState extends State<StudentIdentityPage> {
     setState(() => _busy = true);
     try {
       await widget.service.signOut();
-      if (mounted) setState(() => _message = '当前设备的认证已撤销。');
+      if (mounted) setState(() => _message = '当前设备的认证已撤销');
       _refresh();
     } on Object {
-      if (mounted) setState(() => _message = '撤销失败，请稍后重试。');
+      if (mounted) setState(() => _message = '撤销失败，请稍后重试');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -174,7 +174,7 @@ class _StudentIdentityPageState extends State<StudentIdentityPage> {
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('撤销全部设备的认证？'),
+            title: const Text('撤销全部设备的认证'),
             content: const Text('所有设备的认证都会失效。之后需要手动重新认证，才能使用相关功能。'),
             actions: [
               TextButton(
@@ -193,12 +193,12 @@ class _StudentIdentityPageState extends State<StudentIdentityPage> {
     setState(() => _busy = true);
     try {
       await widget.service.revokeAllDevices();
-      if (mounted) setState(() => _message = '全部设备的认证已撤销。');
+      if (mounted) setState(() => _message = '全部设备的认证已撤销');
       _refresh();
     } on StudentIdentityException catch (error) {
       if (mounted) setState(() => _message = error.message);
     } on Object {
-      if (mounted) setState(() => _message = '操作失败，请稍后重试。');
+      if (mounted) setState(() => _message = '操作失败，请稍后重试');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

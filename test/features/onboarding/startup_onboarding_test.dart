@@ -65,7 +65,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('本科生系统'), findsOneWidget);
-    expect(find.text('使用WebVPN连接'), findsOneWidget);
+    expect(find.text('使用 WebVPN 连接'), findsOneWidget);
     expect(find.textContaining('乐乎'), findsNothing);
   });
 
@@ -193,11 +193,11 @@ void main() {
       webVpnPendingRecovery: true,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('使用WebVPN连接 · 登录待恢复'));
+    await tester.tap(find.text('使用 WebVPN 连接 · 登录待恢复'));
     await tester.pumpAndSettle();
-    await tester.drag(find.text('使用WebVPN连接 · 登录待恢复'), const Offset(0, -240));
+    await tester.drag(find.text('使用 WebVPN 连接 · 登录待恢复'), const Offset(0, -240));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('恢复WebVPN登录'));
+    await tester.tap(find.text('恢复 WebVPN 登录'));
     await tester.pumpAndSettle();
     expect(recoveryRequests, 1);
   });
@@ -219,13 +219,13 @@ void main() {
     ));
     controller.openAccountManager(academicLoggedIn: true);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('使用WebVPN连接'));
+    await tester.tap(find.text('使用 WebVPN 连接'));
     await tester.pumpAndSettle();
-    await tester.drag(find.text('使用WebVPN连接'), const Offset(0, -240));
+    await tester.drag(find.text('使用 WebVPN 连接'), const Offset(0, -240));
     await tester.pumpAndSettle();
-    final description = find.text('启用后，可使用外部网络访问校内服务');
+    final description = find.text('用于在校外网络下访问校内服务');
     final descriptionWidth = tester.getSize(description).width;
-    final serviceStatus = find.text('暂时无法获取WebVPN服务状态');
+    final serviceStatus = find.text('暂时无法获取 WebVPN 服务状态');
     final statusTop = tester.getTopLeft(serviceStatus).dy;
 
     await tester.tap(find.descendant(
@@ -280,7 +280,7 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('欢迎使用ShuYo'), findsOneWidget);
+    expect(find.text('欢迎使用 ShuYo'), findsOneWidget);
     expect(find.textContaining('乐乎'), findsNothing);
   });
 
@@ -337,7 +337,7 @@ void main() {
         tester.getRect(find.widgetWithText(FilledButton, '确认'));
     expect(identityButton, welcomeButton);
     expect(
-      find.text('ShuYo 服务器会临时使用你当前校园系统的会话向学校核实学号。认证后可使用问题反馈等功能。'),
+      find.text('ShuYo 服务器会临时使用你当前的校园登录状态向学校核实学号。认证后可使用课评、课表分享和问题反馈等功能。'),
       findsOneWidget,
     );
     expect(tester.getTopLeft(find.text('暂不')).dy,
@@ -388,7 +388,7 @@ void main() {
     expect(tester.widget<NativeLoginPage>(login).destination,
         NativeLoginDestination.graduate);
     expect(find.text('研究生系统'), findsOneWidget);
-    expect(find.text('使用上海大学统一认证账户来访问各类校园服务'), findsOneWidget);
+    expect(find.text('使用上海大学统一认证账户访问各类校园服务'), findsOneWidget);
     expect(find.text('使用企业微信登录'), findsOneWidget);
     Navigator.of(tester.element(login)).pop(NativeLoginResult.authenticated);
     await tester.pumpAndSettle();
@@ -436,7 +436,7 @@ void main() {
     await tester.enterText(fields.last, 'wrong');
     await tester.tap(submit);
     await tester.pumpAndSettle();
-    expect(find.text('演示账号密码不正确'), findsOneWidget);
+    expect(find.text('演示账户密码不正确'), findsOneWidget);
     expect(demoLogins, 0);
 
     await tester.enterText(fields.last, DemoSession.password);
@@ -472,7 +472,7 @@ void main() {
 
     await tester.tap(find.text('研究生系统'));
     await tester.pumpAndSettle();
-    expect(find.text('确认退出'), findsOneWidget);
+    expect(find.text('退出登录'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, '退出'));
     await tester.pumpAndSettle();
     expect(find.text('未登录'), findsOneWidget);
@@ -640,7 +640,7 @@ void main() {
     expect(find.text('开启通知权限'), findsOneWidget);
     await tester.tap(find.byTooltip('返回上一页'));
     await tester.pumpAndSettle();
-    expect(find.text('欢迎使用ShuYo'), findsOneWidget);
+    expect(find.text('欢迎使用 ShuYo'), findsOneWidget);
     expect(find.byTooltip('返回上一页'), findsNothing);
   });
 
@@ -675,7 +675,7 @@ void main() {
     expect(find.text('认证状态'), findsOneWidget);
     await tester.tap(find.text('尝试认证'));
     await tester.pumpAndSettle();
-    expect(find.text('身份验证'), findsOneWidget);
+    expect(find.text('身份认证'), findsOneWidget);
     expect(await identity.hasConsent(), isFalse);
     await tester.tap(find.text('暂不'));
     await tester.pumpAndSettle();

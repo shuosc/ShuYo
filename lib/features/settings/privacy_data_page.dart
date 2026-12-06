@@ -39,7 +39,7 @@ class PrivacyDataPage extends StatelessWidget {
               child: Text(
                 isDemo
                     ? '当前为演示模式，所有演示数据仅保存在本地设备，不会在 ShuYo 服务器存储个人数据。登录真实校园账户后，可在此管理并删除服务器保存的数据。'
-                    : 'ShuYo 向学校核实当前登录账号的学号。撤销设备认证后，服务器会保留你使用反馈、课表分享等功能产生的数据。',
+                    : 'ShuYo 会向学校核实当前登录账户的学号。撤销设备认证后，服务器会保留你使用课评、课表分享和问题反馈等功能产生的数据。',
               ),
             ),
             ListTile(
@@ -101,7 +101,7 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('确认'),
+            title: const Text('删除 ShuYo 数据'),
             content: Text(
               '将删除学校核实的学号 ${grant.maskedStudentId} 对应的 ShuYo 数据。此操作不能撤销。',
             ),
@@ -132,7 +132,7 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
     } on StudentIdentityException catch (error) {
       if (mounted) setState(() => _message = error.message);
     } on Object {
-      if (mounted) setState(() => _message = '删除失败，请稍后再试。');
+      if (mounted) setState(() => _message = '删除失败，请稍后重试');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -152,7 +152,7 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
           padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
           children: [
             if (_deleted) ...[
-              const Text('ShuYo 数据已删除。'),
+              const Text('ShuYo 数据已删除'),
               const SizedBox(height: 20),
               FilledButton(
                 onPressed: () => Navigator.of(context).pop(),
@@ -173,7 +173,7 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
                         dimension: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : Text(widget.isDemo ? '演示模式无云端数据' : '验证身份并继续'),
+                    : Text(widget.isDemo ? '演示模式无服务器数据' : '验证身份并继续'),
               ),
               if (_message != null) ...[
                 const SizedBox(height: 16),
