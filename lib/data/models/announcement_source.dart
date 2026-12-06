@@ -118,7 +118,7 @@ class AnnouncementSource {
       name: '材料科学与工程学院',
       listUrl: 'https://mat.shu.edu.cn/sycdlm/tzgg/bks.htm',
       additionalListUrls: ['https://mat.shu.edu.cn/sycdlm/tzgg/yjs.htm'],
-      columnNames: ['通知公告(本科生)', '通知公告(研究生)'],
+      columnNames: ['通知公告（本科生）', '通知公告（研究生）'],
       format: AnnouncementListFormat.rightListUl,
       group: AnnouncementSourceGroup.college,
     ),

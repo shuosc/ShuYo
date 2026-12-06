@@ -440,7 +440,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
       _message(
           record.firstWeekStart == null ? '已设为常用课表，请设置开学日期后启用课程提醒' : '已设为常用课表');
     } on Object catch (error) {
-      _message(error.toString());
+      _message(UserErrorMessage.format(error, fallback: '设为常用课表失败，请稍后重试'));
     } finally {
       _settingPrimary = false;
       if (mounted) await _load();
@@ -461,7 +461,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
           return;
       }
     } on Object catch (error) {
-      _message(error.toString());
+      _message(UserErrorMessage.format(error, fallback: '操作失败，请稍后重试'));
     }
     await _load();
   }

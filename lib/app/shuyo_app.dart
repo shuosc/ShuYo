@@ -25,6 +25,7 @@ import 'app_shell.dart';
 import '../features/onboarding/startup_onboarding.dart';
 import '../shared/theme/shuyo_theme.dart';
 import '../shared/theme/custom_background.dart';
+import '../shared/user_error_message.dart';
 import '../shared/widgets/shuyo_launch_surface.dart';
 
 class ShuYoApp extends StatefulWidget {
@@ -123,7 +124,12 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
         future: _startupFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return _StartupError(error: snapshot.error.toString());
+            return _StartupError(
+              error: UserErrorMessage.format(
+                snapshot.error!,
+                fallback: '应用启动失败，请重新打开',
+              ),
+            );
           }
           if (snapshot.connectionState != ConnectionState.done ||
               !snapshot.hasData) {
@@ -305,7 +311,9 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
         displayState: displayState,
       );
     } on Object catch (error) {
-      return _InitialScheduleLoad(error: error.toString());
+      return _InitialScheduleLoad(
+        error: UserErrorMessage.format(error, fallback: '课表加载失败，请稍后重试'),
+      );
     }
   }
 

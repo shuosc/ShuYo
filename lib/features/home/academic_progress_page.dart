@@ -105,7 +105,10 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
-        _loadError = error.toString();
+        _loadError = UserErrorMessage.format(
+          error,
+          fallback: '学业信息加载失败，请稍后重试',
+        );
         _loading = false;
       });
     }

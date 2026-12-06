@@ -201,7 +201,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
                       }
                       if (snapshot.hasError) {
                         return _buildLoadedBody(
-                          snapshot.error.toString(),
+                          UserErrorMessage.format(
+                            snapshot.error!,
+                            fallback: '课表加载失败，请稍后重试',
+                          ),
                           regular: regular,
                         );
                       }

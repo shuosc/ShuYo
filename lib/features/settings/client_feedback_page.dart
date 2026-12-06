@@ -345,7 +345,7 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
                         ),
                         const SizedBox(height: 8),
                         _MetaRow(
-                          label: '客户端版本',
+                          label: '应用版本',
                           value: _visibleVersion(ticket.appVersion),
                         ),
                         if (ticket.contact.trim().isNotEmpty) ...[
