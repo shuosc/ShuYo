@@ -757,6 +757,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                     borderRadius: BorderRadius.circular(14),
                     side: BorderSide(color: colors.border),
                   ),
+                  clipBehavior: Clip.antiAlias,
                   child: ListTile(
                     title: Text(item.name),
                     onTap: () => _openImported(item),

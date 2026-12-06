@@ -2713,39 +2713,41 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               final selected = id != null && id == _seatSelectionDraftId;
               return Tooltip(
                 message: '$name${enabled ? '，可选' : '，不可选'}',
-                child: InkWell(
-                  onTap: !_viewOnly && enabled && !_busy && id != null
-                      ? () => setState(
-                          () => _seatSelectionDraftId = selected ? null : id)
-                      : null,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? colors.accent
-                          : enabled
-                              ? colors.surface
-                              : colors.disabledFill,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                          color: selected ? colors.accent : colors.border),
+                child: Material(
+                  color: selected
+                      ? colors.accent
+                      : enabled
+                          ? colors.surface
+                          : colors.disabledFill,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: selected ? colors.accent : colors.border,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(name,
-                            style: TextStyle(
-                              color: isPlaceholder
-                                  ? colors.textMuted
-                                  : selected
-                                      ? colors.onAccent
-                                      : enabled
-                                          ? colors.textPrimary
-                                          : colors.textMuted,
-                              fontWeight: FontWeight.w500,
-                            )),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: !_viewOnly && enabled && !_busy && id != null
+                        ? () => setState(
+                            () => _seatSelectionDraftId = selected ? null : id)
+                        : null,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(3),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(name,
+                              style: TextStyle(
+                                color: isPlaceholder
+                                    ? colors.textMuted
+                                    : selected
+                                        ? colors.onAccent
+                                        : enabled
+                                            ? colors.textPrimary
+                                            : colors.textMuted,
+                                fontWeight: FontWeight.w500,
+                              )),
+                        ),
                       ),
                     ),
                   ),
