@@ -96,6 +96,7 @@ docs: add contribution guidelines
 
 - 了解代码分层与平台扩展，请参阅 [架构说明](docs/ARCHITECTURE.md)。
 - 编写或修改用户可见提示时，请遵循 [文案与提示规范](docs/COPYWRITING.md)。
+- 编写列表、卡片或弹窗交互时，请遵循 [触控反馈与水波纹规范](docs/TOUCH_FEEDBACK.md)。
 - 请遵守 [ShuYo 社区行为准则](CODE_OF_CONDUCT.md)。
 - 如果在开发过程中使用了 LLM，请遵守 [LLM 使用政策](LLM_POLICY.md)。
 

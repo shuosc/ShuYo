@@ -2,7 +2,7 @@
 
 本文介绍 ShuYo 客户端的代码组织、核心数据流、平台扩展与测试入口，帮助新贡献者快速理解整体设计并在改动时保持职责边界清晰。
 
-> 本文聚焦客户端架构与公开边界，不涉及私有服务端运维或部署细节。测试编写方式见 [test/README.md](../test/README.md)，界面文案规范见 [COPYWRITING.md](COPYWRITING.md)。
+> 本文聚焦客户端架构与公开边界，不涉及私有服务端运维或部署细节。测试编写方式见 [test/README.md](../test/README.md)，界面文案规范见 [COPYWRITING.md](COPYWRITING.md)，触控反馈与水波纹规范见 [TOUCH_FEEDBACK.md](TOUCH_FEEDBACK.md)。
 
 ## 1. 总体定位与分层
 
