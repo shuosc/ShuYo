@@ -1,6 +1,6 @@
 # ShuYo 触控反馈与水波纹规范
 
-本规范用于统一 ShuYo 客户端的点击水波纹（Ink Splash / Highlight）区域、圆角裁切与 `Material` 绘制层级，避免同类页面或弹窗出现左右留缝、直角溢出圆角或水波纹被背景遮挡等问题。
+本规范用于统一 ShuYo 客户端的点击水波纹（Ink Splash / Highlight）区域、圆角裁切与 `Material` 绘制层级。
 
 ## 1. 核心原则
 
