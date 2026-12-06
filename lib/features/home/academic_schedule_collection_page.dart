@@ -68,7 +68,12 @@ class _TermPickerState extends State<AcademicScheduleTermPicker> {
       children: [
         Padding(
           key: ValueKey('schedule-year-${records.first.yearCode}'),
-          padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
+          padding: const EdgeInsets.fromLTRB(
+            ShuYoSheetSurface.horizontalPadding,
+            16,
+            ShuYoSheetSurface.horizontalPadding,
+            6,
+          ),
           child: Text(
             '${records.first.academicYearName} 学年',
             style: textTheme.bodyLarge?.copyWith(
@@ -82,7 +87,6 @@ class _TermPickerState extends State<AcademicScheduleTermPicker> {
           ListTile(
             key: ValueKey('schedule-term-${record.key}'),
             minTileHeight: 52,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
             title: Text(
               '${record.termName}季学期',
               style: textTheme.bodyLarge?.copyWith(
@@ -118,87 +122,70 @@ class _TermPickerState extends State<AcademicScheduleTermPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.shuyoColors;
-    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-    final bottomPadding =
-        isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
     final years = <String, List<AcademicScheduleRecord>>{};
     for (final record in _records) {
       years.putIfAbsent(record.yearCode, () => []).add(record);
     }
-    return SafeArea(
-      top: false,
-      bottom: false,
-      child: ConstrainedBox(
-        constraints:
-            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .75),
-        child: Container(
-          key: const ValueKey('schedule-term-picker-sheet'),
-          width: double.infinity,
-          padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Flexible(
-                  child: _loading
-                      ? const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
-                      : ListView(
-                          shrinkWrap: true,
-                          padding: EdgeInsets.zero,
-                          children: [
-                            if (_records.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Text(
-                                  '暂无已保存的课表',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodyLarge
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w400,
-                                      ),
-                                ),
-                              ),
-                            for (final entry in years.entries)
-                              _yearSection(entry.value),
-                          ],
+    return ShuYoSheetSurface(
+      key: const ValueKey('schedule-term-picker-sheet'),
+      maxHeight: MediaQuery.sizeOf(context).height * .75,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: _loading
+                ? const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                : ListView(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    children: [
+                      if (_records.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: ShuYoSheetSurface.horizontalPadding,
+                            vertical: 12,
+                          ),
+                          child: Text(
+                            '暂无已保存的课表',
+                            style:
+                                Theme.of(context).textTheme.bodyLarge?.copyWith(
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                          ),
                         ),
-                ),
-                ValueListenableBuilder<ScheduleDiscoveryState>(
-                  valueListenable: widget.repository.discoveryState,
-                  builder: (context, state, _) => state.running
-                      ? const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: LinearProgressIndicator(minHeight: 2),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.folder_outlined),
-                  title: Text(
-                    '管理课表',
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w400,
-                        ),
+                      for (final entry in years.entries)
+                        _yearSection(entry.value),
+                    ],
                   ),
-                  onTap: () =>
-                      Navigator.of(context).pop(scheduleManagerSelection),
-                ),
-              ],
-            ),
           ),
-        ),
+          ValueListenableBuilder<ScheduleDiscoveryState>(
+            valueListenable: widget.repository.discoveryState,
+            builder: (context, state, _) => state.running
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: ShuYoSheetSurface.horizontalPadding,
+                      vertical: 8,
+                    ),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: Text(
+              '管理课表',
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w400,
+                  ),
+            ),
+            onTap: () => Navigator.of(context).pop(scheduleManagerSelection),
+          ),
+        ],
       ),
     );
   }

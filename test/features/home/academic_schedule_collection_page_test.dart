@@ -335,11 +335,13 @@ void main() {
     await tester.pumpAndSettle();
     final sheetFinder =
         find.byKey(const ValueKey('schedule-term-picker-sheet'));
-    final sheet = tester.widget<Container>(sheetFinder);
-    final decoration = sheet.decoration! as BoxDecoration;
-    expect(decoration.color, Colors.white);
-    expect(decoration.borderRadius,
+    final sheetMaterial = tester.widget<Material>(
+      find.descendant(of: sheetFinder, matching: find.byType(Material)).first,
+    );
+    expect(sheetMaterial.color, Colors.white);
+    expect(sheetMaterial.borderRadius,
         const BorderRadius.vertical(top: Radius.circular(8)));
+    expect(sheetMaterial.clipBehavior, Clip.antiAlias);
     expect(find.text('切换课表'), findsNothing);
     expect(find.byType(ExpansionTile), findsNothing);
     expect(find.byKey(const ValueKey('schedule-term-2026:3')), findsOneWidget);
@@ -971,9 +973,15 @@ void main() {
     final surface = ShuYoThemes.byId(ShuYoThemes.systemDarkId).colors.surface;
     await tester.tap(find.byKey(const ValueKey('schedule-term-picker')));
     await tester.pumpAndSettle();
-    final sheet = tester.widget<Container>(
-        find.byKey(const ValueKey('schedule-term-picker-sheet')));
-    expect((sheet.decoration! as BoxDecoration).color, surface);
+    final sheetMaterial = tester.widget<Material>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('schedule-term-picker-sheet')),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(sheetMaterial.color, surface);
     await tester.tap(find.text('管理课表'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('管理 2025-2026 秋'));

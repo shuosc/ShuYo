@@ -297,32 +297,14 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-        final bottomPadding =
-            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
-        return SafeArea(
-          top: false,
-          bottom: false,
-          child: Container(
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-            decoration: BoxDecoration(
-              color: context.shuyoColors.surface,
-              borderRadius: isForm
-                  ? BorderRadius.circular(18)
-                  : const BorderRadius.vertical(top: Radius.circular(8)),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: const Text('销毁分享码'),
-                enabled: _code != null && !_busy,
-                onTap: _code == null || _busy
-                    ? null
-                    : () => Navigator.of(context).pop(true),
-              ),
-            ),
+        return ShuYoSheetSurface(
+          child: ListTile(
+            leading: const Icon(Icons.delete_outline),
+            title: const Text('销毁分享码'),
+            enabled: _code != null && !_busy,
+            onTap: _code == null || _busy
+                ? null
+                : () => Navigator.of(context).pop(true),
           ),
         );
       },
