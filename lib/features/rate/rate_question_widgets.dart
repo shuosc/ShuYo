@@ -87,7 +87,7 @@ class RateOptionGrid extends StatelessWidget {
     if (question.multiple) {
       final limit = question.maxSelections;
       if (limit != null && selected.toSet().length >= limit) {
-        showRateSnack(context, '最多选择$limit项');
+        showRateSnack(context, '最多选择 $limit 项');
         return;
       }
       onChanged([...selected, key]);

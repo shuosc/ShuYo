@@ -9,6 +9,7 @@ import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/time_format.dart';
+import '../../shared/user_error_message.dart';
 import '../../shared/widgets/empty_state.dart';
 import 'rate_navigation.dart';
 import 'rate_widgets.dart';
@@ -88,7 +89,7 @@ class _RateFeedbackListPageState extends State<RateFeedbackListPage> {
         EmptyState(
           icon: Icons.verified_user_outlined,
           title: '尚未完成身份认证',
-          message: '认证后可以提交和查看课评反馈。',
+          message: '认证后可以提交和查看课评反馈',
           action: FilledButton(
             onPressed: () async {
               if (await ensureRateIdentity(context, _repo) && mounted) {
@@ -111,7 +112,7 @@ class _RateFeedbackListPageState extends State<RateFeedbackListPage> {
         EmptyState(
           icon: Icons.chat_bubble_outline,
           title: '暂无课评反馈',
-          message: '找不到课程、信息有误或有建议，都可以告诉我们。',
+          message: '找不到课程、信息有误或有建议，都可以告诉我们',
         ),
       ]);
     }
@@ -316,7 +317,7 @@ class _RateFeedbackComposerPageState extends State<RateFeedbackComposerPage> {
                   maxLength: 1000,
                   decoration: const InputDecoration(
                     labelText: '内容',
-                    hintText: '例如：这门课还有一位老师没有列出，工号或姓名是……',
+                    hintText: '例如：这门课还有一位老师没有列出，工号或姓名是…',
                     alignLabelWithHint: true,
                   ),
                 ),
@@ -325,7 +326,7 @@ class _RateFeedbackComposerPageState extends State<RateFeedbackComposerPage> {
                   onPressed: _submitting ? null : _submit,
                   style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(48)),
-                  child: Text(_submitting ? '提交中...' : '提交'),
+                  child: Text(_submitting ? '提交中…' : '提交'),
                 ),
               ],
             );
@@ -365,7 +366,12 @@ class _RateFeedbackDetailPageState extends State<RateFeedbackDetailPage> {
       final ticket = await widget.repository.feedbackDetail(_ticket.id);
       if (mounted) setState(() => _ticket = ticket);
     } on Object catch (error) {
-      if (mounted) showRateSnack(context, '刷新失败：$error');
+      if (mounted) {
+        showRateSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '刷新失败，请稍后重试'),
+        );
+      }
     }
   }
 
@@ -374,7 +380,7 @@ class _RateFeedbackDetailPageState extends State<RateFeedbackDetailPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('关闭反馈'),
-        content: const Text('关闭后，这条反馈仍可查看，但不能重新打开。'),
+        content: const Text('关闭后，这条反馈仍可查看，但不能重新打开'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),

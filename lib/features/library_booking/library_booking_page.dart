@@ -1062,7 +1062,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Text(
                     _bookingsLoading || (!_isDemo && !_homeCacheLoaded)
-                        ? '加载中'
+                        ? '加载中…'
                         : _bookingsIncomplete
                             ? '预约列表暂时无法完整加载，请检查是否连接校园网'
                             : '暂无待履约或进行中的预约',
@@ -1400,7 +1400,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
           const SizedBox(height: 10),
           const Center(child: CircularProgressIndicator()),
           const SizedBox(height: 12),
-          const Center(child: Text('正在加载其他场馆的分区')),
+          const Center(child: Text('正在加载其他场馆的分区…')),
         ],
         if (_allAreasError != null) ...[
           Text(_allAreasError!),
@@ -2591,7 +2591,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               ],
               if (_rooms.isEmpty) ...[
                 const SizedBox(height: 8),
-                const Text('所选时段没有返回座位，请更换时间'),
+                const Text('所选时段暂无可用座位，请更换时间'),
               ],
               if (_rooms.isNotEmpty && visible.isEmpty) ...[
                 const SizedBox(height: 8),
@@ -2877,7 +2877,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       _slideForward = true;
       _step = _BookingStep.area;
       _loading = true;
-      _loadingLabel = '正在连接至${LibraryBookingNames.venue(_venue)}';
+      _loadingLabel = '正在连接至${LibraryBookingNames.venue(_venue)}…';
       _error = null;
       _selectedArea = null;
       _selectedRoomId = null;
@@ -2929,7 +2929,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       _viewOnly = true;
       _loading = true;
       _loadingAllAreas = true;
-      _loadingLabel = '正在连接至座位预约系统';
+      _loadingLabel = '正在连接至座位预约系统…';
       _allAreasError = null;
       _allAreasByVenue.clear();
       _error = null;
@@ -2940,7 +2940,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         in BookingVenue.values.where(_viewVenueSelection.contains)) {
       if (!mounted || generation != _generation) return;
       setState(
-          () => _loadingLabel = '正在连接至${LibraryBookingNames.venue(venue)}');
+          () => _loadingLabel = '正在连接至${LibraryBookingNames.venue(venue)}…');
       try {
         await _read(() async {
           await _selectBookingVenue(venue);
@@ -2981,7 +2981,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     if (id == null) return;
     setState(() {
       _loading = true;
-      _loadingLabel = '正在加载可预约日期';
+      _loadingLabel = '正在加载可预约日期…';
       _error = null;
       _loadingAreaRules = false;
       _areaRulesError = null;
@@ -2998,7 +2998,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       }, venue: venue, client: client);
       if (!mounted || generation != _generation) return;
       final days = _bookingDays(overview);
-      setState(() => _loadingLabel = '正在准备可预约时段和座位数');
+      setState(() => _loadingLabel = '正在准备可预约时段和座位数…');
       Future<({String day, _PrefetchedBookingDay? data, String? error})>
           loadDay(String day) async {
         try {
@@ -3118,7 +3118,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final client = _clientForVenue(venue);
     setState(() {
       _loadingSeats = true;
-      _loadingLabel = '正在加载分区座位情况';
+      _loadingLabel = '正在加载分区座位情况…';
       _seatSelectionDraftId = _selectedRoomId;
     });
     try {
@@ -3508,7 +3508,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
             title: Text(_isDemo ? '确认演示预约' : '确认预约'),
             content: Text('$_selectedAreaPath\n'
                 '${ThereBookingClient.string(room?['name']) ?? '座位'}\n'
-                '$_day  $_start—$_end'),
+                '$_day $_start–$_end'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -3602,7 +3602,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         }
       }
       if (createdBooking == null && mounted) {
-        _showMessage('预约已创建，列表尚未同步，请稍后查看我的预约');
+        _showMessage('预约已创建，列表尚未同步，请稍后查看「我的预约」');
       }
     } on Object {
       if (mounted) _showMessage('预约已创建，但最新记录暂时无法加载，请稍后刷新');
@@ -3887,7 +3887,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('确认'),
+                child: const Text('确定'),
               ),
             ],
           ),
@@ -3930,7 +3930,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       await _refreshAfterBookingWrite(venue);
     } on Object {
       if (mounted) {
-        _showMessage(cancelled ? '已取消预约，列表暂时无法刷新' : '取消结果暂未确认，请稍后刷新我的预约');
+        _showMessage(cancelled ? '已取消预约，列表暂时无法刷新' : '取消结果暂未确认，请稍后刷新「我的预约」');
       }
     }
   }
@@ -3940,8 +3940,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('确认退座'),
-            content: const Text('退座后本次预约将立即结束，座位会释放，且无法恢复。'),
+            title: const Text('提前退座'),
+            content: const Text('退座后本次预约将立即结束，座位会释放，且无法恢复'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -3949,7 +3949,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('确认'),
+                child: const Text('确定'),
               ),
             ],
           ),
@@ -3981,13 +3981,13 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       if (mounted) setState(() => _busy = false);
     }
     if (!finished || !mounted) return;
-    _showMessage('已提交退座，正在读取最终状态');
+    _showMessage('退座已提交，正在更新状态…');
     _awaitingWriteStatus[id] = true;
     _removeBookingFromRecent(id);
     try {
       await _refreshAfterBookingWrite(venue);
     } on Object {
-      if (mounted) _showMessage('操作已提交，列表暂时无法刷新');
+      if (mounted) _showMessage('退座已提交，列表暂时无法刷新');
     }
   }
 
@@ -4020,12 +4020,12 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       if (mounted) setState(() => _busy = false);
     }
     if ((!signed && !uncertain) || !mounted) return;
-    if (signed) _showMessage('签到已提交，正在读取最新状态');
+    if (signed) _showMessage('签到已提交，正在更新状态…');
     try {
       await _refreshAfterBookingWrite(venue);
     } on Object {
       if (mounted) {
-        _showMessage(signed ? '签到已提交，列表暂时无法刷新' : '签到结果暂未确认，请稍后刷新我的预约');
+        _showMessage(signed ? '签到已提交，列表暂时无法刷新' : '签到结果暂未确认，请稍后刷新「我的预约」');
       }
     }
   }

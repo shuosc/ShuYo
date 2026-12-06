@@ -142,7 +142,7 @@ class _RateRankingPageState extends State<RateRankingPage> {
       return const EmptyState(
         icon: Icons.leaderboard_outlined,
         title: '暂无上榜课程',
-        message: '有评价的课程会出现在这里。',
+        message: '有评价的课程会出现在这里',
       );
     }
     final bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -250,7 +250,7 @@ class _RateCollegePageState extends State<RateCollegePage> {
                   const EmptyState(
                     icon: Icons.search_off,
                     title: '没有匹配的课程',
-                    message: '换个关键词试试。',
+                    message: '换个关键词试试',
                   )
                 else
                   RateListCard(children: [

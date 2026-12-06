@@ -236,7 +236,7 @@ void main() {
         ));
     await _tap(tester, '启发思考');
     expect(selected, ['a', 'b', 'c']);
-    expect(find.text('最多选择3项'), findsOneWidget);
+    expect(find.text('最多选择 3 项'), findsOneWidget);
     await _tap(tester, '严谨认真');
     await _tap(tester, '启发思考');
     expect(selected, ['a', 'c', 'd']);
