@@ -606,16 +606,19 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   }
 
   Future<void> _openScheduleManager() async {
+    String? selectedPrimary;
     final selected = await Navigator.of(context).push<String>(shuyoRoute(
       builder: (_) => AcademicScheduleCollectionPage(
         repository: widget.repository,
         onLoginRequired: widget.onLoginRequired,
         onRecoverSession: widget.onRecoverSession,
         onPrimaryChanged: _primaryChanged,
+        onPrimarySelected: (key) => selectedPrimary = key,
       ),
     ));
     if (!mounted) return;
-    if (selected != null) _viewedTermKey = selected;
+    final target = selected ?? selectedPrimary;
+    if (target != null) _viewedTermKey = target;
     await _loadCached();
   }
 

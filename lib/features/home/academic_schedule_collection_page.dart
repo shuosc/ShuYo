@@ -209,12 +209,14 @@ class AcademicScheduleCollectionPage extends StatefulWidget {
     required this.repository,
     required this.onLoginRequired,
     required this.onPrimaryChanged,
+    this.onPrimarySelected,
     this.onRecoverSession,
   });
 
   final AcademicScheduleRepository repository;
   final Future<void> Function() onLoginRequired;
   final Future<void> Function() onPrimaryChanged;
+  final ValueChanged<String>? onPrimarySelected;
   final Future<bool> Function()? onRecoverSession;
 
   @override
@@ -230,6 +232,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
   bool _loading = true;
   bool _discovering = false;
   bool _selectingTerm = false;
+  bool _settingPrimary = false;
 
   @override
   void initState() {
@@ -259,7 +262,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
 
   void _message(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<bool> _confirm(String title, String message) async =>
@@ -420,19 +425,39 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
     }
   }
 
+  Future<void> _setPrimary(AcademicScheduleRecord record) async {
+    if (record.key == _primary ||
+        _settingPrimary ||
+        _busy.contains(record.key)) {
+      return;
+    }
+    _settingPrimary = true;
+    try {
+      await widget.repository.setPrimaryTerm(record.key);
+      widget.onPrimarySelected?.call(record.key);
+      await widget.onPrimaryChanged();
+      _message(
+          record.firstWeekStart == null ? '已设为常用课表，请设置开学日期后启用课程提醒' : '已设为常用课表');
+    } on Object catch (error) {
+      _message(error.toString());
+    } finally {
+      _settingPrimary = false;
+      if (mounted) await _load();
+    }
+  }
+
   Future<void> _action(AcademicScheduleRecord record, String action) async {
     try {
       switch (action) {
         case 'view':
           Navigator.of(context).pop(record.key);
+          return;
         case 'update':
           await _update(record);
+          return;
         case 'primary':
-          await widget.repository.setPrimaryTerm(record.key);
-          await widget.onPrimaryChanged();
-          _message(record.firstWeekStart == null
-              ? '已设为常用课表，请设置开学日期后启用课程提醒'
-              : '已设为常用课表');
+          await _setPrimary(record);
+          return;
       }
     } on Object catch (error) {
       _message(error.toString());
@@ -488,7 +513,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
             )
           : null,
       isThreeLine: false,
-      onTap: () => Navigator.of(context).pop(record.key),
+      onTap: record.key == _primary || _busy.contains(record.key)
+          ? null
+          : () => unawaited(_setPrimary(record)),
       titleAlignment: ListTileTitleAlignment.center,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
