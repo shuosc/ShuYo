@@ -47,40 +47,53 @@ Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
     builder: (sheetContext) {
       final colors = sheetContext.shuyoColors;
       final isForm = ShuYoSheetPresentation.isFormSheetOf(sheetContext);
-      return SafeArea(
-        top: false,
-        bottom: !isForm,
-        minimum: isForm
-            ? const EdgeInsets.all(24)
-            : const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      const horizontal = ShuYoSheetSurface.horizontalPadding;
+      return ShuYoSheetSurface(
+        backgroundColor: Colors.transparent,
+        topPadding: isForm ? 24 : 0,
+        bottomPadding: isForm ? 24 : 20,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Text(
-                    '添加首页内容',
-                    style: ShuYoTextStyles.pageTitle(color: colors.textPrimary),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontal,
+                0,
+                isForm ? 14 : horizontal,
+                0,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      '添加首页内容',
+                      style:
+                          ShuYoTextStyles.pageTitle(color: colors.textPrimary),
+                    ),
                   ),
-                ),
-                if (isForm)
-                  IconButton(
-                    tooltip: '关闭',
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 32, minHeight: 32),
-                    icon: Icon(Icons.close,
-                        size: 20, color: colors.textSecondary),
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                  ),
-              ],
+                  if (isForm)
+                    IconButton(
+                      tooltip: '关闭',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 32, minHeight: 32),
+                      icon: Icon(Icons.close,
+                          size: 20, color: colors.textSecondary),
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(height: 14),
-            Divider(height: 1, color: colors.border),
+            Divider(
+              height: 1,
+              indent: horizontal,
+              endIndent: horizontal,
+              color: colors.border,
+            ),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.only(top: 12),
@@ -88,14 +101,23 @@ Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      '已隐藏的模块',
-                      style: ShuYoTextStyles.meta(color: colors.textSecondary),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: horizontal,
+                      ),
+                      child: Text(
+                        '已隐藏的模块',
+                        style:
+                            ShuYoTextStyles.meta(color: colors.textSecondary),
+                      ),
                     ),
                     const SizedBox(height: 6),
                     if (hiddenModules.isEmpty)
                       Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: horizontal,
+                          vertical: 10,
+                        ),
                         child: Text(
                           '全部模块已在首页显示',
                           style: ShuYoTextStyles.bodyCompact(
@@ -106,8 +128,6 @@ Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
                       for (final module in hiddenModules)
                         ListTile(
                           key: ValueKey('home-restore-module:${module.id}'),
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 4),
                           leading: Icon(
                             homeModuleIcon(module),
                             size: 22,
@@ -127,16 +147,26 @@ Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
                               .pop(HomeLayoutRestoreModuleAction(module)),
                         ),
                     const SizedBox(height: 12),
-                    Divider(height: 1, color: colors.border),
+                    Divider(
+                      height: 1,
+                      indent: horizontal,
+                      endIndent: horizontal,
+                      color: colors.border,
+                    ),
                     const SizedBox(height: 12),
-                    Text(
-                      '布局元素',
-                      style: ShuYoTextStyles.meta(color: colors.textSecondary),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: horizontal,
+                      ),
+                      child: Text(
+                        '布局元素',
+                        style:
+                            ShuYoTextStyles.meta(color: colors.textSecondary),
+                      ),
                     ),
                     const SizedBox(height: 6),
                     ListTile(
                       key: const ValueKey('home-add-card'),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                       leading: Icon(
                         Icons.view_agenda_outlined,
                         size: 22,
@@ -160,7 +190,6 @@ Future<HomeLayoutAddAction?> showHomeLayoutAddSheet(
                     ),
                     ListTile(
                       key: const ValueKey('home-add-divider'),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                       leading: Icon(
                         Icons.horizontal_rule,
                         size: 22,

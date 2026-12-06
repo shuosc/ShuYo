@@ -142,14 +142,15 @@ class _ThirdPartyLicensesPageState extends State<ThirdPartyLicensesPage> {
         : 0.0;
     return [
       SliverPadding(
-        padding: EdgeInsets.fromLTRB(20, 8, 20, 32 + bottomInset),
+        padding: EdgeInsets.fromLTRB(0, 8, 0, 32 + bottomInset),
         sliver: SliverList.separated(
           itemCount: packages.length,
-          separatorBuilder: (_, __) => const Divider(height: 1),
+          separatorBuilder: (_, __) =>
+              const Divider(height: 1, indent: 20, endIndent: 20),
           itemBuilder: (context, index) {
             final package = packages[index];
             return ListTile(
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
               dense: true,
               title: Text(
                 package.name,

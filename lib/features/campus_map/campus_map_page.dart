@@ -347,24 +347,21 @@ class _CampusMapPageState extends State<CampusMapPage>
         showDragHandle: true,
         builder: (context) {
           final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-          return SafeArea(
-            top: false,
-            bottom: !isForm,
-            child: Padding(
-              padding: EdgeInsets.only(top: isForm ? 16 : 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final provider in providers)
-                    ListTile(
-                      leading: const Icon(Icons.directions_walk),
-                      title: Text(provider.label),
-                      trailing: const Icon(Icons.open_in_new, size: 18),
-                      onTap: () => Navigator.pop(context, provider),
-                    ),
-                  const SizedBox(height: 8),
-                ],
-              ),
+          return ShuYoSheetSurface(
+            backgroundColor: Colors.transparent,
+            topPadding: isForm ? 16 : 8,
+            bottomPadding: 8,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final provider in providers)
+                  ListTile(
+                    leading: const Icon(Icons.directions_walk),
+                    title: Text(provider.label),
+                    trailing: const Icon(Icons.open_in_new, size: 18),
+                    onTap: () => Navigator.pop(context, provider),
+                  ),
+              ],
             ),
           );
         },

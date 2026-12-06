@@ -890,24 +890,36 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     );
   }
 
-  Widget _venueListSection() => Column(
+  Widget _venueListSection({double horizontalPadding = 0}) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(children: [
-            Expanded(
-                child: Text('选择场馆',
-                    style: Theme.of(context).textTheme.titleLarge)),
-            _infoLink('使用规则', () => _openInfo('使用规则', libraryRulesAsset)),
-          ]),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            child: Row(children: [
+              Expanded(
+                  child: Text('选择场馆',
+                      style: Theme.of(context).textTheme.titleLarge)),
+              _infoLink('使用规则', () => _openInfo('使用规则', libraryRulesAsset)),
+            ]),
+          ),
           const SizedBox(height: 16),
-          _campusBar(),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            child: _campusBar(),
+          ),
           const SizedBox(height: 16),
           for (final (index, venue) in _campus.venues.indexed) ...[
             if (index > 0)
-              Divider(height: 1, color: context.shuyoColors.border),
+              Divider(
+                height: 1,
+                indent: horizontalPadding,
+                endIndent: horizontalPadding,
+                color: context.shuyoColors.border,
+              ),
             ListTile(
               key: ValueKey('home-venue-${venue.name}'),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              contentPadding:
+                  EdgeInsets.symmetric(horizontal: horizontalPadding + 4),
               title: Row(children: [
                 Flexible(
                   child: Text(LibraryBookingNames.venue(venue),
@@ -940,7 +952,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               alignment: Alignment.topCenter,
               curve: Curves.easeOutCubic,
               child: _expandedVenues.contains(venue)
-                  ? _homeVenueAreas(venue)
+                  ? _homeVenueAreas(venue, horizontalPadding: horizontalPadding)
                   : const SizedBox(width: double.infinity),
             ),
           ],
@@ -955,21 +967,25 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final regular = usesExpandedLayout(context);
-            final singleColumnChildren = [
-              if (_isDemo)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: Text('你可以试用座位预约。演示记录仅在本次演示期间保留。'),
-                ),
-              _homeRecentSection(),
-              const SizedBox(height: 18),
-              _venueListSection(),
-            ];
+            final bottomInset = MediaQuery.paddingOf(context).bottom;
+            Widget buildSingleColumn() => ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(0, 12, 0, 24 + bottomInset),
+                  children: [
+                    if (_isDemo)
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: Text('你可以试用座位预约。演示记录仅在本次演示期间保留。'),
+                      ),
+                    _homeRecentSection(horizontalPadding: 16),
+                    const SizedBox(height: 18),
+                    _venueListSection(horizontalPadding: 16),
+                  ],
+                );
             if (!regular) {
-              return _pageList(singleColumnChildren, refreshable: true);
+              return buildSingleColumn();
             }
 
-            final bottomInset = MediaQuery.paddingOf(context).bottom;
             if (constraints.maxWidth >= 840) {
               return SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -1001,53 +1017,80 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
 
             return ShuYoReadablePane(
               maxWidth: ShuYoLayout.contentMaxWidth,
-              child: _pageList(singleColumnChildren, refreshable: true),
+              child: buildSingleColumn(),
             );
           },
         ),
       );
 
-  Widget _homeVenueAreas(BookingVenue venue) {
+  Widget _homeVenueAreas(BookingVenue venue, {double horizontalPadding = 0}) {
     final areas = _homeAreasByVenue[venue];
+    final insetLeft = horizontalPadding + 16;
+    final insetRight = horizontalPadding + 4;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 4, 12),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (_homeAreaErrors.containsKey(venue) && areas == null)
-          TextButton.icon(
-            onPressed: _loadingHomeAreas.contains(venue)
-                ? null
-                : () => unawaited(
-                    _loadHomeVenueAreas(venue, interactiveAuth: true)),
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('分区暂时无法加载，重试'),
+          Padding(
+            padding: EdgeInsets.fromLTRB(insetLeft, 0, insetRight, 0),
+            child: TextButton.icon(
+              onPressed: _loadingHomeAreas.contains(venue)
+                  ? null
+                  : () => unawaited(
+                      _loadHomeVenueAreas(venue, interactiveAuth: true)),
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('分区暂时无法加载，重试'),
+            ),
           )
         else if (areas != null && _selectableAreas(areas).isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('当前场馆没有可选分区'),
+          Padding(
+            padding: EdgeInsets.fromLTRB(insetLeft, 12, insetRight, 12),
+            child: const Text('当前场馆没有可选分区'),
           )
         else if (areas != null)
           for (final area in _selectableAreas(areas)) ...[
-            _areaCard(venue, area, areas, embedded: true),
-            Divider(height: 1, color: context.shuyoColors.border),
+            _areaCard(
+              venue,
+              area,
+              areas,
+              embedded: true,
+              embeddedHorizontalInset: horizontalPadding,
+            ),
+            Divider(
+              height: 1,
+              indent: insetLeft,
+              endIndent: insetRight,
+              color: context.shuyoColors.border,
+            ),
           ],
         if (venue == BookingVenue.studySpace) ...[
           const SizedBox(height: 12),
-          Wrap(spacing: 16, runSpacing: 8, children: [
-            _infoLink('座位分布', _showSeatsMap, icon: Icons.map_outlined),
-            _infoLink('常见问题', () => _openInfo('常见问题', libraryQaAsset)),
-          ]),
+          Padding(
+            padding: EdgeInsets.fromLTRB(insetLeft, 0, insetRight, 0),
+            child: Wrap(spacing: 16, runSpacing: 8, children: [
+              _infoLink('座位分布', _showSeatsMap, icon: Icons.map_outlined),
+              _infoLink('常见问题', () => _openInfo('常见问题', libraryQaAsset)),
+            ]),
+          ),
         ],
       ]),
     );
   }
 
-  Widget _homeRecentSection({bool includeTopPadding = true}) {
+  Widget _homeRecentSection({
+    bool includeTopPadding = true,
+    double horizontalPadding = 0,
+  }) {
     final colors = context.shuyoColors;
     final booking = _homeActiveBookings().firstOrNull;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
-        padding: EdgeInsets.fromLTRB(0, includeTopPadding ? 8 : 0, 16, 8),
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          includeTopPadding ? 8 : 0,
+          horizontalPadding + 16,
+          8,
+        ),
         child: Text('我的预约', style: Theme.of(context).textTheme.titleLarge),
       ),
       ConstrainedBox(
@@ -1059,7 +1102,12 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
           children: [
             if (booking == null)
               Padding(
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  0,
+                  horizontalPadding,
+                  16,
+                ),
                 child: Text(
                     _bookingsLoading || (!_isDemo && !_homeCacheLoaded)
                         ? '加载中…'
@@ -1070,7 +1118,10 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               ),
             if (!_bookingsLoading && booking != null && _bookingsIncomplete)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: EdgeInsets.symmetric(
+                  horizontal: horizontalPadding,
+                  vertical: 12,
+                ),
                 child: Text('部分预约状态暂时无法更新',
                     style: TextStyle(color: colors.textTertiary)),
               ),
@@ -1081,18 +1132,21 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
           ],
         ),
       ),
-      Align(
-        alignment: Alignment.centerRight,
-        child: TextButton(
-          onPressed: _openBookings,
-          style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('查看历史预约'),
-              SizedBox(width: 2),
-              Icon(Icons.chevron_right, size: 18),
-            ],
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: _openBookings,
+            style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('查看历史预约'),
+                SizedBox(width: 2),
+                Icon(Icons.chevron_right, size: 18),
+              ],
+            ),
           ),
         ),
       ),
@@ -1429,7 +1483,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
 
   Widget _areaCard(BookingVenue venue, Map<String, dynamic> area,
       List<Map<String, dynamic>> areas,
-      {bool embedded = false}) {
+      {bool embedded = false, double embeddedHorizontalInset = 0}) {
     final content = InkWell(
       onTap: _step == _BookingStep.allAreas && _loadingAllAreas
           ? null
@@ -1458,7 +1512,12 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
             },
       child: Padding(
         padding: embedded
-            ? const EdgeInsets.fromLTRB(4, 12, 8, 14)
+            ? EdgeInsets.fromLTRB(
+                embeddedHorizontalInset + 20,
+                12,
+                embeddedHorizontalInset + 12,
+                14,
+              )
             : const EdgeInsets.all(18),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -2534,7 +2593,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       SliverPadding(
         padding: regular
             ? const EdgeInsets.fromLTRB(24, 12, 24, 12)
-            : const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            : const EdgeInsets.fromLTRB(16, 12, 16, 0),
         sliver: SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2560,7 +2619,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               const SizedBox(height: 6),
               _seatStats(available, _rooms.length),
               const SizedBox(height: 14),
-              if (regular)
+              if (regular) ...[
                 Row(
                   children: [
                     Expanded(child: searchField),
@@ -2579,28 +2638,49 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
                       ],
                     ),
                   ],
-                )
-              else ...[
-                searchField,
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('仅看可选座位'),
-                  value: _onlyAvailable,
-                  onChanged: (value) => setState(() => _onlyAvailable = value),
                 ),
-              ],
-              if (_rooms.isEmpty) ...[
-                const SizedBox(height: 8),
-                const Text('所选时段暂无可用座位，请更换时间'),
-              ],
-              if (_rooms.isNotEmpty && visible.isEmpty) ...[
-                const SizedBox(height: 8),
-                const Text('没有符合条件的座位'),
-              ],
+                if (_rooms.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('所选时段暂无可用座位，请更换时间'),
+                ],
+                if (_rooms.isNotEmpty && visible.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('没有符合条件的座位'),
+                ],
+              ] else
+                searchField,
             ],
           ),
         ),
       ),
+      if (!regular) ...[
+        SliverToBoxAdapter(
+          child: SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            title: const Text('仅看可选座位'),
+            value: _onlyAvailable,
+            onChanged: (value) => setState(() => _onlyAvailable = value),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_rooms.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('所选时段暂无可用座位，请更换时间'),
+                ],
+                if (_rooms.isNotEmpty && visible.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('没有符合条件的座位'),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
       SliverPadding(
         padding: EdgeInsets.fromLTRB(regular ? 24 : 16, 0, regular ? 24 : 16,
             24 + MediaQuery.paddingOf(context).bottom),
@@ -2633,39 +2713,41 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               final selected = id != null && id == _seatSelectionDraftId;
               return Tooltip(
                 message: '$name${enabled ? '，可选' : '，不可选'}',
-                child: InkWell(
-                  onTap: !_viewOnly && enabled && !_busy && id != null
-                      ? () => setState(
-                          () => _seatSelectionDraftId = selected ? null : id)
-                      : null,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? colors.accent
-                          : enabled
-                              ? colors.surface
-                              : colors.disabledFill,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                          color: selected ? colors.accent : colors.border),
+                child: Material(
+                  color: selected
+                      ? colors.accent
+                      : enabled
+                          ? colors.surface
+                          : colors.disabledFill,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: selected ? colors.accent : colors.border,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(name,
-                            style: TextStyle(
-                              color: isPlaceholder
-                                  ? colors.textMuted
-                                  : selected
-                                      ? colors.onAccent
-                                      : enabled
-                                          ? colors.textPrimary
-                                          : colors.textMuted,
-                              fontWeight: FontWeight.w500,
-                            )),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: !_viewOnly && enabled && !_busy && id != null
+                        ? () => setState(
+                            () => _seatSelectionDraftId = selected ? null : id)
+                        : null,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(3),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(name,
+                              style: TextStyle(
+                                color: isPlaceholder
+                                    ? colors.textMuted
+                                    : selected
+                                        ? colors.onAccent
+                                        : enabled
+                                            ? colors.textPrimary
+                                            : colors.textMuted,
+                                fontWeight: FontWeight.w500,
+                              )),
+                        ),
                       ),
                     ),
                   ),

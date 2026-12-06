@@ -576,61 +576,59 @@ class _TicketTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceAlt,
+    return Material(
+      color: colors.surfaceAlt,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.borderStrong),
+        side: BorderSide(color: colors.borderStrong),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: ListTile(
-          onTap: onTap,
-          title: Text(
-            ticket.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ShuYoTextStyles.title(
-              color: colors.textPrimary,
-              size: 15.5,
-              height: 1.24,
-              weight: FontWeight.w500,
-            ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: onTap,
+        title: Text(
+          ticket.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: ShuYoTextStyles.title(
+            color: colors.textPrimary,
+            size: 15.5,
+            height: 1.24,
+            weight: FontWeight.w500,
           ),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  ticket.content,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 13.5,
-                    height: 1.46,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _SmallBadge(
-                        text: ticket.lookupToken.isEmpty ? '认证反馈' : '旧版反馈'),
-                    _SmallBadge(text: ticket.status),
-                    _SmallBadge(text: TimeFormat.compact(ticket.updatedAt)),
-                    if (ticket.replies.isNotEmpty)
-                      _SmallBadge(
-                          text: '${compactCount(ticket.replies.length)} 回复'),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          trailing: const Icon(Icons.chevron_right),
         ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                ticket.content,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.46,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _SmallBadge(
+                      text: ticket.lookupToken.isEmpty ? '认证反馈' : '旧版反馈'),
+                  _SmallBadge(text: ticket.status),
+                  _SmallBadge(text: TimeFormat.compact(ticket.updatedAt)),
+                  if (ticket.replies.isNotEmpty)
+                    _SmallBadge(
+                        text: '${compactCount(ticket.replies.length)} 回复'),
+                ],
+              ),
+            ],
+          ),
+        ),
+        trailing: const Icon(Icons.chevron_right),
       ),
     );
   }

@@ -1057,62 +1057,52 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       backgroundColor: Colors.transparent,
       builder: (context) {
         final colors = context.shuyoColors;
-        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-        final bottomPadding =
-            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
-        return SafeArea(
-          top: false,
-          bottom: false,
-          child: Container(
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(8)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '整日编辑',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w600,
-                        ),
+        return ShuYoSheetSurface(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  ShuYoSheetSurface.horizontalPadding,
+                  10,
+                  ShuYoSheetSurface.horizontalPadding,
+                  4,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '整日编辑',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w600,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${targetDate.month}月${targetDate.day}日 · ${_weekdayName(weekday)}',
-                        style: ShuYoTextStyles.meta(color: colors.textMuted),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${targetDate.month}月${targetDate.day}日 · ${_weekdayName(weekday)}',
+                      style: ShuYoTextStyles.meta(color: colors.textMuted),
+                    ),
+                  ],
                 ),
-                ListTile(
-                  leading: const Icon(Icons.content_copy_outlined),
-                  title: const Text('从其他日期复制课程'),
-                  onTap: () =>
-                      Navigator.of(context).pop(_DayAction.copyFromDate),
+              ),
+              ListTile(
+                leading: const Icon(Icons.content_copy_outlined),
+                title: const Text('从其他日期复制课程'),
+                onTap: () => Navigator.of(context).pop(_DayAction.copyFromDate),
+              ),
+              ListTile(
+                leading:
+                    Icon(Icons.delete_sweep_outlined, color: colors.danger),
+                title: Text(
+                  '清空这一天',
+                  style: TextStyle(color: colors.danger),
                 ),
-                ListTile(
-                  leading:
-                      Icon(Icons.delete_sweep_outlined, color: colors.danger),
-                  title: Text(
-                    '清空这一天',
-                    style: TextStyle(color: colors.danger),
-                  ),
-                  onTap: () => Navigator.of(context).pop(_DayAction.clear),
-                ),
-              ],
-            ),
+                onTap: () => Navigator.of(context).pop(_DayAction.clear),
+              ),
+            ],
           ),
         );
       },
@@ -1471,50 +1461,35 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       backgroundColor: Colors.transparent,
       builder: (context) {
         final colors = context.shuyoColors;
-        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-        final bottomPadding =
-            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
         final week = _displayedWeek;
         final weekday = _weekdayName(session.weekday);
-        return SafeArea(
-          top: false,
-          bottom: false,
-          child: Container(
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(8),
+        return ShuYoSheetSurface(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.event_busy_outlined),
+                title: Text('仅第 $week 周$weekday的这节课'),
+                onTap: () => Navigator.of(context)
+                    .pop(_CourseDeleteScope.singleOccurrence),
               ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.event_busy_outlined),
-                  title: Text('仅第 $week 周$weekday的这节课'),
-                  onTap: () => Navigator.of(context)
-                      .pop(_CourseDeleteScope.singleOccurrence),
+              ListTile(
+                leading: const Icon(Icons.view_week_outlined),
+                title: Text('全部$weekday的这节课'),
+                onTap: () => Navigator.of(context)
+                    .pop(_CourseDeleteScope.allWeeksInSlot),
+              ),
+              ListTile(
+                leading:
+                    Icon(Icons.delete_sweep_outlined, color: colors.danger),
+                title: Text(
+                  '这门课程的全部时间段',
+                  style: TextStyle(color: colors.danger),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.view_week_outlined),
-                  title: Text('全部$weekday的这节课'),
-                  onTap: () => Navigator.of(context)
-                      .pop(_CourseDeleteScope.allWeeksInSlot),
-                ),
-                ListTile(
-                  leading:
-                      Icon(Icons.delete_sweep_outlined, color: colors.danger),
-                  title: Text(
-                    '这门课程的全部时间段',
-                    style: TextStyle(color: colors.danger),
-                  ),
-                  onTap: () => Navigator.of(context)
-                      .pop(_CourseDeleteScope.allCourseSlots),
-                ),
-              ],
-            ),
+                onTap: () => Navigator.of(context)
+                    .pop(_CourseDeleteScope.allCourseSlots),
+              ),
+            ],
           ),
         );
       },
@@ -1650,72 +1625,53 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-        final bottomPadding =
-            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
-        final colors = context.shuyoColors;
-        return SafeArea(
-          top: false,
-          bottom: false,
-          child: Container(
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(8),
+        return ShuYoSheetSurface(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                key: const ValueKey('schedule-refresh-action'),
+                leading: _refreshing
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      )
+                    : const Icon(Icons.refresh),
+                title: Text(widget.isDemo ? '恢复演示课表' : '更新课表'),
+                enabled: !_refreshing,
+                onTap: () => Navigator.of(context)
+                    .pop(_ScheduleMenuAction.updateSchedule),
               ),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    key: const ValueKey('schedule-refresh-action'),
-                    leading: _refreshing
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 3),
-                          )
-                        : const Icon(Icons.refresh),
-                    title: Text(widget.isDemo ? '恢复演示课表' : '更新课表'),
-                    enabled: !_refreshing,
-                    onTap: () => Navigator.of(context)
-                        .pop(_ScheduleMenuAction.updateSchedule),
-                  ),
-                  if (widget.repository.supportsScheduleManagement)
-                    ListTile(
-                      leading: const Icon(Icons.folder_outlined),
-                      title: const Text('管理课表'),
-                      onTap: () => Navigator.of(context)
-                          .pop(_ScheduleMenuAction.manageSchedules),
-                    ),
-                  ListTile(
-                    key: const ValueKey('schedule-random-colors-action'),
-                    leading: const Icon(Icons.shuffle_outlined),
-                    title: const Text('随机颜色'),
-                    enabled: _schedule?.sessions.isNotEmpty ?? false,
-                    onTap: () => Navigator.of(context)
-                        .pop(_ScheduleMenuAction.randomColors),
-                  ),
-                  if (!widget.isDemo)
-                    ListTile(
-                      leading: const Icon(Icons.notifications_none),
-                      title: const Text('通知设置'),
-                      onTap: () => Navigator.of(context)
-                          .pop(_ScheduleMenuAction.settings),
-                    ),
-                  ListTile(
-                    leading: const Icon(Icons.palette_outlined),
-                    title: const Text('显示设置'),
-                    onTap: () => Navigator.of(context)
-                        .pop(_ScheduleMenuAction.displaySettings),
-                  ),
-                ],
+              if (widget.repository.supportsScheduleManagement)
+                ListTile(
+                  leading: const Icon(Icons.folder_outlined),
+                  title: const Text('管理课表'),
+                  onTap: () => Navigator.of(context)
+                      .pop(_ScheduleMenuAction.manageSchedules),
+                ),
+              ListTile(
+                key: const ValueKey('schedule-random-colors-action'),
+                leading: const Icon(Icons.shuffle_outlined),
+                title: const Text('随机颜色'),
+                enabled: _schedule?.sessions.isNotEmpty ?? false,
+                onTap: () =>
+                    Navigator.of(context).pop(_ScheduleMenuAction.randomColors),
               ),
-            ),
+              if (!widget.isDemo)
+                ListTile(
+                  leading: const Icon(Icons.notifications_none),
+                  title: const Text('通知设置'),
+                  onTap: () =>
+                      Navigator.of(context).pop(_ScheduleMenuAction.settings),
+                ),
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('显示设置'),
+                onTap: () => Navigator.of(context)
+                    .pop(_ScheduleMenuAction.displaySettings),
+              ),
+            ],
           ),
         );
       },
@@ -2055,88 +2011,90 @@ class _DisplaySettingsSheetState extends State<_DisplaySettingsSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-    final bottomPadding =
-        isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
-    return SafeArea(
-      top: false,
-      bottom: false,
-      child: Container(
-        width: double.infinity,
-        padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-                child: Text(
-                  '显示设置',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w600,
-                  ),
+    return ShuYoSheetSurface(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ShuYoSheetSurface.horizontalPadding,
+                10,
+                ShuYoSheetSurface.horizontalPadding,
+                4,
+              ),
+              child: Text(
+                '显示设置',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              SwitchListTile(
-                title: const _DisplaySettingTitle('多彩显示'),
-                value: _colorful,
-                onChanged: (value) => setState(() => _colorful = value),
+            ),
+            SwitchListTile(
+              title: const _DisplaySettingTitle('多彩显示'),
+              value: _colorful,
+              onChanged: (value) => setState(() => _colorful = value),
+            ),
+            SwitchListTile(
+              title: const _DisplaySettingTitle('显示教师'),
+              value: _showTeacher,
+              onChanged: (value) => setState(() => _showTeacher = value),
+            ),
+            SwitchListTile(
+              title: const _DisplaySettingTitle('显示学分'),
+              value: _showCredit,
+              onChanged: (value) => setState(() => _showCredit = value),
+            ),
+            SwitchListTile(
+              title: const _DisplaySettingTitle('显示备注'),
+              value: _showNote,
+              onChanged: (value) => setState(() => _showNote = value),
+            ),
+            SwitchListTile(
+              title: const _DisplaySettingTitle('显示非本周课程'),
+              value: _showNonCurrentWeekCourses,
+              onChanged: (value) =>
+                  setState(() => _showNonCurrentWeekCourses = value),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ShuYoSheetSurface.horizontalPadding,
+                8,
+                ShuYoSheetSurface.horizontalPadding,
+                10,
               ),
-              SwitchListTile(
-                title: const _DisplaySettingTitle('显示教师'),
-                value: _showTeacher,
-                onChanged: (value) => setState(() => _showTeacher = value),
+              child: Text(
+                'ShuYo 支持添加小组件，试着在系统桌面中找找吧～',
+                style: ShuYoTextStyles.meta(color: colors.textMuted),
               ),
-              SwitchListTile(
-                title: const _DisplaySettingTitle('显示学分'),
-                value: _showCredit,
-                onChanged: (value) => setState(() => _showCredit = value),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ShuYoSheetSurface.horizontalPadding,
+                6,
+                ShuYoSheetSurface.horizontalPadding,
+                4,
               ),
-              SwitchListTile(
-                title: const _DisplaySettingTitle('显示备注'),
-                value: _showNote,
-                onChanged: (value) => setState(() => _showNote = value),
-              ),
-              SwitchListTile(
-                title: const _DisplaySettingTitle('显示非本周课程'),
-                value: _showNonCurrentWeekCourses,
-                onChanged: (value) =>
-                    setState(() => _showNonCurrentWeekCourses = value),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-                child: Text(
-                  'ShuYo 支持添加小组件，试着在系统桌面中找找吧～',
-                  style: ShuYoTextStyles.meta(color: colors.textMuted),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => Navigator.of(context).pop(
-                      AcademicScheduleDisplaySettings(
-                        colorful: _colorful,
-                        showTeacher: _showTeacher,
-                        showCredit: _showCredit,
-                        showNote: _showNote,
-                        showNonCurrentWeekCourses: _showNonCurrentWeekCourses,
-                      ),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(
+                    AcademicScheduleDisplaySettings(
+                      colorful: _colorful,
+                      showTeacher: _showTeacher,
+                      showCredit: _showCredit,
+                      showNote: _showNote,
+                      showNonCurrentWeekCourses: _showNonCurrentWeekCourses,
                     ),
-                    child: const Text('完成'),
                   ),
+                  child: const Text('完成'),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -2493,87 +2451,109 @@ class _NotificationSettingsSheetState
   @override
   Widget build(BuildContext context) {
     const minuteOptions = <int>[15, 20, 30, 45, 60, 90, 120];
-    final mediaQuery = MediaQuery.of(context);
     final colors = context.shuyoColors;
-    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-    final bottomInset = isForm
-        ? 0.0
-        : (mediaQuery.viewInsets.bottom > 0
-            ? mediaQuery.viewInsets.bottom
-            : mediaQuery.viewPadding.bottom);
 
-    return SafeArea(
-      top: false,
-      bottom: false,
-      child: Container(
-        width: double.infinity,
-        padding: EdgeInsets.fromLTRB(
-          20,
-          12,
-          20,
-          18 + bottomInset,
-        ),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '通知设置',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w600,
-                        ),
+    return ShuYoSheetSurface(
+      topPadding: 12,
+      bottomPadding: 18,
+      includeViewInsets: true,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ShuYoSheetSurface.horizontalPadding,
+                0,
+                8,
+                0,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '通知设置',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    IconButton(
-                      tooltip: '关闭',
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close),
-                    ),
+                  ),
+                  IconButton(
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            SwitchListTile(
+              title: _titleWithInfo(
+                '课程开始前提醒',
+                tooltip: '提醒说明',
+                onPressed: () => _showReminderLimitInfo(context),
+              ),
+              value: _enabled,
+              onChanged: (value) => setState(() {
+                _enabled = value;
+                if (!value) {
+                  _liveActivityEnabled = false;
+                }
+              }),
+            ),
+            if (_enabled && widget.liveActivitiesSupported)
+              SwitchListTile(
+                title: _titleWithInfo(
+                  '课程实时活动',
+                  tooltip: '实时活动说明',
+                  onPressed: () => _showLiveActivityInfo(context),
+                ),
+                value: _liveActivityEnabled,
+                onChanged: (value) =>
+                    setState(() => _liveActivityEnabled = value),
+              ),
+            if (_enabled) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ShuYoSheetSurface.horizontalPadding,
+                ),
+                child: DropdownButtonFormField<int>(
+                  initialValue: _leadMinutes,
+                  decoration: const InputDecoration(
+                    labelText: '提前时间',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final value in minuteOptions)
+                      DropdownMenuItem(
+                        value: value,
+                        child: Text('$value 分钟'),
+                      ),
                   ],
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: _titleWithInfo(
-                    '课程开始前提醒',
-                    tooltip: '提醒说明',
-                    onPressed: () => _showReminderLimitInfo(context),
-                  ),
-                  value: _enabled,
-                  onChanged: (value) => setState(() {
-                    _enabled = value;
-                    if (!value) {
-                      _liveActivityEnabled = false;
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _leadMinutes = value);
                     }
-                  }),
+                  },
                 ),
-                if (_enabled && widget.liveActivitiesSupported)
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: _titleWithInfo(
-                      '课程实时活动',
-                      tooltip: '实时活动说明',
-                      onPressed: () => _showLiveActivityInfo(context),
-                    ),
-                    value: _liveActivityEnabled,
-                    onChanged: (value) =>
-                        setState(() => _liveActivityEnabled = value),
+              ),
+            ],
+            if (widget.alarmsSupported) ...[
+              SwitchListTile(
+                title: const Text('早课闹钟'),
+                value: _alarmEnabled,
+                onChanged: (value) => setState(() => _alarmEnabled = value),
+              ),
+              if (_alarmEnabled)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ShuYoSheetSurface.horizontalPadding,
                   ),
-                if (_enabled) ...[
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<int>(
-                    initialValue: _leadMinutes,
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _alarmLeadMinutes,
                     decoration: const InputDecoration(
                       labelText: '提前时间',
                       border: OutlineInputBorder(),
@@ -2587,97 +2567,68 @@ class _NotificationSettingsSheetState
                     ],
                     onChanged: (value) {
                       if (value != null) {
-                        setState(() => _leadMinutes = value);
+                        setState(() => _alarmLeadMinutes = value);
                       }
                     },
                   ),
-                ],
-                if (widget.alarmsSupported) ...[
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('早课闹钟'),
-                    value: _alarmEnabled,
-                    onChanged: (value) => setState(() => _alarmEnabled = value),
-                  ),
-                  if (_alarmEnabled)
-                    DropdownButtonFormField<int>(
-                      initialValue: _alarmLeadMinutes,
-                      decoration: const InputDecoration(
-                        labelText: '提前时间',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final value in minuteOptions)
-                          DropdownMenuItem(
-                            value: value,
-                            child: Text('$value 分钟'),
-                          ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => _alarmLeadMinutes = value);
-                        }
-                      },
-                    ),
-                  if (_alarmEnabled)
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('开启震动'),
-                      value: _alarmVibrationEnabled,
-                      onChanged: (value) =>
-                          setState(() => _alarmVibrationEnabled = value),
-                    ),
-                  if (_alarmEnabled &&
-                      widget.notificationService
-                          .supportsAlarmRingtoneCustomization)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('闹钟铃声'),
-                      subtitle: Text(
-                        _alarmRingtoneName ?? '默认',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: _pickingAlarmRingtone
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child:
-                                  CircularProgressIndicator(strokeWidth: 2.5),
-                            )
-                          : const Icon(Icons.chevron_right),
-                      enabled: !_pickingAlarmRingtone,
-                      onTap: _pickAlarmRingtone,
-                    ),
-                ],
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () {
-                      Navigator.of(context).pop(
-                        _ScheduleNotificationSettingsResult(
-                          regular: AcademicScheduleNotificationSettings(
-                            enabled: _enabled,
-                            leadMinutes: _leadMinutes,
-                            liveActivityEnabled:
-                                _enabled && _liveActivityEnabled,
-                          ),
-                          alarm: widget.alarmsSupported
-                              ? AcademicScheduleAlarmSettings(
-                                  enabled: _alarmEnabled,
-                                  leadMinutes: _alarmLeadMinutes,
-                                  vibrationEnabled: _alarmVibrationEnabled,
-                                )
-                              : null,
-                        ),
-                      );
-                    },
-                    child: const Text('保存'),
-                  ),
                 ),
-              ],
+              if (_alarmEnabled)
+                SwitchListTile(
+                  title: const Text('开启震动'),
+                  value: _alarmVibrationEnabled,
+                  onChanged: (value) =>
+                      setState(() => _alarmVibrationEnabled = value),
+                ),
+              if (_alarmEnabled &&
+                  widget.notificationService.supportsAlarmRingtoneCustomization)
+                ListTile(
+                  title: const Text('闹钟铃声'),
+                  subtitle: Text(
+                    _alarmRingtoneName ?? '默认',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: _pickingAlarmRingtone
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        )
+                      : const Icon(Icons.chevron_right),
+                  enabled: !_pickingAlarmRingtone,
+                  onTap: _pickAlarmRingtone,
+                ),
+            ],
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: ShuYoSheetSurface.horizontalPadding,
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () {
+                    Navigator.of(context).pop(
+                      _ScheduleNotificationSettingsResult(
+                        regular: AcademicScheduleNotificationSettings(
+                          enabled: _enabled,
+                          leadMinutes: _leadMinutes,
+                          liveActivityEnabled: _enabled && _liveActivityEnabled,
+                        ),
+                        alarm: widget.alarmsSupported
+                            ? AcademicScheduleAlarmSettings(
+                                enabled: _alarmEnabled,
+                                leadMinutes: _alarmLeadMinutes,
+                                vibrationEnabled: _alarmVibrationEnabled,
+                              )
+                            : null,
+                      ),
+                    );
+                  },
+                  child: const Text('保存'),
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -4441,28 +4392,11 @@ class _ImportedSchedulePageState extends State<ImportedSchedulePage> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-        final bottomPadding =
-            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
-        return SafeArea(
-          top: false,
-          bottom: false,
-          child: Container(
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-            decoration: BoxDecoration(
-              color: context.shuyoColors.surface,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(8)),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: ListTile(
-                leading: const Icon(Icons.palette_outlined),
-                title: const Text('显示设置'),
-                onTap: () => Navigator.of(context).pop(true),
-              ),
-            ),
+        return ShuYoSheetSurface(
+          child: ListTile(
+            leading: const Icon(Icons.palette_outlined),
+            title: const Text('显示设置'),
+            onTap: () => Navigator.of(context).pop(true),
           ),
         );
       },

@@ -101,9 +101,10 @@ class _ContributorsPageState extends State<ContributorsPage> {
         ? MediaQuery.paddingOf(context).bottom
         : 0.0;
     return ListView.separated(
-      padding: EdgeInsets.fromLTRB(20, 8, 20, 32 + bottomInset),
+      padding: EdgeInsets.fromLTRB(0, 8, 0, 32 + bottomInset),
       itemCount: contributors.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+      separatorBuilder: (_, __) =>
+          const Divider(height: 1, indent: 20, endIndent: 20),
       itemBuilder: (context, index) => _ContributorRow(
         contributor: contributors[index],
         onTap: () => _openProfile(contributors[index]),
@@ -160,9 +161,8 @@ class _ContributorRow extends StatelessWidget {
     );
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
