@@ -94,6 +94,8 @@ docs: add contribution guidelines
 
 ## 其他项目规范
 
+- 了解代码分层与平台扩展，请参阅 [架构说明](docs/ARCHITECTURE.md)。
+- 编写或修改用户可见提示时，请遵循 [文案与提示规范](docs/COPYWRITING.md)。
 - 请遵守 [ShuYo 社区行为准则](CODE_OF_CONDUCT.md)。
 - 如果在开发过程中使用了 LLM，请遵守 [LLM 使用政策](LLM_POLICY.md)。
 
