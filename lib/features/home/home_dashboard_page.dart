@@ -690,7 +690,6 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     final standaloneAccountCard = _HomeCard(
       key: const ValueKey('home-account'),
       regular: regular,
-      isEditing: isEditing,
       children: [accountRow],
     );
 
@@ -999,6 +998,11 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
       );
     }
 
+    final isModuleDragActive = _reorderController.isDragging;
+    final isDropHighlighted = isModuleDragActive &&
+        _reorderController.activeTarget?.containerId == group.id;
+    final isEmptyCard = !isFirst && group.entries.isEmpty;
+
     final editableCard = TactileReorderContainer(
       controller: _reorderController,
       containerId: group.id,
@@ -1006,16 +1010,10 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         key: ValueKey('home-card:${group.id}'),
         regular: regular,
         isEditing: true,
+        isEmpty: isEmptyCard,
+        isModuleDragActive: isModuleDragActive,
+        isDropHighlighted: isDropHighlighted,
         children: [
-          _buildCardEditHeader(
-            context,
-            group: group,
-            cardOrdinal: cardOrdinal,
-            isPinned: isFirst,
-            twoColumns: twoColumns,
-            cardContainerId: cardContainerId,
-            indexInContainer: indexInContainer,
-          ),
           if (isFirst) accountRow,
           for (var index = 0; index < group.entries.length; index++)
             _buildEditableEntry(
@@ -1028,22 +1026,42 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
           if (group.entries.isEmpty)
             Container(
               key: ValueKey('empty-card-drop:${group.id}'),
-              height: 56,
+              height: 60,
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(
-                '拖动模块到这里',
-                style: ShuYoTextStyles.meta(color: colors.textMuted),
+                isDropHighlighted ? '松开以放入此卡片' : '拖动模块到这里',
+                style: ShuYoTextStyles.meta(
+                  color: isDropHighlighted
+                      ? colors.accent
+                      : _mutedChromeColor(context, alpha: 0.9),
+                ),
               ),
-            )
-          else
-            const SizedBox(height: 8),
+            ),
         ],
       ),
     );
 
+    final editableGroup = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildCardEditHeader(
+          context,
+          group: group,
+          cardOrdinal: cardOrdinal,
+          isPinned: isFirst,
+          regular: regular,
+          twoColumns: twoColumns,
+          cardContainerId: cardContainerId,
+          indexInContainer: indexInContainer,
+        ),
+        editableCard,
+      ],
+    );
+
     if (isFirst) {
-      return editableCard;
+      return editableGroup;
     }
 
     return TactileReorderItem(
@@ -1052,8 +1070,16 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
       containerId: cardContainerId,
       itemKey: 'group:${group.id}',
       visibleIndex: indexInContainer,
-      child: editableCard,
+      child: editableGroup,
     );
+  }
+
+  Color _mutedChromeColor(BuildContext context, {double alpha = 0.85}) {
+    final colors = context.shuyoColors;
+    final hasCustomBg = CustomBackgroundScope.maybeOf(context) != null;
+    return hasCustomBg
+        ? colors.textPrimary.withValues(alpha: alpha * 0.55)
+        : colors.textMuted.withValues(alpha: alpha);
   }
 
   Widget _buildCardEditHeader(
@@ -1061,41 +1087,41 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     required HomeLayoutGroup group,
     required int cardOrdinal,
     required bool isPinned,
+    required bool regular,
     required bool twoColumns,
     required String cardContainerId,
     required int indexInContainer,
   }) {
     final colors = context.shuyoColors;
+    final mutedChrome = _mutedChromeColor(context);
+    final leadingInset = regular ? 4.0 : 16.0;
+    final trailingInset = regular ? 0.0 : 10.0;
+
     if (isPinned) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-            label: '默认卡片（固定）',
-            child: ConstrainedBox(
-              key: ValueKey('pinned-card-header:${group.id}'),
-              constraints: const BoxConstraints(minHeight: 44),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.push_pin_outlined,
-                      size: 16,
-                      color: colors.textMuted,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '默认卡片',
-                      style: ShuYoTextStyles.meta(color: colors.textTertiary),
-                    ),
-                  ],
+      return Semantics(
+        label: '默认卡片（固定）',
+        child: Padding(
+          key: ValueKey('pinned-card-header:${group.id}'),
+          padding: EdgeInsets.fromLTRB(leadingInset, 4, trailingInset, 4),
+          child: Row(
+            children: [
+              Icon(
+                Icons.push_pin_outlined,
+                size: 13,
+                color: mutedChrome,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '默认卡片',
+                style: ShuYoTextStyles.meta(
+                  color: colors.textTertiary,
+                  size: 12,
+                  weight: FontWeight.w500,
                 ),
               ),
-            ),
+            ],
           ),
-          Divider(height: 1, thickness: 0.5, color: colors.border),
-        ],
+        ),
       );
     }
 
@@ -1104,103 +1130,118 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     final isKeyboardGrabbed = _keyboardGrabbedKey == focusKey;
     final cardTitle = '卡片 $cardOrdinal';
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Focus(
-          key: ValueKey('edit-card-focus:${group.id}'),
-          focusNode: _focusNodeFor(focusKey),
-          onKeyEvent: (_, event) => _handleCardKeyEvent(
-            event: event,
-            group: group,
-            twoColumns: twoColumns,
-          ),
-          child: Semantics(
-            label: isKeyboardGrabbed ? '正在调整$cardTitle位置' : cardTitle,
-            hint: '拖动顶部或按空格键加方向键调整卡片位置',
-            child: DecoratedBox(
-              key: headerKey,
-              decoration: BoxDecoration(
-                color: isKeyboardGrabbed
-                    ? colors.accentSoft.withValues(alpha: 0.45)
-                    : Colors.transparent,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TactileReorderHandle(
-                      key: ValueKey('card-drag-handle:${group.id}'),
-                      controller: _cardReorderController,
-                      semanticsLabel: '拖动$cardTitle',
-                      itemContextProvider: () => headerKey.currentContext,
-                      payloadBuilder: () => TactileDragPayload(
-                        itemKey: 'group:${group.id}',
-                        sourceContainerId: cardContainerId,
-                        sourceIndex: indexInContainer,
-                        label: cardTitle,
-                        previewBuilder: (previewContext, _) =>
-                            _buildCardDragPreview(
-                          previewContext,
-                          group: group,
-                          cardTitle: cardTitle,
-                        ),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        regular ? 0 : 10,
+        0,
+        trailingInset,
+        2,
+      ),
+      child: Focus(
+        key: ValueKey('edit-card-focus:${group.id}'),
+        focusNode: _focusNodeFor(focusKey),
+        onKeyEvent: (_, event) => _handleCardKeyEvent(
+          event: event,
+          group: group,
+          twoColumns: twoColumns,
+        ),
+        child: Semantics(
+          label: isKeyboardGrabbed ? '正在调整$cardTitle位置' : cardTitle,
+          hint: '拖动顶部或按空格键加方向键调整卡片位置',
+          child: DecoratedBox(
+            key: headerKey,
+            decoration: BoxDecoration(
+              color: isKeyboardGrabbed
+                  ? colors.accentSoft.withValues(alpha: 0.5)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TactileReorderHandle(
+                    key: ValueKey('card-drag-handle:${group.id}'),
+                    controller: _cardReorderController,
+                    semanticsLabel: '拖动$cardTitle',
+                    itemContextProvider: () => headerKey.currentContext,
+                    payloadBuilder: () => TactileDragPayload(
+                      itemKey: 'group:${group.id}',
+                      sourceContainerId: cardContainerId,
+                      sourceIndex: indexInContainer,
+                      label: cardTitle,
+                      previewBuilder: (previewContext, _) =>
+                          _buildCardDragPreview(
+                        previewContext,
+                        group: group,
+                        cardTitle: cardTitle,
                       ),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 44),
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 14, right: 8),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.drag_indicator_rounded,
-                                size: 18,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 36),
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          left: regular ? 2 : 4,
+                          right: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.drag_indicator_rounded,
+                              size: 15,
+                              color: isKeyboardGrabbed
+                                  ? colors.accent
+                                  : mutedChrome,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              cardTitle,
+                              style: ShuYoTextStyles.meta(
                                 color: isKeyboardGrabbed
                                     ? colors.accent
-                                    : colors.textMuted,
+                                    : colors.textTertiary,
+                                size: 12,
+                                weight: FontWeight.w500,
                               ),
-                              const SizedBox(width: 6),
-                              Text(
-                                cardTitle,
-                                style: ShuYoTextStyles.meta(
-                                  color: isKeyboardGrabbed
-                                      ? colors.accent
-                                      : colors.textTertiary,
-                                ),
-                              ),
-                              const Spacer(),
-                            ],
-                          ),
+                            ),
+                            const Spacer(),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: TextButton(
-                      key: ValueKey('delete-group:${group.id}'),
-                      onPressed: () => _emitLayout(
-                        _effectiveLayout.deleteGroupAndMerge(
-                          group.id,
-                          preferSameColumn: twoColumns,
-                        ),
-                      ),
-                      style: TextButton.styleFrom(
-                        foregroundColor: colors.danger,
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        minimumSize: const Size(0, 40),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: const Text('删除'),
+                ),
+                TextButton(
+                  key: ValueKey('delete-group:${group.id}'),
+                  onPressed: () => _emitLayout(
+                    _effectiveLayout.deleteGroupAndMerge(
+                      group.id,
+                      preferSameColumn: twoColumns,
                     ),
                   ),
-                ],
-              ),
+                  style: ButtonStyle(
+                    foregroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.pressed) ||
+                              states.contains(WidgetState.hovered)
+                          ? colors.danger
+                          : colors.textTertiary,
+                    ),
+                    textStyle: const WidgetStatePropertyAll(
+                      TextStyle(fontSize: 12.5, fontWeight: FontWeight.w400),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    padding: const WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('删除'),
+                ),
+              ],
             ),
           ),
         ),
-        Divider(height: 1, thickness: 0.5, color: colors.border),
-      ],
+      ),
     );
   }
 
@@ -1264,6 +1305,8 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     required bool twoColumns,
   }) {
     final colors = context.shuyoColors;
+    final hasCustomBg = CustomBackgroundScope.maybeOf(context) != null;
+    final mutedChrome = _mutedChromeColor(context, alpha: 0.85);
     final isDivider = entry.isDivider;
     final label = isDivider ? '分割线' : entry.module!.title;
     final icon =
@@ -1289,22 +1332,58 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
             height: 44,
             child: Icon(
               Icons.drag_handle_rounded,
-              color: isKeyboardGrabbed ? colors.accent : colors.textMuted,
+              size: 20,
+              color: isKeyboardGrabbed
+                  ? colors.accent
+                  : _mutedChromeColor(context, alpha: 0.75),
             ),
           ),
         );
 
     final Widget rowContent;
     if (isDivider) {
+      final lineColor =
+          colors.border.withValues(alpha: hasCustomBg ? 0.5 : 0.9);
       rowContent = ConstrainedBox(
         key: ValueKey('edit-divider:${entry.dividerId}'),
-        constraints: const BoxConstraints(minHeight: 48),
+        constraints: const BoxConstraints(minHeight: 44),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 4, 0),
           child: Row(
             children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Divider(
+                        color: lineColor,
+                        height: 1,
+                        thickness: 0.4,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Text(
+                        '分割线',
+                        style: ShuYoTextStyles.meta(
+                          color: mutedChrome,
+                          size: 11.5,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Divider(
+                        color: lineColor,
+                        height: 1,
+                        thickness: 0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
               SizedBox(
-                width: 44,
+                width: 40,
                 height: 44,
                 child: IconButton(
                   key: ValueKey('remove-divider:${entry.dividerId}'),
@@ -1315,36 +1394,9 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                   ),
                   icon: Icon(
                     Icons.remove_circle_outline,
-                    size: 22,
-                    color: colors.danger,
+                    size: 18,
+                    color: mutedChrome,
                   ),
-                ),
-              ),
-              Expanded(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Divider(
-                        color: colors.borderStrong,
-                        height: 1,
-                        thickness: 0.5,
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Text(
-                        '分割线',
-                        style: ShuYoTextStyles.meta(color: colors.textMuted),
-                      ),
-                    ),
-                    Expanded(
-                      child: Divider(
-                        color: colors.borderStrong,
-                        height: 1,
-                        thickness: 0.5,
-                      ),
-                    ),
-                  ],
                 ),
               ),
               buildDragHandle(),
@@ -1356,31 +1408,13 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
       final module = entry.module!;
       rowContent = ConstrainedBox(
         key: ValueKey('home-module:${module.id}'),
-        constraints: const BoxConstraints(minHeight: 56),
+        constraints: const BoxConstraints(minHeight: 68),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 10),
           child: Row(
             children: [
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: IconButton(
-                  key: ValueKey('hide-module:${module.id}'),
-                  tooltip: '隐藏${module.title}',
-                  padding: EdgeInsets.zero,
-                  onPressed: () => _emitLayout(
-                    _effectiveLayout.setEnabled(module, false),
-                  ),
-                  icon: Icon(
-                    Icons.remove_circle_outline,
-                    size: 22,
-                    color: colors.danger,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(icon, size: 22, color: colors.textSecondary),
-              const SizedBox(width: 14),
+              Icon(icon, size: 24, color: colors.textSecondary),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1394,16 +1428,47 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                         color: colors.textPrimary,
                         fontSize: 15.5,
                         fontWeight: FontWeight.w500,
-                        height: 1.4,
+                        height: 1.5,
+                        letterSpacing: 0.5,
                       ),
                     ),
                     Text(
                       _moduleSubtitle(module),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: ShuYoTextStyles.meta(color: colors.textTertiary),
+                      style: TextStyle(
+                        color: hasCustomBg
+                            ? colors.textTertiary
+                            : Color.lerp(
+                                colors.textSecondary,
+                                colors.textTertiary,
+                                0.7,
+                              ),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                        height: 1.43,
+                        letterSpacing: 0.25,
+                      ),
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              SizedBox(
+                width: 40,
+                height: 44,
+                child: IconButton(
+                  key: ValueKey('hide-module:${module.id}'),
+                  tooltip: '隐藏${module.title}',
+                  padding: EdgeInsets.zero,
+                  onPressed: () => _emitLayout(
+                    _effectiveLayout.setEnabled(module, false),
+                  ),
+                  icon: Icon(
+                    Icons.remove_circle_outline,
+                    size: 19,
+                    color: mutedChrome,
+                  ),
                 ),
               ),
               buildDragHandle(),
@@ -1454,6 +1519,8 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     required IconData icon,
   }) {
     final colors = context.shuyoColors;
+    final hasCustomBg = CustomBackgroundScope.maybeOf(context) != null;
+    final mutedChrome = _mutedChromeColor(context, alpha: 0.85);
     if (entry.isDivider) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1461,23 +1528,23 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
           children: [
             Expanded(
               child: Divider(
-                color: colors.borderStrong,
+                color: colors.border,
                 height: 1,
-                thickness: 0.5,
+                thickness: 0.4,
               ),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Text(
                 '分割线',
-                style: ShuYoTextStyles.meta(color: colors.textMuted),
+                style: ShuYoTextStyles.meta(color: mutedChrome, size: 11.5),
               ),
             ),
             Expanded(
               child: Divider(
-                color: colors.borderStrong,
+                color: colors.border,
                 height: 1,
-                thickness: 0.5,
+                thickness: 0.4,
               ),
             ),
           ],
@@ -1486,11 +1553,11 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     }
     final module = entry.module!;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 14, 10),
       child: Row(
         children: [
-          Icon(icon, size: 22, color: colors.textSecondary),
-          const SizedBox(width: 14),
+          Icon(icon, size: 24, color: colors.textSecondary),
+          const SizedBox(width: 16),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1504,19 +1571,33 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                     color: colors.textPrimary,
                     fontSize: 15.5,
                     fontWeight: FontWeight.w500,
-                    height: 1.4,
+                    height: 1.5,
+                    letterSpacing: 0.5,
                   ),
                 ),
                 Text(
                   _moduleSubtitle(module),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: ShuYoTextStyles.meta(color: colors.textTertiary),
+                  style: TextStyle(
+                    color: hasCustomBg
+                        ? colors.textTertiary
+                        : Color.lerp(
+                            colors.textSecondary,
+                            colors.textTertiary,
+                            0.7,
+                          ),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w400,
+                    height: 1.43,
+                    letterSpacing: 0.25,
+                  ),
                 ),
               ],
             ),
           ),
-          Icon(Icons.drag_handle_rounded, color: colors.textMuted),
+          const SizedBox(width: 8),
+          Icon(Icons.drag_handle_rounded, size: 20, color: mutedChrome),
         ],
       ),
     );
@@ -1539,26 +1620,35 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
       controller: _reorderController,
       containerId: zoneId,
       isDropZone: true,
-      child: Container(
-        key: ValueKey('home-column-drop:${column.name}'),
-        height: isEmpty ? 84 : 52,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: isHovered ? colors.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isHovered ? colors.accent : colors.borderStrong,
-            width: isHovered ? 1.5 : 0.8,
-          ),
+      child: CustomPaint(
+        foregroundPainter: _DashedRRectPainter(
+          color: isHovered
+              ? colors.accent.withValues(alpha: 0.75)
+              : colors.border,
+          radius: 12,
+          strokeWidth: isHovered ? 1.2 : 1.0,
         ),
-        child: Text(
-          isHovered
-              ? '松开以在$columnLabel新建卡片'
-              : isEmpty
-                  ? '拖到此处移入$columnLabel'
-                  : '拖到此处在$columnLabel新建卡片',
-          style: ShuYoTextStyles.meta(
-            color: isHovered ? colors.accent : colors.textMuted,
+        child: Container(
+          key: ValueKey('home-column-drop:${column.name}'),
+          height: isEmpty ? 84 : 52,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isHovered
+                ? colors.accentSoft.withValues(alpha: 0.6)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            isHovered
+                ? '松开以在$columnLabel新建卡片'
+                : isEmpty
+                    ? '拖到此处移入$columnLabel'
+                    : '拖到此处在$columnLabel新建卡片',
+            style: ShuYoTextStyles.meta(
+              color: isHovered
+                  ? colors.accent
+                  : _mutedChromeColor(context, alpha: 0.95),
+            ),
           ),
         ),
       ),
@@ -1786,17 +1876,76 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
   }
 }
 
+class _DashedRRectPainter extends CustomPainter {
+  const _DashedRRectPainter({
+    required this.color,
+    required this.radius,
+    this.strokeWidth = 1.0,
+  });
+
+  static const double _dashLength = 5.0;
+  static const double _gapLength = 4.0;
+
+  final Color color;
+  final double radius;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+
+    final inset = strokeWidth / 2;
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(
+        inset,
+        inset,
+        max(0, size.width - strokeWidth),
+        max(0, size.height - strokeWidth),
+      ),
+      Radius.circular(max(0, radius - inset)),
+    );
+    final path = Path()..addRRect(rrect);
+    final dashed = Path();
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final next = min(distance + _dashLength, metric.length);
+        dashed.addPath(metric.extractPath(distance, next), Offset.zero);
+        distance += _dashLength + _gapLength;
+      }
+    }
+    canvas.drawPath(dashed, paint);
+  }
+
+  @override
+  bool shouldRepaint(_DashedRRectPainter oldDelegate) =>
+      color != oldDelegate.color ||
+      radius != oldDelegate.radius ||
+      strokeWidth != oldDelegate.strokeWidth;
+}
+
 class _HomeCard extends StatelessWidget {
   const _HomeCard({
     super.key,
     required this.children,
     this.regular = false,
     this.isEditing = false,
+    this.isEmpty = false,
+    this.isModuleDragActive = false,
+    this.isDropHighlighted = false,
   });
 
   final List<Widget> children;
   final bool regular;
   final bool isEditing;
+  final bool isEmpty;
+  final bool isModuleDragActive;
+  final bool isDropHighlighted;
 
   @override
   Widget build(BuildContext context) {
@@ -1804,29 +1953,79 @@ class _HomeCard extends StatelessWidget {
     final customBackground = CustomBackgroundScope.maybeOf(context);
     final lightCard =
         customBackground == null && colors.brightness == Brightness.light;
-    final surface = customBackground != null
+    final baseSurface = customBackground != null
         ? customBackground.moduleSurface
         : lightCard
             ? const Color(0xFFFFFEFC)
             : colors.surface;
+    final Color surface;
+    if (isEmpty) {
+      surface = isDropHighlighted
+          ? colors.accentSoft.withValues(alpha: 0.45)
+          : customBackground != null
+              ? customBackground.moduleSurface.withValues(alpha: 0.65)
+              : colors.surfaceAlt.withValues(alpha: 0.55);
+    } else {
+      surface = baseSurface;
+    }
+
+    final BorderSide side;
+    if (isEmpty) {
+      side = BorderSide.none;
+    } else if (isDropHighlighted) {
+      side = BorderSide(
+        color: colors.accent.withValues(alpha: 0.45),
+        width: 1.2,
+      );
+    } else if (isModuleDragActive) {
+      side = BorderSide(
+        color: colors.border.withValues(
+          alpha: customBackground != null ? 0.35 : 0.7,
+        ),
+        width: 0.8,
+      );
+    } else {
+      side = BorderSide.none;
+    }
+
+    final margin = isEditing
+        ? (regular
+            ? const EdgeInsets.only(top: 2, bottom: 16)
+            : const EdgeInsets.fromLTRB(10, 2, 10, 12))
+        : (regular
+            ? const EdgeInsets.only(bottom: 16)
+            : const EdgeInsets.symmetric(horizontal: 10, vertical: 8));
+
+    Widget content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+    if (isEmpty) {
+      content = CustomPaint(
+        foregroundPainter: _DashedRRectPainter(
+          color: isDropHighlighted
+              ? colors.accent.withValues(alpha: 0.65)
+              : colors.border.withValues(
+                  alpha: customBackground != null ? 0.55 : 0.9,
+                ),
+          radius: 12,
+          strokeWidth: isDropHighlighted ? 1.2 : 1.0,
+        ),
+        child: content,
+      );
+    }
+
     return Card(
-      margin: regular
-          ? const EdgeInsets.only(bottom: 16)
-          : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      margin: margin,
       color: surface,
-      elevation: lightCard ? 0.5 : 0,
+      elevation: !isEmpty && lightCard ? 0.5 : 0,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: isEditing
-            ? BorderSide(color: colors.borderStrong, width: 0.8)
-            : BorderSide.none,
+        side: side,
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
+      child: content,
     );
   }
 }
