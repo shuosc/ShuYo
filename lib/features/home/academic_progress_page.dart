@@ -208,50 +208,30 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-        final bottomPadding =
-            isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
-        return SafeArea(
-          top: false,
-          bottom: false,
-          child: Container(
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-            decoration: BoxDecoration(
-              color: context.shuyoColors.surface,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(8)),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => Navigator.of(context)
-                        .pop(_ProgressMenuAction.displaySettings),
-                    child: const ListTile(
-                      leading: Icon(Icons.palette_outlined),
-                      title: Text('显示设置'),
-                    ),
-                  ),
-                  ListTile(
-                    leading: _refreshing
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 3),
-                          )
-                        : const Icon(Icons.refresh),
-                    title: const Text('刷新学业信息'),
-                    enabled: !_refreshing,
-                    onTap: () => Navigator.of(context)
-                        .pop(_ProgressMenuAction.refreshProgress),
-                  ),
-                ],
+        return ShuYoSheetSurface(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('显示设置'),
+                onTap: () => Navigator.of(context)
+                    .pop(_ProgressMenuAction.displaySettings),
               ),
-            ),
+              ListTile(
+                leading: _refreshing
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      )
+                    : const Icon(Icons.refresh),
+                title: const Text('刷新学业信息'),
+                enabled: !_refreshing,
+                onTap: () => Navigator.of(context)
+                    .pop(_ProgressMenuAction.refreshProgress),
+              ),
+            ],
           ),
         );
       },
@@ -1172,77 +1152,55 @@ class _ProgressDisplaySettingsSheetState
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-    final bottomPadding =
-        isForm ? 0.0 : MediaQuery.of(context).viewPadding.bottom;
-    return SafeArea(
-      top: false,
-      bottom: false,
-      child: Container(
-        width: double.infinity,
-        padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-                child: Text(
-                  '显示设置',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+    return ShuYoSheetSurface(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ShuYoSheetSurface.horizontalPadding,
+              10,
+              ShuYoSheetSurface.horizontalPadding,
+              4,
+            ),
+            child: Text(
+              '显示设置',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 16.5,
+                fontWeight: FontWeight.w600,
               ),
-              Theme(
-                data: Theme.of(context).copyWith(
-                  splashColor: Colors.transparent,
-                  highlightColor: Colors.transparent,
-                ),
-                child: SwitchListTile(
-                  title: const Text('显示绩点'),
-                  value: _showGpa,
-                  overlayColor:
-                      const WidgetStatePropertyAll<Color?>(Colors.transparent),
-                  onChanged: (value) => setState(() => _showGpa = value),
-                ),
-              ),
-              Theme(
-                data: Theme.of(context).copyWith(
-                  splashColor: Colors.transparent,
-                  highlightColor: Colors.transparent,
-                ),
-                child: SwitchListTile(
-                  title: const Text('显示排名'),
-                  value: _showRanking,
-                  overlayColor:
-                      const WidgetStatePropertyAll<Color?>(Colors.transparent),
-                  onChanged: (value) => setState(() => _showRanking = value),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => Navigator.of(context).pop(
-                      (showGpa: _showGpa, showRanking: _showRanking),
-                    ),
-                    child: const Text('完成'),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+          SwitchListTile(
+            title: const Text('显示绩点'),
+            value: _showGpa,
+            onChanged: (value) => setState(() => _showGpa = value),
+          ),
+          SwitchListTile(
+            title: const Text('显示排名'),
+            value: _showRanking,
+            onChanged: (value) => setState(() => _showRanking = value),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ShuYoSheetSurface.horizontalPadding,
+              6,
+              ShuYoSheetSurface.horizontalPadding,
+              4,
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).pop(
+                  (showGpa: _showGpa, showRanking: _showRanking),
+                ),
+                child: const Text('完成'),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

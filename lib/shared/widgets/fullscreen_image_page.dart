@@ -145,45 +145,43 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
       backgroundColor: sheetBackground,
       builder: (context) {
         final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
-        return SafeArea(
-          top: false,
-          bottom: !isForm,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, isForm ? 12 : 4, 16, 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!isForm)
-                  Container(
-                    width: 36,
-                    height: 4,
-                    margin: const EdgeInsets.only(top: 6, bottom: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF7A7A7A),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
+        return ShuYoSheetSurface(
+          backgroundColor: Colors.transparent,
+          topPadding: isForm ? 12 : 4,
+          bottomPadding: 14,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!isForm)
+                Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(top: 6, bottom: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF7A7A7A),
+                    borderRadius: BorderRadius.circular(999),
                   ),
+                ),
+              ListTile(
+                iconColor: actionForeground,
+                textColor: actionForeground,
+                leading: const Icon(Icons.download_outlined),
+                title: Text(urls.length > 1 ? '保存当前图片' : '保存图片'),
+                onTap: () {
+                  Navigator.of(context).pop(_ImageAction.saveCurrent);
+                },
+              ),
+              if (urls.length > 1)
                 ListTile(
                   iconColor: actionForeground,
                   textColor: actionForeground,
-                  leading: const Icon(Icons.download_outlined),
-                  title: Text(urls.length > 1 ? '保存当前图片' : '保存图片'),
+                  leading: const Icon(Icons.collections_outlined),
+                  title: Text('保存全部图片（${urls.length}）'),
                   onTap: () {
-                    Navigator.of(context).pop(_ImageAction.saveCurrent);
+                    Navigator.of(context).pop(_ImageAction.saveAll);
                   },
                 ),
-                if (urls.length > 1)
-                  ListTile(
-                    iconColor: actionForeground,
-                    textColor: actionForeground,
-                    leading: const Icon(Icons.collections_outlined),
-                    title: Text('保存全部图片（${urls.length}）'),
-                    onTap: () {
-                      Navigator.of(context).pop(_ImageAction.saveAll);
-                    },
-                  ),
-              ],
-            ),
+            ],
           ),
         );
       },
