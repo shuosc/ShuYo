@@ -70,12 +70,12 @@ void main() {
     expect(find.textContaining('通过 WebVPN 访问空教室失败'), findsOneWidget);
     expect(find.textContaining('开启 WebVPN'), findsNothing);
     expect(find.text('尝试直连'), findsOneWidget);
-    expect(find.text('重试WebVPN'), findsOneWidget);
+    expect(find.text('重试 WebVPN'), findsOneWidget);
     expect(find.textContaining('会关闭全局WebVPN'), findsNothing);
     expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
     await tester.ensureVisible(_button('尝试直连'));
     expect(tester.getRect(_button('尝试直连')).right,
-        lessThan(tester.getRect(_button('重试WebVPN')).left));
+        lessThan(tester.getRect(_button('重试 WebVPN')).left));
     expect(tester.takeException(), isNull);
   });
 
@@ -93,7 +93,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('通过 WebVPN 访问空教室失败'), findsOneWidget);
-    expect(find.text('重试WebVPN'), findsOneWidget);
+    expect(find.text('重试 WebVPN'), findsOneWidget);
     expect(find.textContaining('开启 WebVPN'), findsNothing);
     expect(ClassroomUrlResolver.usesWebVpn, isFalse);
   });
@@ -106,7 +106,7 @@ void main() {
     await _open(tester, repository);
     expect(find.text('重试'), findsOneWidget);
     expect(find.text('尝试直连'), findsNothing);
-    expect(find.text('重试WebVPN'), findsNothing);
+    expect(find.text('重试 WebVPN'), findsNothing);
   });
 
   testWidgets(
@@ -128,12 +128,12 @@ void main() {
     expect(find.text('空教室加载失败'), findsOneWidget);
 
     await tester.tap(_button('尝试直连'));
-    await tester.tap(_button('重试WebVPN'));
+    await tester.tap(_button('重试 WebVPN'));
     await tester.pump();
     expect(settingChanges, 1);
     expect(repository.loadModes, [ClassroomAccessMode.webVpn]);
     expect(tester.widget<ButtonStyleButton>(_button('尝试直连')).onPressed, isNull);
-    expect(tester.widget<ButtonStyleButton>(_button('重试WebVPN')).onPressed,
+    expect(tester.widget<ButtonStyleButton>(_button('重试 WebVPN')).onPressed,
         isNull);
     expect(
         find.descendant(
@@ -181,7 +181,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('空教室加载失败'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
-    expect(find.text('重试WebVPN'), findsNothing);
+    expect(find.text('重试 WebVPN'), findsNothing);
     expect(ClassroomUrlResolver.usesWebVpn, isFalse);
     await tester.tap(_button('重试'));
     await tester.pumpAndSettle();
@@ -205,7 +205,7 @@ void main() {
     expect(repository.loadModes, [ClassroomAccessMode.webVpn]);
     expect(
         tester.widget<ButtonStyleButton>(_button('尝试直连')).onPressed, isNotNull);
-    expect(find.text('重试WebVPN'), findsOneWidget);
+    expect(find.text('重试 WebVPN'), findsOneWidget);
   });
 
   testWidgets(
@@ -244,7 +244,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.loadModes,
         [ClassroomAccessMode.webVpn, ClassroomAccessMode.webVpn]);
-    expect(find.text('重试WebVPN'), findsOneWidget);
+    expect(find.text('重试 WebVPN'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -263,7 +263,7 @@ void main() {
     expect(repository.searchModes,
         [ClassroomAccessMode.webVpn, ClassroomAccessMode.direct]);
     expect(find.text('重试'), findsOneWidget);
-    expect(find.text('重试WebVPN'), findsNothing);
+    expect(find.text('重试 WebVPN'), findsNothing);
     await tester.ensureVisible(_button('重试'));
     await tester.tap(_button('重试'));
     await tester.pumpAndSettle();
@@ -280,15 +280,15 @@ void main() {
         ? Future.error(TimeoutException('gateway timeout'))
         : pending.future;
     await _open(tester, repository);
-    await tester.ensureVisible(_button('重试WebVPN'));
-    await tester.tap(_button('重试WebVPN'));
+    await tester.ensureVisible(_button('重试 WebVPN'));
+    await tester.tap(_button('重试 WebVPN'));
     await tester.pump();
     expect(tester.widget<ButtonStyleButton>(_button('尝试直连')).onPressed, isNull);
-    expect(tester.widget<ButtonStyleButton>(_button('重试WebVPN')).onPressed,
+    expect(tester.widget<ButtonStyleButton>(_button('重试 WebVPN')).onPressed,
         isNull);
     expect(
         find.descendant(
-            of: _button('重试WebVPN'),
+            of: _button('重试 WebVPN'),
             matching: find.byType(CircularProgressIndicator)),
         findsOneWidget);
     expect(repository.searchModes,
@@ -316,7 +316,7 @@ void main() {
       expect(recoveries, 1);
       expect(find.textContaining('需要重新登录'), findsNothing);
       expect(find.text('尝试直连'), findsOneWidget);
-      expect(find.text('重试WebVPN'), findsOneWidget);
+      expect(find.text('重试 WebVPN'), findsOneWidget);
     });
   }
 
@@ -327,9 +327,9 @@ void main() {
       ..onSearch = (_, __) async => throw const ClassroomWebVpnAuthException();
     await _open(tester, repository,
         recover: (_) async => WebVpnRecoveryOutcome.needsAuthentication);
-    expect(find.text('恢复WebVPN登录'), findsOneWidget);
+    expect(find.text('恢复 WebVPN 登录'), findsOneWidget);
     expect(find.text('尝试直连'), findsNothing);
-    expect(find.text('重试WebVPN'), findsNothing);
+    expect(find.text('重试 WebVPN'), findsNothing);
   });
 
   for (final fresh in [true, false]) {
@@ -373,9 +373,9 @@ void main() {
     final repository = _RoutingRepository(hasSnapshot: false)
       ..onLoad = (_) async => throw TimeoutException('gateway timeout');
     await _open(tester, repository, textScale: 2);
-    await tester.ensureVisible(_button('重试WebVPN'));
+    await tester.ensureVisible(_button('重试 WebVPN'));
     final direct = tester.getRect(_button('尝试直连'));
-    final retry = tester.getRect(_button('重试WebVPN'));
+    final retry = tester.getRect(_button('重试 WebVPN'));
     expect(direct.bottom, lessThan(retry.top));
     expect(direct.left, closeTo(retry.left, 1));
     expect(direct.right, lessThanOrEqualTo(320));

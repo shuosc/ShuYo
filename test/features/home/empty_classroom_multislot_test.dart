@@ -464,7 +464,7 @@ void main() {
     await _tap(tester, fullDay);
     expect(find.text('线性代数'), findsOneWidget);
 
-    await _tap(tester, find.byTooltip('清除搜索'));
+    await _tap(tester, find.byTooltip('清空搜索'));
     await _tap(tester, selectedSections);
     await _tap(tester, find.widgetWithText(FilterChip, '仅看有安排'));
     expect(find.text('GA101'), findsNothing);
@@ -532,7 +532,7 @@ void main() {
     await _tap(tester, find.text('教室安排'));
     expect(find.text('高等数学（上）'), findsOneWidget);
     expect(tester.widget<ChoiceChip>(selectedSections).selected, isTrue);
-    await _tap(tester, find.byTooltip('清除搜索'));
+    await _tap(tester, find.byTooltip('清空搜索'));
     expect(buildingField().initialValue, _building.id);
     expect(find.text('大学英语'), findsOneWidget);
     expect(find.text('B101'), findsNothing);
@@ -550,7 +550,7 @@ void main() {
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-    await _tap(tester, find.byTooltip('清除搜索'));
+    await _tap(tester, find.byTooltip('清空搜索'));
     other.complete(_otherSchedule);
     await tester.pumpAndSettle();
     expect(find.text('GA楼'), findsOneWidget);

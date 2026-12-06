@@ -54,7 +54,7 @@ void main() {
     await tester.tap(find.text('尝试直连'));
     await tester.pumpAndSettle();
     expect(find.text('重试'), findsOneWidget);
-    expect(find.text('重试WebVPN'), findsNothing);
+    expect(find.text('重试 WebVPN'), findsNothing);
     expect(ClassroomUrlResolver.usesWebVpn, isFalse);
     expect(OtpUrlResolver.usesWebVpn, isFalse);
     expect(
@@ -78,7 +78,7 @@ void main() {
     await _tapClassroom(tester);
     await tester.pumpAndSettle();
     expect(find.text('重试'), findsOneWidget);
-    expect(find.text('重试WebVPN'), findsNothing);
+    expect(find.text('重试 WebVPN'), findsNothing);
     expect(account.recoveries, 1);
 
     await tester.pumpWidget(const SizedBox.shrink());

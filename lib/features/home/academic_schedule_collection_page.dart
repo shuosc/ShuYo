@@ -10,6 +10,7 @@ import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/time_format.dart';
+import '../../shared/user_error_message.dart';
 
 const scheduleManagerSelection = 'manage-schedules';
 
@@ -288,7 +289,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
   Future<void> _update(AcademicScheduleRecord record) async {
     if (_busy.contains(record.key)) return;
     if (record.locallyEdited &&
-        !await _confirm('更新这一学期', '更新将覆盖 ${record.displayName} 的本地修改。')) {
+        !await _confirm('更新这一学期', '更新将覆盖 ${record.displayName} 的本地修改')) {
       return;
     }
     if (!mounted) return;
@@ -317,7 +318,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
     } on AcademicAuthException {
       _message('教务登录恢复后仍无法同步，请稍后重试');
     } on Object catch (error) {
-      _message(error.toString());
+      _message(UserErrorMessage.format(error, fallback: '课表更新失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _busy.remove(record.key));
       await _load();
@@ -377,9 +378,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
     } on AcademicNoScheduleException {
       _message('该学期暂无课表，可以选择其他学期');
     } on AcademicAuthException {
-      _message('研究生系统登录恢复后仍无法同步，请重新登录后再试');
+      _message('研究生系统登录恢复后仍无法同步，请重新登录后重试');
     } on Object catch (error) {
-      _message(error.toString());
+      _message(UserErrorMessage.format(error, fallback: '学期导入失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _selectingTerm = false);
     }
@@ -416,7 +417,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
     } on AcademicAuthException {
       // Authentication is handled by the existing session recovery flow.
     } on Object catch (error) {
-      _message(error.toString());
+      _message(UserErrorMessage.format(error, fallback: '课表查找失败，请稍后重试'));
     } finally {
       if (mounted) {
         setState(() => _discovering = false);
@@ -689,8 +690,8 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
                   Padding(
                       padding: const EdgeInsets.all(20),
                       child: Text(selectTerm
-                          ? '尚未保存课表，可以选择有课的学期导入。'
-                          : '尚未发现课表，可点击上方按钮查找。')),
+                          ? '尚未保存课表，可以选择有课的学期导入'
+                          : '尚未发现课表，可点击上方按钮查找')),
                 ...rows,
                 if (failed.isNotEmpty) ...[
                   const Padding(

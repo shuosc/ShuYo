@@ -206,7 +206,7 @@ class _OtpTokenPageState extends State<OtpTokenPage>
         await widget.onWebVpnExpired?.call();
       }
     } on Object {
-      if (mounted && interactive) _showSnack('暂时无法恢复登录，请稍后重试。');
+      if (mounted && interactive) _showSnack('暂时无法恢复登录，请稍后重试');
     } finally {
       _recoveringAuthentication = false;
       if (mounted) {
@@ -230,10 +230,10 @@ class _OtpTokenPageState extends State<OtpTokenPage>
   }
 
   String _messageFor(OtpTokenException? error) {
-    if (error == null) return '动态口令加载失败，请稍后重试。';
+    if (error == null) return '动态口令加载失败，请稍后重试';
     return switch (error.code) {
-      OtpTokenException.sessionNotReused => '登录已失效，请重新登录。',
-      OtpTokenException.webVpnLoginRequired => 'WebVPN 连接已失效，请在账号管理里恢复后重试。',
+      OtpTokenException.sessionNotReused => '登录已失效，请重新登录',
+      OtpTokenException.webVpnLoginRequired => 'WebVPN 登录已失效，请在账号管理中恢复后重试',
       _ => error.message,
     };
   }
@@ -314,7 +314,7 @@ class _OtpTokenPageState extends State<OtpTokenPage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(error == null ? '登录已失效，请重新登录。' : _messageFor(error),
+              Text(error == null ? '登录已失效，请重新登录' : _messageFor(error),
                   textAlign: TextAlign.center),
               const SizedBox(height: 12),
               TextButton(

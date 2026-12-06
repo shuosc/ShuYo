@@ -625,7 +625,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                   ? '重新登录'
                   : '立即登录',
       content: widget.isAcademicLoginCompleting
-          ? '正在获取课表...'
+          ? '正在获取课表…'
           : widget.hasAcademicAccount
               ? _greeting()
               : widget.academicSessionExpired
@@ -1580,7 +1580,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         HomeModule.emptyClassroom => '查看可用教室',
         HomeModule.libraryBooking => '预约场馆座位',
         HomeModule.campusMap => '查找校园地点',
-        HomeModule.otp => '查看并复制 OTP 令牌',
+        HomeModule.otp => '查看并复制 6 位动态口令',
       };
 
   Widget _moduleRow(BuildContext context, HomeModule module) {

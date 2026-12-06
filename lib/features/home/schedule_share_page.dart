@@ -14,6 +14,7 @@ import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
+import '../../shared/user_error_message.dart';
 import '../settings/student_identity_page.dart';
 import 'academic_schedule_page.dart';
 
@@ -193,8 +194,8 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     if (service == null || !await service.ensureForProtectedAction()) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('请先完成身份验证'),
-        action: SnackBarAction(label: '去验证', onPressed: _openIdentity),
+        content: const Text('请先完成身份认证'),
+        action: SnackBarAction(label: '去认证', onPressed: _openIdentity),
       ));
       return;
     }
@@ -211,7 +212,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                 child: const Text('取消')),
             FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('确认')),
+                child: const Text('确定')),
           ],
         ),
       );
@@ -219,7 +220,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     }
     final session = await service.loadLocalSession();
     if (session == null) {
-      _snack('请先完成身份验证');
+      _snack('请先完成身份认证');
       return;
     }
     if (own.term.studentId.isEmpty || own.term.studentId != session.studentId) {
@@ -238,7 +239,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       });
       _snack('分享码已生成');
     } on Object catch (error) {
-      _snack('生成失败：$error');
+      _snack(UserErrorMessage.format(error, fallback: '生成失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -267,11 +268,11 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     try {
       session = await widget.identityService?.checkCurrentSession();
     } on Object catch (error) {
-      _snack('销毁失败：$error');
+      _snack(UserErrorMessage.format(error, fallback: '销毁失败，请稍后重试'));
       return;
     }
     if (session == null) {
-      _snack('请先完成身份验证');
+      _snack('请先完成身份认证');
       return;
     }
     setState(() => _busy = true);
@@ -284,7 +285,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       });
       _snack('已销毁');
     } on Object catch (error) {
-      _snack('销毁失败：$error');
+      _snack(UserErrorMessage.format(error, fallback: '销毁失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -335,7 +336,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('说明'),
-        content: const Text('导入他人课表后可计算出两者共同空闲时间，支持多人比较'),
+        content: const Text('导入他人课表后，可查看共同空闲时间，支持多人比较'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -365,7 +366,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           _imports = [item, ..._imports.where((value) => value.id != item.id)]);
       _snack('已导入');
     } on Object catch (error) {
-      _snack('导入失败：$error');
+      _snack(UserErrorMessage.format(error, fallback: '导入失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -463,7 +464,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
               ]);
         }
       } on Object catch (error) {
-        _snack('重命名失败：$error');
+        _snack(UserErrorMessage.format(error, fallback: '重命名失败，请稍后重试'));
       }
       return;
     }

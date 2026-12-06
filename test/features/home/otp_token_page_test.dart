@@ -247,7 +247,7 @@ void main() {
     await tester.pump();
 
     expect(loginRequests, 1);
-    expect(find.text('登录已失效，请重新登录。'), findsOneWidget);
+    expect(find.text('登录已失效，请重新登录'), findsOneWidget);
     expect(find.text('复制口令'), findsNothing);
     expect(find.text('重试'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -276,7 +276,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('WebVPN 连接已失效，请在账号管理里恢复后重试。'), findsOneWidget);
+    expect(find.text('WebVPN 登录已失效，请在账号管理中恢复后重试'), findsOneWidget);
     expect(recoveries, 1);
   });
 

@@ -607,7 +607,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
       if (mounted) setState(() => _openingRecharge = false);
     }
     if (!opened && mounted) {
-      _showSnack('无法打开企业微信，请安装企业微信后在工作台打开“校园卡”');
+      _showSnack('无法打开企业微信，请安装企业微信后在工作台打开「校园卡」');
     }
   }
 
@@ -622,8 +622,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('校园卡信息说明'),
-        content:
-            Text(widget.isDemo ? '余额和消费记录均为演示数据。' : '数据由学校信息门户提供，可能存在同步延迟。'),
+        content: Text(widget.isDemo ? '余额和消费记录均为演示数据' : '数据由学校信息门户提供，可能存在同步延迟'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -799,7 +798,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 28),
                                   child: Text(
-                                    '近一年暂无记录，可前往历史记录选择其他日期。',
+                                    '近一年暂无记录，可前往历史记录选择其他日期',
                                     style:
                                         TextStyle(color: colors.textSecondary),
                                   ),
@@ -873,7 +872,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 28),
                             child: Text(
-                              '近一年暂无记录，可前往历史记录选择其他日期。',
+                              '近一年暂无记录，可前往历史记录选择其他日期',
                               style: TextStyle(color: colors.textSecondary),
                             ),
                           ),

@@ -348,7 +348,7 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
         if (!canRecover()) rethrow;
         if (_webVpnServiceUnavailable) {
           throw const ClassroomApiException(
-            '暂时无法连接WebVPN，请稍后重试',
+            '暂时无法连接 WebVPN，请稍后重试',
             accessMode: ClassroomAccessMode.webVpn,
           );
         }
@@ -370,12 +370,12 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
             rethrow;
           case WebVpnRecoveryOutcome.unavailable:
             throw const ClassroomApiException(
-              '暂时无法连接WebVPN，请稍后重试',
+              '暂时无法连接 WebVPN，请稍后重试',
               accessMode: ClassroomAccessMode.webVpn,
             );
           case WebVpnRecoveryOutcome.businessFailure:
             throw const ClassroomApiException(
-              'WebVPN会话恢复失败，请稍后重试',
+              'WebVPN 登录恢复失败，请稍后重试',
               accessMode: ClassroomAccessMode.webVpn,
             );
         }
@@ -709,9 +709,9 @@ class _ClassroomFailureActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final busy = retryingMode != null;
     final retryLabel = needsAuthentication
-        ? '恢复WebVPN登录'
+        ? '恢复 WebVPN 登录'
         : accessMode == ClassroomAccessMode.webVpn
-            ? '重试WebVPN'
+            ? '重试 WebVPN'
             : '重试';
     final retry = FilledButton.icon(
       onPressed: busy ? null : onRetry,
@@ -743,7 +743,7 @@ class _ClassroomFailureActions extends StatelessWidget {
         return width;
       }
 
-      final requiredWidth = buttonWidth('尝试直连') + buttonWidth('重试WebVPN') + 12;
+      final requiredWidth = buttonWidth('尝试直连') + buttonWidth('重试 WebVPN') + 12;
       if (constraints.maxWidth < requiredWidth) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

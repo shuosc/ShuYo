@@ -282,7 +282,7 @@ void main() {
     service.requests.single.complete(const []);
     await tester.pumpAndSettle();
 
-    expect(find.text('所选日期内暂无记录，可切换日期查询。'), findsOneWidget);
+    expect(find.text('所选日期内暂无记录，可切换日期查询'), findsOneWidget);
     expect(find.text('继续查看更早记录'), findsNothing);
     expect(service.requests, hasLength(1));
     expect(_appBarProgress(), findsNothing);
