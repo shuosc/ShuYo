@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../../core/wecom_constants.dart';
 import 'academic_native_auth_service.dart';
 import 'http_timeout.dart';
@@ -115,10 +116,11 @@ class WeComRedeemResult {
 }
 
 /// 企业微信扫码登录错误。
-class WeComAuthException implements Exception {
+class WeComAuthException implements UserFacingException {
   const WeComAuthException(this.code, this.message);
 
   final String code;
+  @override
   final String message;
 
   @override
@@ -329,15 +331,10 @@ class WeComAuthService {
     if (statusCode < 300 ||
         statusCode >= 400 ||
         location?.contains('wecomAuthFailed') == true) {
-      final text = await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(HttpTimeout.normal);
-      throw WeComAuthException(
+      await response.drain<void>().timeout(HttpTimeout.normal);
+      throw const WeComAuthException(
         'redeemFailed',
-        text.contains('badRequestParams')
-            ? '企业微信授权失败，请重新尝试'
-            : '企业微信授权失败（HTTP $statusCode）',
+        '企业微信授权失败，请稍后重试',
       );
     }
     final parsed = location == null ? null : Uri.tryParse(location);
@@ -365,7 +362,7 @@ class WeComAuthService {
     if (target.kind == WeComOAuthTargetKind.webVpn) {
       throw const WeComAuthException(
         'webVpnRequiresFinish',
-        'WebVPN 需要完成专用授权握手',
+        '请通过 WebVPN 登录流程完成授权',
       );
     }
     _debug('authorizeTarget begin client=${target.clientName}');
@@ -388,14 +385,14 @@ class WeComAuthService {
     if (statusCode < 300 || statusCode >= 400 || location == null) {
       throw WeComAuthException(
         'authorizeFailed',
-        'SSO 未返回 ${target.clientName} 的授权地址（HTTP $statusCode）',
+        '${target.clientName}授权失败，请稍后重试',
       );
     }
     // 会话未被复用时会跳回登录页，说明 SHU_OAUTH2 没有生效。
     if (location.contains(WeComConstants.loginPathMarker)) {
       throw const WeComAuthException(
         'sessionNotReused',
-        '企业微信会话未能复用，请重新登录',
+        '企业微信登录已失效，请重新登录',
       );
     }
     final callbackUri = uri.resolve(location);
@@ -406,13 +403,13 @@ class WeComAuthService {
             callbackUri.queryParametersAll['state']?.length != 1)) {
       throw const WeComAuthException(
         'authorizationStateMismatch',
-        '统一认证授权状态校验失败',
+        '统一认证状态校验失败，请重新登录',
       );
     }
     if (callbackUri.queryParameters['code']?.isNotEmpty != true) {
       throw const WeComAuthException(
         'authorizationCodeMissing',
-        '统一认证未返回可用的授权码',
+        '统一认证授权失败，请重新登录',
       );
     }
     _debug('authorizeTarget ok location=${describeUrlForLog(callbackUri)}');
@@ -460,7 +457,7 @@ class WeComAuthService {
     if (loginUrl == null || loginUrl.isEmpty) {
       throw const WeComAuthException(
         'webVpnLoginUrlMissing',
-        'WebVPN 未返回统一认证地址',
+        'WebVPN 登录启动异常，请稍后重试',
       );
     }
     final authorizeUri = directWebVpnAuthorizeUri(loginUrl);
@@ -474,15 +471,15 @@ class WeComAuthService {
         authorizeResponse.headers.value(HttpHeaders.locationHeader);
     await authorizeResponse.drain<void>().timeout(HttpTimeout.normal);
     if (authorizeStatus < 300 || authorizeStatus >= 400 || location == null) {
-      throw WeComAuthException(
+      throw const WeComAuthException(
         'webVpnAuthorizeFailed',
-        'SSO 未返回 WebVPN 授权码（HTTP $authorizeStatus）',
+        'WebVPN 登录授权失败，请稍后重试',
       );
     }
     if (location.contains(WeComConstants.loginPathMarker)) {
       throw const WeComAuthException(
         'sessionNotReused',
-        '企业微信会话未能完成 WebVPN 授权，请重新登录',
+        '企业微信登录未能完成 WebVPN 授权，请重新登录',
       );
     }
     final callbackUri = authorizeUri.resolve(location);
@@ -492,7 +489,7 @@ class WeComAuthService {
     if (code == null || code.isEmpty || callbackState != state) {
       throw const WeComAuthException(
         'webVpnCallbackMismatch',
-        'WebVPN 授权回调校验失败，请重新尝试',
+        'WebVPN 登录授权校验失败，请稍后重试',
       );
     }
 
@@ -529,7 +526,7 @@ class WeComAuthService {
         userId.toString() == '0') {
       throw const WeComAuthException(
         'webVpnUserInfoMissing',
-        'WebVPN 未能确认登录身份，请重新尝试',
+        '未能确认 WebVPN 登录身份，请稍后重试',
       );
     }
     if (user is Map &&
@@ -538,7 +535,7 @@ class WeComAuthService {
             user['needToBindLocalAccount'] == true)) {
       throw const WeComAuthException(
         'webVpnActionRequired',
-        'WebVPN 要求完成额外验证或账户操作，请暂时使用账密登录',
+        'WebVPN 需要完成额外验证，请暂时使用学号密码登录',
       );
     }
 
@@ -549,7 +546,7 @@ class WeComAuthService {
     )) {
       throw const WeComAuthException(
         'webVpnTokenMissing',
-        'WebVPN 已认证但未返回服务会话，请重试',
+        'WebVPN 登录未完成，请重试',
       );
     }
     _debug('webvpn ok userIdPresent=true '
@@ -624,7 +621,7 @@ class WeComAuthService {
     if (uri == null || uri.scheme != 'https') {
       throw const WeComAuthException(
         'unsafeWebVpnAuthorizeUrl',
-        'WebVPN 返回了不安全的授权地址',
+        'WebVPN 授权地址异常，已取消登录',
       );
     }
     if (uri.host == WeComConstants.webVpnNewssoProxyHost) {
@@ -633,7 +630,7 @@ class WeComAuthService {
     if (uri.host == Uri.parse(WeComConstants.ssoBase).host) return uri;
     throw const WeComAuthException(
       'unexpectedWebVpnAuthorizeHost',
-      'WebVPN 返回了未预期的授权地址',
+      'WebVPN 授权地址异常，已取消登录',
     );
   }
 
@@ -665,7 +662,7 @@ class WeComAuthService {
     if (uri.scheme != 'https' || uri.host != portal.host) {
       throw const WeComAuthException(
         'unsafeWebVpnApiUrl',
-        'WebVPN 接口地址不安全',
+        'WebVPN 服务地址异常，已取消登录',
       );
     }
     final request = await _client.openUrl(method, uri).timeout(
@@ -695,9 +692,9 @@ class WeComAuthService {
       if (value is! Map) throw const FormatException();
       decoded = value.map((key, value) => MapEntry(key.toString(), value));
     } on Object {
-      throw WeComAuthException(
+      throw const WeComAuthException(
         'invalidWebVpnResponse',
-        'WebVPN 返回了无法识别的内容（HTTP ${response.statusCode}）',
+        'WebVPN 响应异常，请稍后重试',
       );
     }
     _debug('webvpn response method=$method path=${uri.path} '
@@ -708,7 +705,7 @@ class WeComAuthService {
         'webVpnHttpError',
         _webVpnApiMessage(
           decoded,
-          'WebVPN 服务请求失败（HTTP ${response.statusCode}）',
+          'WebVPN 服务请求失败，请稍后重试',
         ),
       );
     }
@@ -739,7 +736,7 @@ class WeComAuthService {
         uri.queryParameters['state'] != state) {
       throw const WeComAuthException(
         'unexpectedWebVpnAuthorizeParams',
-        'WebVPN 返回了未预期的授权参数',
+        'WebVPN 授权参数异常，请稍后重试',
       );
     }
   }
@@ -911,7 +908,7 @@ class WeComAuthService {
     if (uri.scheme != 'https' || uri.host.isEmpty) {
       throw const WeComAuthException(
         'unsafeRedirect',
-        '企业微信授权返回了不安全的跳转地址',
+        '企业微信跳转地址异常，已取消登录',
       );
     }
     final expected = Uri.parse(expectedRedirect);
@@ -920,7 +917,7 @@ class WeComAuthService {
           'expected=${expected.host}${expected.path}');
       throw const WeComAuthException(
         'unexpectedRedirect',
-        '企业微信授权返回了未预期的跳转地址',
+        '企业微信跳转地址异常，已取消登录',
       );
     }
   }

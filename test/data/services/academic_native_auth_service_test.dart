@@ -76,7 +76,7 @@ void main() {
   test('sendError explains the rate limit and alternate method', () {
     expect(
       AcademicNativeAuthService.messageForCode('sendError'),
-      '验证码发送过于频繁，请切换验证方式或稍后再试',
+      '验证码发送过于频繁，请切换验证方式或稍后重试',
     );
   });
 

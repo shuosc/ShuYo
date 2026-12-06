@@ -13,7 +13,7 @@ class AcademicRankingParser {
   }) {
     final decoded = jsonDecode(body);
     if (decoded is! JsonMap || decoded['items'] is! List) {
-      throw const FormatException('教务系统返回了无法识别的排名数据');
+      throw const FormatException('排名数据异常，请稍后重试');
     }
     final items = (decoded['items'] as List).whereType<JsonMap>().toList();
     final matches = expectedStudentId.isEmpty
@@ -22,7 +22,7 @@ class AcademicRankingParser {
             return _studentId(item) == expectedStudentId;
           }).toList();
     if (items.isNotEmpty && matches.isEmpty) {
-      throw const FormatException('教务系统返回的排名与当前学号不一致');
+      throw const FormatException('排名信息与当前学号不一致');
     }
     matches.sort((a, b) => _sortKey(b).compareTo(_sortKey(a)));
     final item = matches.isEmpty ? const <String, dynamic>{} : matches.first;

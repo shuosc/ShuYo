@@ -267,7 +267,7 @@ class RateQuestion {
           ? (required ? '必答' : '可跳过')
           : [
               multiple ? '可多选' : '单选',
-              if (multiple && maxSelections != null) '最多$maxSelections项',
+              if (multiple && maxSelections != null) '最多 $maxSelections 项',
               required ? '必答' : '可跳过',
             ].join('，'));
 
@@ -606,15 +606,15 @@ class RateReviewDraft {
       final allowed = question.options.map((option) => option.key).toSet();
       final String? message;
       if (question.required && selected.isEmpty) {
-        message = '请回答“${question.title}”';
+        message = '请回答「${question.title}」';
       } else if (!question.multiple && selected.length > 1) {
-        message = '“${question.title}”只能选择一项';
+        message = '「${question.title}」只能选择一项';
       } else if (question.multiple &&
           limit != null &&
           selected.length > limit) {
-        message = '“${question.title}”最多选择$limit项';
+        message = '「${question.title}」最多选择 $limit 项';
       } else if (selected.any((key) => !allowed.contains(key))) {
-        message = '“${question.title}”包含无效选项，请重新选择';
+        message = '「${question.title}」包含无效选项，请重新选择';
       } else {
         message = null;
       }

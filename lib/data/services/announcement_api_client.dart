@@ -7,24 +7,20 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/announcement.dart';
 import '../models/announcement_source.dart';
 import 'http_timeout.dart';
 
-class AnnouncementApiException implements Exception {
+class AnnouncementApiException implements UserFacingException {
   const AnnouncementApiException(this.message, {this.statusCode});
 
+  @override
   final String message;
   final int? statusCode;
 
   @override
-  String toString() {
-    final code = statusCode;
-    if (code == null) {
-      return message;
-    }
-    return '$message ($code)';
-  }
+  String toString() => message;
 }
 
 class AnnouncementApiClient {
@@ -114,7 +110,7 @@ class AnnouncementApiClient {
           baseUrl: pageUrl, source: source, column: column);
       if (pageItems.isEmpty) {
         if (found.isEmpty) {
-          throw const AnnouncementApiException('公告页面结构已变化，请稍后再试');
+          throw const AnnouncementApiException('公告页面内容异常，请稍后重试');
         }
         break;
       }
@@ -380,7 +376,7 @@ class AnnouncementApiClient {
           'user-agent': ClientUserAgent.mobileBrowser,
         },
       ),
-      message: '通知公告请求超时，请稍后再试',
+      message: '通知公告请求超时，请稍后重试',
     );
     _ensureSuccess(response);
     return response;
@@ -628,7 +624,7 @@ class AnnouncementApiClient {
   void _ensureSuccess(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AnnouncementApiException(
-        '通知公告请求失败',
+        '通知公告请求失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }

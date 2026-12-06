@@ -67,8 +67,8 @@ void main() {
       ..onSearch = (_, __) async => throw TimeoutException('gateway timeout');
     await _open(tester, repository);
 
-    expect(find.textContaining('通过WebVPN连接空教室失败'), findsOneWidget);
-    expect(find.textContaining('开启WebVPN'), findsNothing);
+    expect(find.textContaining('通过 WebVPN 访问空教室失败'), findsOneWidget);
+    expect(find.textContaining('开启 WebVPN'), findsNothing);
     expect(find.text('尝试直连'), findsOneWidget);
     expect(find.text('重试WebVPN'), findsOneWidget);
     expect(find.textContaining('会关闭全局WebVPN'), findsNothing);
@@ -92,9 +92,9 @@ void main() {
     pending.completeError(TimeoutException('late gateway timeout'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('通过WebVPN连接空教室失败'), findsOneWidget);
+    expect(find.textContaining('通过 WebVPN 访问空教室失败'), findsOneWidget);
     expect(find.text('重试WebVPN'), findsOneWidget);
-    expect(find.textContaining('开启WebVPN'), findsNothing);
+    expect(find.textContaining('开启 WebVPN'), findsNothing);
     expect(ClassroomUrlResolver.usesWebVpn, isFalse);
   });
 
@@ -356,7 +356,7 @@ void main() {
           reason: 'gateway_unavailable',
         ),
       );
-      expect(find.textContaining('当前WebVPN服务不可用'),
+      expect(find.textContaining('WebVPN 服务暂时不可用'),
           fresh ? findsOneWidget : findsNothing);
       expect(recoveries, fresh ? 0 : 1);
       expect(find.text('尝试直连'), findsOneWidget);

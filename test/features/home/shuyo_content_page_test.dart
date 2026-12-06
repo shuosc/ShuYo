@@ -53,7 +53,7 @@ void main() {
     await expectLater(
       repository.load(ShuyoContentKind.tips),
       throwsA(isA<ShuyoContentException>()
-          .having((error) => error.message, 'message', contains('暂未提供'))),
+          .having((error) => error.message, 'message', contains('暂时无法获取内容列表'))),
     );
   });
 

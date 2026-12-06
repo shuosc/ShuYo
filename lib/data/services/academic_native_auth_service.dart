@@ -8,6 +8,7 @@ import 'package:pointycastle/export.dart';
 
 import '../../core/academic_url_resolver.dart';
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../../core/wecom_constants.dart';
 import 'academic_auth_service.dart';
 import 'academic_account_store.dart';
@@ -48,9 +49,10 @@ class GraduateWeComChallenge {
   final String _oauthState;
 }
 
-class AcademicNativeAuthException implements Exception {
+class AcademicNativeAuthException implements UserFacingException {
   const AcademicNativeAuthException(this.code, this.message);
   final String code;
+  @override
   final String message;
 
   @override
@@ -336,7 +338,7 @@ class AcademicNativeAuthService {
       if (methods.isEmpty) {
         throw const AcademicNativeAuthException(
           'noTwoStepMethod',
-          '学校未返回可用的验证方式',
+          '暂时无法获取验证方式，请稍后重试',
         );
       }
       return AcademicLoginResult(
@@ -347,7 +349,7 @@ class AcademicNativeAuthService {
     final callbackUri = _ssoRedirect(
       response,
       loginUri,
-      '登录成功，但学校未返回授权地址',
+      '登录授权异常，请重试',
     );
     _clearChallenge();
     return AcademicLoginResult(callbackUri: callbackUri);
@@ -405,7 +407,7 @@ class AcademicNativeAuthService {
     final callbackUri = _ssoRedirect(
       response,
       loginUri,
-      '验证成功，但学校未返回授权地址',
+      '验证后授权异常，请重试',
     );
     _clearChallenge();
     return callbackUri;
@@ -502,7 +504,7 @@ class AcademicNativeAuthService {
             oauthState!.single.isEmpty) {
           throw const AcademicNativeAuthException(
             'graduateWeComContextMissing',
-            '未能取得研究生系统的企业微信授权入口',
+            '暂时无法启动研究生系统企业微信登录，请稍后重试',
           );
         }
         _validateUri(callback);
@@ -564,7 +566,7 @@ class AcademicNativeAuthService {
 
   static const _invalidGraduateWeComRedirect = AcademicNativeAuthException(
     'graduateWeComRedirectInvalid',
-    '企业微信未返回本次研究生系统的授权，请重新扫码',
+    '未获取到研究生系统登录授权，请重新扫码',
   );
 
   bool _matchesGraduateAuthorization(
@@ -607,7 +609,7 @@ class AcademicNativeAuthService {
         }
         throw const AcademicNativeAuthException(
           'academicAccountMissing',
-          '未能确认本科生系统的登录账号，请重新登录',
+          '未能确认本科生系统账户，请重新登录',
         );
       case _NativeAuthTarget.graduate:
         return _readGraduateAccount();
@@ -657,7 +659,7 @@ class AcademicNativeAuthService {
     }
     throw const AcademicNativeAuthException(
       'graduateAccountMissing',
-      '未能确认研究生系统的登录账号，请重新登录',
+      '未能确认研究生系统账户，请重新登录',
     );
   }
 
@@ -753,12 +755,12 @@ class AcademicNativeAuthService {
       }
       throw const AcademicNativeAuthException(
         'graduateSessionUnavailable',
-        '未能确认研究生系统会话，请稍后重试',
+        '研究生系统登录状态异常，请稍后重试',
       );
     }
     throw const AcademicNativeAuthException(
       'tooManyRedirects',
-      '研究生系统登录跳转次数过多',
+      '研究生系统登录跳转异常，请稍后重试',
     );
   }
 
@@ -794,7 +796,7 @@ class AcademicNativeAuthService {
     }
     throw const AcademicNativeAuthException(
       'tooManyRedirects',
-      '教务系统登录跳转次数过多',
+      '教务系统登录跳转异常，请稍后重试',
     );
   }
 
@@ -814,7 +816,7 @@ class AcademicNativeAuthService {
         state.isEmpty) {
       throw const AcademicNativeAuthException(
         'webVpnCallbackMismatch',
-        'WebVPN 授权回调校验失败，请重新尝试',
+        'WebVPN 登录授权校验失败，请稍后重试',
       );
     }
     final portal = Uri.parse(_webVpnPortal);
@@ -857,7 +859,7 @@ class AcademicNativeAuthService {
         userId == '0') {
       throw const AcademicNativeAuthException(
         'webVpnUserInfoMissing',
-        'WebVPN 未能确认登录身份，请重新尝试',
+        '未能确认 WebVPN 登录身份，请稍后重试',
       );
     }
   }
@@ -917,7 +919,7 @@ class AcademicNativeAuthService {
         }
         throw const AcademicNativeAuthException(
           'loginPageNotFound',
-          '无法取得该服务的统一认证入口',
+          '暂时无法打开学校统一认证，请稍后重试',
         );
       }
       if (next.path.contains(_newssoPathMarker)) {
@@ -931,7 +933,7 @@ class AcademicNativeAuthService {
     }
     throw const AcademicNativeAuthException(
       'tooManyRedirects',
-      '认证入口跳转次数过多',
+      '统一认证页面跳转异常，请稍后重试',
     );
   }
 
@@ -952,9 +954,9 @@ class AcademicNativeAuthService {
     try {
       json = jsonDecode(text) as Map<String, dynamic>;
     } on Object {
-      throw AcademicNativeAuthException(
+      throw const AcademicNativeAuthException(
         'invalidResponse',
-        '学校认证服务返回了无法识别的内容（HTTP ${response.statusCode}）',
+        '学校认证服务响应异常，请稍后重试',
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -974,7 +976,7 @@ class AcademicNativeAuthService {
     if (methodsResponse['code'] != 0) {
       throw const AcademicNativeAuthException(
         'webVpnAuthMethodsFailed',
-        '无法取得 WebVPN 认证方式',
+        '暂时无法获取 WebVPN 登录方式，请稍后重试',
       );
     }
     final data = methodsResponse['data'];
@@ -992,7 +994,7 @@ class AcademicNativeAuthService {
     if (externalId == null || externalId.isEmpty) {
       throw const AcademicNativeAuthException(
         'webVpnOAuthUnavailable',
-        'WebVPN 当前未提供上海大学统一认证',
+        'WebVPN 暂不支持当前登录方式',
       );
     }
     _webVpnExternalId = externalId;
@@ -1014,7 +1016,7 @@ class AcademicNativeAuthService {
     if (startResponse['code'] != 0) {
       throw const AcademicNativeAuthException(
         'webVpnOAuthStartFailed',
-        'WebVPN 统一认证启动失败',
+        'WebVPN 登录启动失败，请稍后重试',
       );
     }
     final startData = startResponse['data'];
@@ -1025,7 +1027,7 @@ class AcademicNativeAuthService {
     if (loginUri == null) {
       throw const AcademicNativeAuthException(
         'webVpnLoginUrlMissing',
-        'WebVPN 未返回统一认证地址',
+        'WebVPN 登录启动异常，请稍后重试',
       );
     }
     _validateUri(loginUri);
@@ -1045,7 +1047,7 @@ class AcademicNativeAuthService {
     }
     throw const AcademicNativeAuthException(
       'tooManyRedirects',
-      'WebVPN认证入口跳转次数过多',
+      'WebVPN 登录跳转异常，请稍后重试',
     );
   }
 
@@ -1258,11 +1260,13 @@ class AcademicNativeAuthService {
   String _extractParams(Uri loginUri) {
     final index = loginUri.path.indexOf(_newssoPathMarker);
     if (index < 0) {
-      throw const AcademicNativeAuthException('missingParams', '认证地址缺少登录参数');
+      throw const AcademicNativeAuthException(
+          'missingParams', '登录入口参数异常，请稍后重试');
     }
     final params = loginUri.path.substring(index + _newssoPathMarker.length);
     if (params.isEmpty) {
-      throw const AcademicNativeAuthException('missingParams', '认证地址缺少登录参数');
+      throw const AcademicNativeAuthException(
+          'missingParams', '登录入口参数异常，请稍后重试');
     }
     return params;
   }
@@ -1284,7 +1288,7 @@ class AcademicNativeAuthService {
         _username == null ||
         _encryptedPassword == null) {
       throw const AcademicNativeAuthException(
-          'challengeExpired', '登录状态已失效，请重新输入账号密码');
+          'challengeExpired', '登录已失效，请重新输入学号和密码');
     }
     return uri;
   }
@@ -1313,7 +1317,7 @@ class AcademicNativeAuthService {
         : _isShuHost(host);
     if (uri.scheme != 'https' || !allowed) {
       throw const AcademicNativeAuthException(
-          'unsafeRedirect', '认证服务返回了非上海大学的跳转地址');
+          'unsafeRedirect', '学校认证跳转地址异常，已取消登录');
     }
   }
 
@@ -1329,10 +1333,10 @@ class AcademicNativeAuthService {
         'invalidCode' => '验证码错误或已失效',
         'userLocked' => '账户已被锁定，请稍后重试',
         'ipLimitExceeded' => '登录请求过于频繁，请稍后重试',
-        'sendError' || 'senderror' => '验证码发送过于频繁，请切换验证方式或稍后再试',
+        'sendError' || 'senderror' => '验证码发送过于频繁，请切换验证方式或稍后重试',
         'userNotAllowed' => '该账户暂时无法登录此服务',
-        'internalServerError' => '学校认证服务暂时不可用',
-        _ => '登录失败，请稍后重试（$code）',
+        'internalServerError' => '学校认证服务暂时不可用，请稍后重试',
+        _ => '登录失败，请稍后重试',
       };
 }
 

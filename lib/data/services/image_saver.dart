@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+import '../../core/user_facing_exception.dart';
 import 'http_timeout.dart';
 
 class ImageSaver {
@@ -31,7 +32,7 @@ class ImageSaver {
         HttpTimeout.transfer,
         onTimeout: () {
           client.close(force: true);
-          throw TimeoutException('图片下载超时', HttpTimeout.transfer);
+          throw TimeoutException('图片下载超时，请稍后重试', HttpTimeout.transfer);
         },
       );
     } finally {
@@ -46,7 +47,7 @@ class ImageSaver {
     final request = await client.getUrl(uri).timeout(HttpTimeout.connect);
     final response = await request.close().timeout(HttpTimeout.normal);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('图片下载失败 (${response.statusCode})');
+      throw const UserMessageException('图片下载失败，请稍后重试');
     }
     final builder = BytesBuilder(copy: false);
     await for (final chunk in response.timeout(HttpTimeout.streamIdle)) {
@@ -54,7 +55,7 @@ class ImageSaver {
     }
     final bytes = builder.takeBytes();
     if (bytes.isEmpty) {
-      throw Exception('图片内容为空');
+      throw const UserMessageException('图片内容为空');
     }
     return _DownloadedImage(
       bytes: bytes,

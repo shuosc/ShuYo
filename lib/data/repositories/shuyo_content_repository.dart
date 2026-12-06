@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/client_backend_constants.dart';
+import '../../core/user_facing_exception.dart';
 
 enum ShuyoContentKind { announcements, tips }
 
@@ -54,8 +55,9 @@ class ShuyoContentLoad {
   final String? message;
 }
 
-class ShuyoContentException implements Exception {
+class ShuyoContentException implements UserFacingException {
   const ShuyoContentException(this.message);
+  @override
   final String message;
   @override
   String toString() => message;
@@ -84,16 +86,16 @@ class ShuyoContentRepository {
         'accept': 'application/json'
       }).timeout(const Duration(seconds: 12));
       if (response.statusCode == 404) {
-        throw const ShuyoContentException('当前服务器暂未提供此列表。');
+        throw const ShuyoContentException('暂时无法获取内容列表');
       }
       if (response.statusCode != 200) {
-        throw const ShuyoContentException('加载失败，请稍后重试。');
+        throw const ShuyoContentException('加载失败，请稍后重试');
       }
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is! Map ||
           decoded['success'] != true ||
           decoded['data'] is! List) {
-        throw const ShuyoContentException('列表数据格式有误。');
+        throw const ShuyoContentException('内容数据异常，请稍后重试');
       }
       final items = (decoded['data'] as List)
           .whereType<Map>()
@@ -127,7 +129,7 @@ class ShuyoContentRepository {
                       Map<String, dynamic>.from(value)))
                   .toList(growable: false),
               fromCache: true,
-              message: '当前无法更新，正在显示已保存的内容。',
+              message: '当前无法更新，已显示本地保存的内容',
             );
           }
         } on Object {
@@ -135,7 +137,7 @@ class ShuyoContentRepository {
         }
       }
       if (error is ShuyoContentException) rethrow;
-      throw const ShuyoContentException('当前无法加载，请检查网络后重试。');
+      throw const ShuyoContentException('加载失败，请检查网络后重试');
     }
   }
 }

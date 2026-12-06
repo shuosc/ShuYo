@@ -69,7 +69,7 @@ class CourseReviewApiClient {
       'items': [for (final course in courses) course.toJson()],
     });
     final data = _decode(response)['data'];
-    if (data is! List) throw const ClientBackendApiException('课程匹配结果无效');
+    if (data is! List) throw const ClientBackendApiException('课程匹配数据异常，请稍后重试');
     return data.whereType<JsonMap>().map(RateLookupResult.fromJson).toList();
   }
 
@@ -103,7 +103,7 @@ class CourseReviewApiClient {
     final response =
         await _send('GET', '/api/v1/student/rate/feedback', token: token);
     final data = _decode(response)['data'];
-    if (data is! List) throw const ClientBackendApiException('反馈列表无效');
+    if (data is! List) throw const ClientBackendApiException('反馈数据异常，请稍后重试');
     return data.whereType<JsonMap>().map(RateFeedbackTicket.fromJson).toList();
   }
 
@@ -151,7 +151,7 @@ class CourseReviewApiClient {
     final data = _decode(await _send(method, path,
         token: token, query: query, body: body))['data'];
     if (data is! JsonMap) {
-      throw const ClientBackendApiException('加载失败，请稍后再试');
+      throw const ClientBackendApiException('加载失败，请稍后重试');
     }
     return data;
   }
@@ -177,7 +177,7 @@ class CourseReviewApiClient {
     }
     return HttpTimeout.request(
       _httpClient.send(request).then(http.Response.fromStream),
-      message: '课评服务请求超时，请稍后再试',
+      message: '课评服务请求超时，请稍后重试',
     );
   }
 
@@ -192,14 +192,14 @@ class CourseReviewApiClient {
     final error = decoded is JsonMap ? stringValue(decoded['error']) : '';
     if (response.statusCode == 429) {
       throw ClientBackendRateLimitedException(
-          error.isEmpty ? '操作过于频繁，请稍后再试。' : error);
+          error.isEmpty ? '操作过于频繁，请稍后重试' : error);
     }
     if (response.statusCode < 200 ||
         response.statusCode >= 300 ||
         decoded is! JsonMap ||
         decoded['success'] == false) {
       throw ClientBackendApiException(
-        error.isEmpty ? '加载失败，请稍后再试' : error,
+        error.isEmpty ? '加载失败，请稍后重试' : error,
         statusCode: response.statusCode,
       );
     }

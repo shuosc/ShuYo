@@ -4,15 +4,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator_platform_interface/geolocator_platform_interface.dart';
 
+import '../../core/user_facing_exception.dart';
 import '../models/campus_map.dart';
 
 enum CampusMapLocationAction { appSettings, locationSettings }
 
-class CampusMapLocationException implements Exception {
+class CampusMapLocationException implements UserFacingException {
   const CampusMapLocationException(this.message, {this.action});
 
+  @override
   final String message;
   final CampusMapLocationAction? action;
+
+  @override
+  String toString() => message;
 }
 
 class CampusMapLocation {
@@ -148,8 +153,8 @@ class CampusMapLocationService {
 
   Future<CampusMapLocation> _locateIOS() async {
     try {
-      final raw = await _methodChannel
-          .invokeMapMethod<Object?, Object?>('locate');
+      final raw =
+          await _methodChannel.invokeMapMethod<Object?, Object?>('locate');
       if (raw == null) {
         throw const CampusMapLocationException('暂未获取到位置，请到开阔处重试');
       }

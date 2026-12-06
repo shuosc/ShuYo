@@ -110,7 +110,7 @@ class UnifiedAccountService {
           actualAccount != null &&
           actualAccount.isNotEmpty &&
           actualAccount.toLowerCase() != expectedAccount.toLowerCase()) {
-        _lastWebVpnFailureMessage = 'WebVPN账号与当前校园账户不一致';
+        _lastWebVpnFailureMessage = 'WebVPN 账户与当前校园账户不一致';
         return await _finish(WebVpnRecoveryOutcome.businessFailure);
       }
       final installer = _webVpnInstallerFactory();

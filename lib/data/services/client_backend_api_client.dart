@@ -6,24 +6,20 @@ import 'package:http/io_client.dart';
 
 import '../../core/client_backend_constants.dart';
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/client_backend.dart';
 import '../models/common.dart';
 import 'http_timeout.dart';
 
-class ClientBackendApiException implements Exception {
+class ClientBackendApiException implements UserFacingException {
   const ClientBackendApiException(this.message, {this.statusCode});
 
+  @override
   final String message;
   final int? statusCode;
 
   @override
-  String toString() {
-    final code = statusCode;
-    if (code == null) {
-      return message;
-    }
-    return '$message ($code)';
-  }
+  String toString() => message;
 }
 
 class ClientBackendRateLimitedException extends ClientBackendApiException {
@@ -50,10 +46,10 @@ class ClientBackendApiClient {
     final response = await HttpTimeout.request(
       _httpClient.get(_uri('/api/v1/student/feedback'),
           headers: _studentHeaders(token)),
-      message: '反馈加载超时，请稍后再试',
+      message: '反馈加载超时，请稍后重试',
     );
     final data = _decode(response)['data'];
-    if (data is! List) throw const ClientBackendApiException('反馈列表无效');
+    if (data is! List) throw const ClientBackendApiException('反馈数据异常，请稍后重试');
     return data
         .whereType<JsonMap>()
         .map(ClientFeedbackTicket.fromServerJson)
@@ -66,11 +62,11 @@ class ClientBackendApiClient {
       _httpClient.post(_uri('/api/v1/student/feedback'),
           headers: _studentHeaders(token, json: true),
           body: jsonEncode(draft.toJson())),
-      message: '反馈提交超时，请稍后再试',
+      message: '反馈提交超时，请稍后重试',
     );
     final result = ClientFeedbackSubmissionResult.fromJson(_decode(response));
     if (result.id.isEmpty) {
-      throw const ClientBackendApiException('反馈提交结果无效');
+      throw const ClientBackendApiException('反馈提交异常，请稍后重试');
     }
     return ClientFeedbackTicket.fromSubmission(draft: draft, result: result);
   }
@@ -81,10 +77,12 @@ class ClientBackendApiClient {
       _httpClient.get(
           _uri('/api/v1/student/feedback/${Uri.encodeComponent(id)}'),
           headers: _studentHeaders(token)),
-      message: '反馈加载超时，请稍后再试',
+      message: '反馈加载超时，请稍后重试',
     );
     final data = _decode(response)['data'];
-    if (data is! JsonMap) throw const ClientBackendApiException('反馈详情无效');
+    if (data is! JsonMap) {
+      throw const ClientBackendApiException('反馈详情数据异常，请稍后重试');
+    }
     return ClientFeedbackTicket.fromServerJson(data);
   }
 
@@ -94,10 +92,10 @@ class ClientBackendApiClient {
       _httpClient.post(
           _uri('/api/v1/student/feedback/${Uri.encodeComponent(id)}/close'),
           headers: _studentHeaders(token)),
-      message: '关闭反馈超时，请稍后再试',
+      message: '关闭反馈超时，请稍后重试',
     );
     final data = _decode(response)['data'];
-    if (data is! JsonMap) throw const ClientBackendApiException('反馈状态无效');
+    if (data is! JsonMap) throw const ClientBackendApiException('反馈状态异常，请稍后重试');
     return ClientFeedbackTicket.fromServerJson(data);
   }
 
@@ -119,7 +117,7 @@ class ClientBackendApiClient {
           'user-agent': ClientUserAgent.mobileBrowser,
         },
       ),
-      message: '客户端服务请求超时，请稍后再试',
+      message: '服务请求超时，请稍后重试',
     );
     return ClientBootstrapInfo.fromJson(_decode(response));
   }
@@ -137,7 +135,7 @@ class ClientBackendApiClient {
         },
         body: jsonEncode(draft.toJson()),
       ),
-      message: '反馈提交超时，请稍后再试',
+      message: '反馈提交超时，请稍后重试',
     );
     return ClientFeedbackSubmissionResult.fromJson(_decode(response));
   }
@@ -155,12 +153,12 @@ class ClientBackendApiClient {
           'user-agent': ClientUserAgent.mobileBrowser,
         },
       ),
-      message: '反馈查看超时，请稍后再试',
+      message: '反馈查看超时，请稍后重试',
     );
     final json = _decode(response);
     final data = json['data'];
     if (data is! JsonMap) {
-      throw const ClientBackendApiException('加载失败，请稍后再试');
+      throw const ClientBackendApiException('加载失败，请稍后重试');
     }
     return ClientFeedbackTicket.fromServerJson(data, lookupToken: token);
   }
@@ -168,7 +166,7 @@ class ClientBackendApiClient {
   JsonMap _decode(http.Response response) {
     if (response.statusCode == 429) {
       throw ClientBackendRateLimitedException(
-        _messageFromBody(response.bodyBytes) ?? '请求过于频繁，请稍后再试。',
+        _messageFromBody(response.bodyBytes) ?? '请求过于频繁，请稍后重试',
         retryAfter: _retryAfter(response.headers['retry-after']),
       );
     }
@@ -178,7 +176,7 @@ class ClientBackendApiClient {
         return <String, dynamic>{};
       }
       throw ClientBackendApiException(
-        '后端请求失败',
+        '服务请求失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }
@@ -187,25 +185,25 @@ class ClientBackendApiClient {
       decoded = jsonDecode(body);
     } on FormatException {
       throw ClientBackendApiException(
-        '加载失败，请稍后再试',
+        '加载失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }
     if (decoded is! JsonMap) {
       throw ClientBackendApiException(
-        '加载失败，请稍后再试',
+        '加载失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }
     if (decoded['success'] == false) {
       throw ClientBackendApiException(
-        stringValue(decoded['error'], '后端请求失败'),
+        stringValue(decoded['error'], '服务请求失败，请稍后重试'),
         statusCode: response.statusCode,
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ClientBackendApiException(
-        _messageFromBody(response.bodyBytes) ?? '后端请求失败',
+        _messageFromBody(response.bodyBytes) ?? '服务请求失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }

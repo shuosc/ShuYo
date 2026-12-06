@@ -2,12 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../../core/user_facing_exception.dart';
 import '../models/github_contributor.dart';
 import '../models/github_contributors_snapshot.dart';
 
-class GitHubContributorsException implements Exception {
+class GitHubContributorsException implements UserFacingException {
   const GitHubContributorsException(this.message);
 
+  @override
   final String message;
 
   @override
@@ -49,9 +51,9 @@ class GitHubContributorsService {
         indexed.map((entry) => entry.value),
       );
     } on FormatException {
-      throw const GitHubContributorsException('应用内贡献者数据格式有误，请更新应用后重试');
+      throw const GitHubContributorsException('贡献者数据异常，请更新应用后重试');
     } on Object {
-      throw const GitHubContributorsException('无法读取应用内贡献者数据，请重试或更新应用');
+      throw const GitHubContributorsException('无法读取贡献者信息，请重试或更新应用');
     }
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/client_user_agent.dart';
 import '../../core/otp_url_resolver.dart';
+import '../../core/user_facing_exception.dart';
 import '../../core/webvpn_urls.dart';
 import '../../core/wecom_constants.dart';
 import '../models/otp_token.dart';
@@ -16,7 +17,7 @@ import 'session_cookie_jar.dart';
 
 /// Raised when the token page cannot be read. [code] is a stable identifier
 /// the UI can branch on, [message] is shown to the user.
-class OtpTokenException implements Exception {
+class OtpTokenException implements UserFacingException {
   const OtpTokenException(this.code, this.message, {this.statusCode});
 
   /// The campus single sign-on session is gone, so the token system cannot be
@@ -31,14 +32,12 @@ class OtpTokenException implements Exception {
   static const timeout = 'timeout';
 
   final String code;
+  @override
   final String message;
   final int? statusCode;
 
   @override
-  String toString() {
-    final status = statusCode;
-    return status == null ? message : '$message ($status)';
-  }
+  String toString() => message;
 }
 
 /// Reads the dynamic password from the school token page
@@ -149,7 +148,7 @@ class OtpTokenApiClient {
     } on HandshakeException {
       throw const OtpTokenException(
         OtpTokenException.networkError,
-        '安全连接建立失败，请稍后重试',
+        '安全连接失败，请检查网络后重试',
       );
     }
   }
@@ -227,7 +226,7 @@ class OtpTokenApiClient {
       if (state == null) {
         throw OtpTokenException(
           'bootstrapFailed',
-          '未能从动态口令站点取得登录状态',
+          '暂时无法获取动态口令登录状态，请稍后重试',
           statusCode: bootstrap.statusCode,
         );
       }
@@ -250,14 +249,14 @@ class OtpTokenApiClient {
         location == null) {
       throw OtpTokenException(
         'authorizeFailed',
-        '统一认证未返回动态口令授权地址（HTTP ${authorize.statusCode}）',
+        '动态口令授权失败，请稍后重试',
         statusCode: authorize.statusCode,
       );
     }
     if (location.contains(WeComConstants.loginPathMarker)) {
       throw const OtpTokenException(
         OtpTokenException.sessionNotReused,
-        '校园登录状态已失效，请重新登录后重试',
+        '校园账户登录已失效，请重新登录后重试',
       );
     }
 
@@ -328,7 +327,7 @@ class OtpTokenApiClient {
         uri.queryParameters['code']?.isNotEmpty != true) {
       throw const OtpTokenException(
         'unexpectedCallback',
-        '统一认证返回了未预期的动态口令回调地址',
+        '动态口令登录授权异常，请稍后重试',
       );
     }
   }
@@ -353,7 +352,7 @@ class OtpTokenApiClient {
       }
       return response;
     }
-    throw const OtpTokenException('tooManyRedirects', '动态口令站点跳转次数过多');
+    throw const OtpTokenException('tooManyRedirects', '动态口令页面跳转异常，请稍后重试');
   }
 
   /// Keeps every followed hop on the token host.
@@ -368,7 +367,7 @@ class OtpTokenApiClient {
     if (mapped.host != tokenHost) {
       throw const OtpTokenException(
         'unexpectedRedirect',
-        '动态口令站点跳转到了未预期的地址',
+        '动态口令页面跳转异常，请稍后重试',
       );
     }
     return mapped;
@@ -436,7 +435,7 @@ class OtpTokenApiClient {
       _portalWebVpnToken = null;
       throw const OtpTokenException(
         OtpTokenException.webVpnLoginRequired,
-        'WebVPN登录已失效，请在账号管理中恢复后重试',
+        'WebVPN 登录已失效，请在账号管理中恢复后重试',
       );
     }
     return _OtpResponse(

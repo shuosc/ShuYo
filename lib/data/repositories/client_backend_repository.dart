@@ -213,7 +213,7 @@ class ClientBackendRepository {
     if (ticket.lookupToken.isEmpty) {
       final session = await _studentIdentityService?.checkCurrentSession();
       if (session == null) {
-        throw const StudentIdentityException('请先完成学生身份认证。');
+        throw const StudentIdentityException('请先完成身份认证');
       }
       return _apiClient.fetchStudentFeedback(session.token, ticket.id);
     }
@@ -239,11 +239,11 @@ class ClientBackendRepository {
     final identity = _studentIdentityService;
     if (identity != null) {
       if (!await identity.ensureForProtectedAction()) {
-        throw const StudentIdentityException('请先登录校园账户并完成学生身份认证。');
+        throw const StudentIdentityException('请先登录校园账户并完成身份认证');
       }
       final session = await identity.loadLocalSession();
       if (session == null) {
-        throw const StudentIdentityException('请先完成学生身份认证。');
+        throw const StudentIdentityException('请先完成身份认证');
       }
       final draft = ClientFeedbackDraft(
         title: title,
@@ -280,7 +280,7 @@ class ClientBackendRepository {
   Future<ClientFeedbackTicket> closeFeedback(
       ClientFeedbackTicket ticket) async {
     if (ticket.lookupToken.isNotEmpty) {
-      throw const ClientBackendApiException('旧版反馈暂不支持自行关闭。');
+      throw const ClientBackendApiException('旧版反馈暂不支持自行关闭');
     }
     final session = await _studentIdentityService?.checkCurrentSession();
     if (session == null) {
