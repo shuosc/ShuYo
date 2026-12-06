@@ -676,4 +676,106 @@ void main() {
     await tester.pumpAndSettle();
     expect(scrollableState.position.pixels, greaterThan(40));
   });
+
+  testWidgets(
+      'WYSIWYG edit mode places headers outside borderless cards, aligns left content with Home, and highlights cards while dragging',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1194, 834);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(_EditableHomeHarness(
+      initialLayout: HomeLayout.ipadDefaults(),
+      initialEditing: true,
+    ));
+    await tester.pumpAndSettle();
+
+    final colors = ShuYoThemes.byId(ShuYoThemes.defaultId).colors;
+    final overviewCard = find.byKey(const ValueKey('home-card:overview'));
+    final servicesCard = find.byKey(const ValueKey('home-card:services'));
+    final pinnedHeader =
+        find.byKey(const ValueKey('pinned-card-header:overview'));
+    final servicesHeader =
+        find.byKey(const ValueKey('card-drag-handle:services'));
+
+    // Card edit headers sit outside and above their cards.
+    expect(
+      find.descendant(of: overviewCard, matching: pinnedHeader),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: servicesCard, matching: servicesHeader),
+      findsNothing,
+    );
+    expect(
+      tester.getBottomLeft(pinnedHeader).dy,
+      lessThanOrEqualTo(tester.getTopLeft(overviewCard).dy),
+    );
+    expect(
+      tester.getBottomLeft(servicesHeader).dy,
+      lessThanOrEqualTo(tester.getTopLeft(servicesCard).dy),
+    );
+
+    Card cardFor(String groupId) => tester.widget<Card>(find.descendant(
+          of: find.byKey(ValueKey('home-card:$groupId')),
+          matching: find.byType(Card),
+        ));
+
+    // Resting cards have no static border, matching normal Home cards.
+    expect(
+      (cardFor('overview').shape! as RoundedRectangleBorder).side.style,
+      BorderStyle.none,
+    );
+    expect(
+      (cardFor('services').shape! as RoundedRectangleBorder).side.style,
+      BorderStyle.none,
+    );
+
+    // Module title sits to the left of both trailing hide & drag controls,
+    // and hide icon uses a calm muted tone instead of full danger red.
+    final titleRect = tester.getRect(find.text('今日课程'));
+    final hideRect =
+        tester.getRect(find.byKey(const ValueKey('hide-module:today_course')));
+    final handleRect = tester
+        .getRect(find.byKey(const ValueKey('drag-handle:module:today_course')));
+    expect(titleRect.right, lessThan(hideRect.left));
+    expect(hideRect.right, lessThanOrEqualTo(handleRect.left));
+
+    final hideIcon = tester.widget<Icon>(find.descendant(
+      of: find.byKey(const ValueKey('hide-module:today_course')),
+      matching: find.byType(Icon),
+    ));
+    expect(hideIcon.color, isNot(colors.danger));
+
+    // Dragging a module dynamically reveals card borders and highlights target.
+    final otpDragHandle = find.byKey(const ValueKey('drag-handle:module:otp'));
+    final targetModule = find.byKey(const ValueKey('home-module:today_course'));
+    final gesture = await tester.startGesture(tester.getCenter(otpDragHandle));
+    await tester.pump(const Duration(milliseconds: 50));
+    await gesture.moveTo(tester.getCenter(targetModule));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final hoveredSide =
+        (cardFor('overview').shape! as RoundedRectangleBorder).side;
+    final otherSide =
+        (cardFor('services').shape! as RoundedRectangleBorder).side;
+    expect(hoveredSide.style, BorderStyle.solid);
+    expect(hoveredSide.color.toARGB32() & 0x00FFFFFF,
+        colors.accent.toARGB32() & 0x00FFFFFF);
+    expect(otherSide.style, BorderStyle.solid);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      (cardFor('overview').shape! as RoundedRectangleBorder).side.style,
+      BorderStyle.none,
+    );
+    expect(
+      (cardFor('services').shape! as RoundedRectangleBorder).side.style,
+      BorderStyle.none,
+    );
+  });
 }
