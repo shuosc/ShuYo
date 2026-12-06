@@ -36,10 +36,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('登录已失效'), findsOneWidget);
     expect(find.text('已登录'), findsNothing);
+    expect(find.text('登录上海大学本科生系统'), findsOneWidget);
+    expect(find.textContaining('研究生'), findsNothing);
     controller.updateAccountStatus(academicLoggedIn: true);
     await tester.pumpAndSettle();
     expect(find.text('登录已失效'), findsNothing);
     expect(find.text('已登录'), findsOneWidget);
+    expect(find.text('登录上海大学本科生系统'), findsOneWidget);
+    expect(find.textContaining('研究生'), findsNothing);
   });
 
   testWidgets('account manager keeps campus account and WebVPN controls',
@@ -542,6 +546,8 @@ void main() {
     controller.openAccountManager(academicLoggedIn: true);
     await tester.pumpAndSettle();
     expect(find.text('本科生系统'), findsOneWidget);
+    expect(find.text('登录上海大学本科生系统'), findsOneWidget);
+    expect(find.textContaining('研究生'), findsNothing);
     await tester.tap(find.text('切换登录系统'));
     await tester.pumpAndSettle();
     expect(find.text('请选择你的身份'), findsOneWidget);
@@ -558,6 +564,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(current, CampusSystem.graduate);
     expect(find.text('研究生系统'), findsOneWidget);
+    expect(find.text('登录上海大学研究生系统'), findsOneWidget);
+    expect(find.textContaining('本科生'), findsNothing);
     expect(find.text('已登录'), findsOneWidget);
     expect(find.text('未认证'), findsOneWidget);
     expect(

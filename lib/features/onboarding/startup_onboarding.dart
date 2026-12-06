@@ -1053,7 +1053,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
               context,
               icon: Icons.school_outlined,
               title: widget.campusSystem.label,
-              description: '登入上海大学研究生系统',
+              description: '登录上海大学${widget.campusSystem.label}',
               statusLabel: _academicLoggedIn
                   ? '已登录'
                   : _academicSessionExpired
