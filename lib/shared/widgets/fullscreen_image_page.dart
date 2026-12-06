@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/services/image_saver.dart';
+import '../user_error_message.dart';
 import '../layout/adaptive_presentation.dart';
 
 class FullscreenImagePage extends StatefulWidget {
@@ -176,7 +177,7 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
                     iconColor: actionForeground,
                     textColor: actionForeground,
                     leading: const Icon(Icons.collections_outlined),
-                    title: Text('保存全部图片 (${urls.length})'),
+                    title: Text('保存全部图片（${urls.length}）'),
                     onTap: () {
                       Navigator.of(context).pop(_ImageAction.saveAll);
                     },
@@ -198,7 +199,7 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('正在保存图片...')));
+      ..showSnackBar(const SnackBar(content: Text('正在保存图片…')));
     try {
       await ImageSaver.saveNetworkImage(url);
       if (!mounted) {
@@ -213,7 +214,11 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
       }
       messenger
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('保存失败：$error')));
+        ..showSnackBar(SnackBar(
+          content: Text(
+            UserErrorMessage.format(error, fallback: '图片保存失败，请稍后重试'),
+          ),
+        ));
     }
   }
 
@@ -221,7 +226,7 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('正在保存 ${urls.length} 张图片...')));
+      ..showSnackBar(SnackBar(content: Text('正在保存 ${urls.length} 张图片…')));
     var saved = 0;
     for (final url in urls) {
       try {

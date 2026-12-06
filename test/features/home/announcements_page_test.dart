@@ -447,7 +447,7 @@ void main() {
     await tester.tap(find.byTooltip('查看原文'));
     await tester.pumpAndSettle();
     expect(find.text('跳转浏览器'), findsOneWidget);
-    expect(find.text('确认'), findsOneWidget);
+    expect(find.text('打开'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.text('跳转浏览器'), findsNothing);

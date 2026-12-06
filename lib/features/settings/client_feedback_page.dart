@@ -9,6 +9,7 @@ import '../../shared/shuyo_text_styles.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/time_format.dart';
+import '../../shared/user_error_message.dart';
 import '../../shared/widgets/empty_state.dart';
 import 'student_identity_page.dart';
 
@@ -73,7 +74,10 @@ class _ClientFeedbackPageState extends State<ClientFeedbackPage> {
               return EmptyState(
                 icon: Icons.feedback_outlined,
                 title: '加载失败',
-                message: snapshot.error.toString(),
+                message: UserErrorMessage.format(
+                  snapshot.error!,
+                  fallback: '加载失败，请稍后重试',
+                ),
                 action: TextButton.icon(
                   onPressed: () => _refresh(force: true),
                   icon: const Icon(Icons.refresh),
@@ -157,7 +161,10 @@ class _ClientFeedbackPageState extends State<ClientFeedbackPage> {
       });
     } on Object catch (error) {
       if (mounted) {
-        _showSnack(context, '刷新失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '刷新失败，请稍后重试'),
+        );
       }
     }
   }
@@ -189,14 +196,17 @@ class _ClientFeedbackPageState extends State<ClientFeedbackPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('提交前请先完成身份验证'),
-            action: SnackBarAction(label: '去验证', onPressed: _openIdentity),
+            content: const Text('提交前请先完成身份认证'),
+            action: SnackBarAction(label: '去认证', onPressed: _openIdentity),
           ),
         );
       }
     } on Object catch (error) {
       if (mounted) {
-        _showSnack(context, '提交失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '提交失败，请稍后重试'),
+        );
       }
     } finally {
       if (mounted) {
@@ -278,7 +288,10 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
               return EmptyState(
                 icon: Icons.feedback_outlined,
                 title: '加载失败',
-                message: snapshot.error.toString(),
+                message: UserErrorMessage.format(
+                  snapshot.error!,
+                  fallback: '加载失败，请稍后重试',
+                ),
                 action: TextButton.icon(
                   onPressed: _refresh,
                   icon: const Icon(Icons.refresh),
@@ -332,7 +345,7 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
                         ),
                         const SizedBox(height: 8),
                         _MetaRow(
-                          label: '客户端版本',
+                          label: '应用版本',
                           value: _visibleVersion(ticket.appVersion),
                         ),
                         if (ticket.contact.trim().isNotEmpty) ...[
@@ -411,7 +424,10 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
       });
     } on Object catch (error) {
       if (mounted) {
-        _showSnack(context, '刷新失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '刷新失败，请稍后重试'),
+        );
       }
     } finally {
       if (mounted) {
@@ -425,7 +441,7 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('关闭反馈'),
-        content: const Text('关闭后，这条反馈仍可查看，但你不能自行重新打开。'),
+        content: const Text('关闭后，这条反馈仍可查看，但不能重新打开'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -442,7 +458,12 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
       final closed = await widget.repository.closeFeedback(ticket);
       if (mounted) setState(() => _future = Future.value(closed));
     } on Object catch (error) {
-      if (mounted) _showSnack(context, '关闭失败：$error');
+      if (mounted) {
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '关闭失败，请稍后重试'),
+        );
+      }
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -517,7 +538,7 @@ class _ComposerCard extends StatelessWidget {
               controller: contactController,
               maxLength: 120,
               decoration: const InputDecoration(
-                labelText: '联系方式（可选）',
+                labelText: '联系方式（选填）',
                 counterText: '',
               ),
             ),
@@ -794,7 +815,7 @@ class _EmptyTicketState extends StatelessWidget {
       child: EmptyState(
         icon: Icons.chat_bubble_outline,
         title: '暂无反馈',
-        message: '提交后会显示在这里。',
+        message: '提交后会显示在这里',
       ),
     );
   }

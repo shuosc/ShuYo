@@ -366,7 +366,7 @@ void main() {
 
     final licenses = find.text('第三方开源许可');
     final licensesBar = find.widgetWithText(AppBar, '第三方开源许可');
-    final aboutBar = find.widgetWithText(AppBar, '关于ShuYo');
+    final aboutBar = find.widgetWithText(AppBar, '关于 ShuYo');
     final settings = find.byKey(const ValueKey('settings-split-layout'));
 
     await tester.ensureVisible(licenses);

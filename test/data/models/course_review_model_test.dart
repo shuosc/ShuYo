@@ -116,7 +116,7 @@ void main() {
       'required': true,
       'maxSelections': 2,
     });
-    expect(question.displayDescription, '可多选，最多2项，必答');
+    expect(question.displayDescription, '可多选，最多 2 项，必答');
     expect(RateQuestion.fromJson(questionJson).maxSelections, isNull);
     expect(
         RateQuestion.fromJson({...questionJson, 'maxSelections': 0})
@@ -153,7 +153,7 @@ void main() {
     });
     final error = tooMany.validate([question]);
     expect(error?.questionIndex, 0);
-    expect(error?.message, '“自定义标签”最多选择3项');
+    expect(error?.message, '「自定义标签」最多选择 3 项');
     expect(tooMany.answers['custom_tags'], ['a', 'b', 'c', 'd']);
     expect(tooMany.validate([RateQuestion.fromJson(questionJson)]), isNull);
   });
@@ -161,12 +161,12 @@ void main() {
   test('validation respects required, single-choice and option keys', () {
     final required = RateQuestion.fromJson({...questionJson, 'required': true});
     const empty = RateReviewDraft(overall: 4, answers: {});
-    expect(empty.validate([required])?.message, '请回答“自定义标签”');
+    expect(empty.validate([required])?.message, '请回答「自定义标签」');
     final single = RateQuestion.fromJson({...questionJson, 'multiple': false});
     const two = RateReviewDraft(overall: 4, answers: {
       'custom_tags': ['a', 'b'],
     });
-    expect(two.validate([single])?.message, '“自定义标签”只能选择一项');
+    expect(two.validate([single])?.message, '「自定义标签」只能选择一项');
     const invalid = RateReviewDraft(overall: 4, answers: {
       'custom_tags': ['unknown'],
     });

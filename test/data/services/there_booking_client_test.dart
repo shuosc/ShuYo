@@ -517,7 +517,7 @@ void main() {
         throwsA(isA<ThereBookingException>().having(
           (error) => error.message,
           'message',
-          contains('授权状态校验失败'),
+          contains('授权校验失败'),
         )),
       );
       expect(requestQueries.containsKey('/login-oauth2'), isFalse);

@@ -10,6 +10,7 @@ import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/custom_background.dart';
 import '../../shared/theme/shuyo_theme.dart';
+import '../../shared/user_error_message.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/fullscreen_image_page.dart';
 import '../../shared/widgets/legacy_material_bridge.dart';
@@ -136,7 +137,10 @@ class _ContentListState extends State<_ContentList>
           return EmptyState(
             icon: Icons.error_outline,
             title: '加载失败',
-            message: snapshot.error.toString(),
+            message: UserErrorMessage.format(
+              snapshot.error!,
+              fallback: '加载失败，请稍后重试',
+            ),
             action: TextButton.icon(
               onPressed: _refresh,
               icon: const Icon(Icons.refresh),

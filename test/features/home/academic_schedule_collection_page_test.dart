@@ -1103,7 +1103,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('更新这一学期'));
     await tester.pumpAndSettle();
-    expect(find.text('更新将覆盖 2025-2026 秋 的本地修改。'), findsOneWidget);
+    expect(find.text('更新将覆盖 2025-2026 秋 的本地修改'), findsOneWidget);
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     final record = (await repository.loadTermRecord(_history.key))!;

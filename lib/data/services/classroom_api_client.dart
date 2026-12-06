@@ -7,13 +7,14 @@ import 'package:http/io_client.dart';
 
 import '../../core/classroom_url_resolver.dart';
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/classroom.dart';
 import '../models/common.dart';
 import 'classroom_auth_service.dart';
 import 'academic_auth_service.dart';
 import 'http_timeout.dart';
 
-class ClassroomApiException implements Exception {
+class ClassroomApiException implements UserFacingException {
   const ClassroomApiException(
     this.message, {
     this.statusCode,
@@ -21,6 +22,7 @@ class ClassroomApiException implements Exception {
     this.cause,
   });
 
+  @override
   final String message;
   final int? statusCode;
   final ClassroomAccessMode? accessMode;
@@ -56,18 +58,12 @@ class ClassroomApiException implements Exception {
   }
 
   @override
-  String toString() {
-    final code = statusCode;
-    if (code == null) {
-      return message;
-    }
-    return '$message ($code)';
-  }
+  String toString() => message;
 }
 
 class ClassroomWebVpnAuthException extends ClassroomApiException {
   const ClassroomWebVpnAuthException()
-      : super('WebVPN登录已失效，需要重新登录', accessMode: ClassroomAccessMode.webVpn);
+      : super('WebVPN 登录已失效，请重新登录', accessMode: ClassroomAccessMode.webVpn);
 }
 
 class ClassroomApiClient {
@@ -168,11 +164,11 @@ class ClassroomApiClient {
           headers: headers,
           body: body,
         ),
-        message: '空教室查询请求超时，请稍后再试',
+        message: '空教室查询超时，请稍后重试',
       );
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ClassroomApiException(
-          '空教室查询请求失败',
+          '空教室查询失败，请稍后重试',
           statusCode: response.statusCode,
         );
       }
@@ -180,7 +176,7 @@ class ClassroomApiClient {
       final code = intValue(decoded['code']);
       if (code != 200) {
         throw ClassroomApiException(
-          stringValue(decoded['msg'], '空教室查询失败'),
+          stringValue(decoded['msg'], '空教室查询失败，请稍后重试'),
           statusCode: code,
         );
       }
@@ -233,10 +229,10 @@ class ClassroomApiClient {
     try {
       decoded = jsonDecode(body);
     } on FormatException {
-      throw const ClassroomApiException('加载失败，请稍后再试');
+      throw const ClassroomApiException('加载失败，请稍后重试');
     }
     if (decoded is! JsonMap) {
-      throw const ClassroomApiException('加载失败，请稍后再试');
+      throw const ClassroomApiException('加载失败，请稍后重试');
     }
     return decoded;
   }

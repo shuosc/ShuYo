@@ -128,7 +128,7 @@ class _RateSearchPageState extends State<RateSearchPage> {
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
-          '可以输入课程名、教师名或课程号，用空格组合多个条件，例如「高等数学 王」。',
+          '可以输入课程名、教师名或课程号，用空格组合多个条件，例如「高等数学 王」',
           style: ShuYoTextStyles.bodyCompact(color: colors.textTertiary),
         ),
       );
@@ -137,7 +137,7 @@ class _RateSearchPageState extends State<RateSearchPage> {
       return EmptyState(
         icon: Icons.search_off,
         title: '没有找到相关课程',
-        message: '换个关键词试试，或者告诉我们缺少了什么。',
+        message: '换个关键词试试，或者告诉我们缺少了什么',
         action: TextButton(
           onPressed: () => openRateFeedbackComposer(context, _repo),
           child: const Text('反馈缺失的课程'),

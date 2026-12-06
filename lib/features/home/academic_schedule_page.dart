@@ -24,6 +24,7 @@ import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
+import '../../shared/user_error_message.dart';
 import '../../shared/widgets/empty_state.dart';
 import 'academic_schedule_editor_page.dart';
 import 'academic_schedule_collection_page.dart';
@@ -200,7 +201,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
                       }
                       if (snapshot.hasError) {
                         return _buildLoadedBody(
-                          snapshot.error.toString(),
+                          UserErrorMessage.format(
+                            snapshot.error!,
+                            fallback: '课表加载失败，请稍后重试',
+                          ),
                           regular: regular,
                         );
                       }
@@ -430,8 +434,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
         child: EmptyState(
           icon: Icons.calendar_month_outlined,
           title: '还没有课表',
-          message:
-              selectTerm ? '同步研究生系统的当前课表，或选择其他学期导入。' : '登录教务后刷新一次，就可以在本地显示课表。',
+          message: selectTerm ? '同步研究生系统的当前课表，或选择其他学期导入' : '登录教务后刷新一次，即可显示课表',
           action: selectTerm
               ? Wrap(
                   spacing: 8,
@@ -782,7 +785,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       await _showErrorDialog(
         title: '课表刷新失败',
         message: widget.repository.supportsTermSelection
-            ? '研究生系统登录恢复后仍无法同步，请重新登录后再试'
+            ? '研究生系统登录恢复后仍无法同步，请重新登录后重试'
             : '教务登录恢复后仍无法同步，请稍后重试',
       );
     } on Object catch (error, stackTrace) {
@@ -795,7 +798,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       }
       await _showErrorDialog(
         title: '课表刷新失败',
-        message: error.toString(),
+        message: UserErrorMessage.format(error, fallback: '课表刷新失败，请稍后重试'),
       );
     } finally {
       if (mounted) {
@@ -809,9 +812,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       context: context,
       builder: (context) => AlertDialog(
         key: const ValueKey('schedule-refresh-dialog'),
-        title: Text(widget.isDemo ? '恢复演示课表' : '确认更新'),
+        title: Text(widget.isDemo ? '恢复演示课表' : '更新课表'),
         content: Text(
-          widget.isDemo ? '恢复演示课程与开学日期。' : '点击确定后将更新正在查看的这一学期，不会保留本地编辑。',
+          widget.isDemo ? '恢复演示课程与开学日期' : '将重新同步当前学期的课表，本地修改会被覆盖',
         ),
         actions: [
           TextButton(
@@ -833,17 +836,19 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   /// Confirms before overwriting the colors of the term on screen.
   Future<bool> _confirmRandomizeColors(List<String> keys) async {
     final overwritesManual = keys.any(_courseColorValues.containsKey);
+    final parts = [
+      '将为当前课表的全部课程随机分配颜色',
+      if (overwritesManual) '手动设置的颜色会被覆盖',
+      if (!_displaySettings.colorful) '同时会开启多彩显示',
+    ];
+    final contentText = parts.length == 1 ? parts.first : '${parts.join('。')}。';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) {
         return AlertDialog(
           key: const ValueKey('schedule-random-colors-dialog'),
-          title: const Text('确认随机颜色'),
-          content: Text(
-            '点击确定后将为当前课表所有课程随机分配颜色。'
-            '${overwritesManual ? '已手动设置的颜色会被覆盖。' : ''}'
-            '${_displaySettings.colorful ? '' : '将同时打开多彩显示。'}',
-          ),
+          title: const Text('随机分配颜色'),
+          content: Text(contentText),
           actions: [
             TextButton(
               key: const ValueKey('schedule-random-colors-cancel'),
@@ -1173,7 +1178,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       builder: (context) {
         final colors = context.shuyoColors;
         return AlertDialog(
-          title: const Text('确认清空'),
+          title: const Text('清空课程'),
           content: Text('清空${_weekdayName(weekday)}这一天的全部课程？'),
           actions: [
             TextButton(
@@ -1242,7 +1247,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
       return;
     }
     if (sourceWeek == targetWeek && sourceWeekday == targetWeekday) {
-      _showSnack('源日期与目标日期相同');
+      _showSnack('所选日期与当前日期相同');
       return;
     }
     final sourceSessions = schedule.sessions
@@ -1488,7 +1493,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
               children: [
                 ListTile(
                   leading: const Icon(Icons.event_busy_outlined),
-                  title: Text('仅第$week周$weekday的这节课'),
+                  title: Text('仅第 $week 周$weekday的这节课'),
                   onTap: () => Navigator.of(context)
                       .pop(_CourseDeleteScope.singleOccurrence),
                 ),
@@ -1522,17 +1527,17 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   ) async {
     final description = switch (scope) {
       _CourseDeleteScope.singleOccurrence =>
-        '仅删除第$_displayedWeek周${_weekdayName(session.weekday)}的这节课。',
+        '仅删除第 $_displayedWeek 周${_weekdayName(session.weekday)}的这节课',
       _CourseDeleteScope.allWeeksInSlot =>
-        '删除${_weekdayName(session.weekday)}该时间段的全部周次。',
-      _CourseDeleteScope.allCourseSlots => '删除这门课程的全部时间段。',
+        '删除${_weekdayName(session.weekday)}该时间段的全部周次',
+      _CourseDeleteScope.allCourseSlots => '删除这门课程的全部时间段',
     };
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) {
         final colors = context.shuyoColors;
         return AlertDialog(
-          title: const Text('确认删除'),
+          title: const Text('删除课程'),
           content: Text('${session.courseName}\n$description'),
           actions: [
             TextButton(
@@ -1818,7 +1823,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
         content: Text(
           widget.isDemo
               ? '课表使用随应用提供的演示课程。课程和开学日期的编辑仅保留在本次运行中。'
-              : '应用每次获取的课表信息为当时教务系统中数据，并非实时更新\n\n因此当发生课程变更、教室变更等情况，需手动进行刷新\n\n$syncText',
+              : '课表仅保存上次刷新时的数据，不会自动同步变动。\n\n'
+                  '发生课程或教室调整时，需要手动刷新。'
+                  '${syncText.isEmpty ? '' : '\n\n$syncText'}',
         ),
         actions: [
           TextButton(
@@ -2709,7 +2716,8 @@ class _NotificationSettingsSheetState
       builder: (context) => AlertDialog(
         title: const Text('课程提醒说明'),
         content: const Text(
-          '系统最多同时保留 64 条最近的课程提醒。打开 ShuYo 后，应用会自动补充后续提醒。\n\n因此记得时不时上线一下哦~',
+          '系统最多同时保留 64 条最近的课程提醒。打开 ShuYo 后会自动补充后续提醒。\n\n'
+          '为避免后续提醒中断，请隔一段时间打开一次应用。',
         ),
         actions: [
           TextButton(
@@ -2728,7 +2736,7 @@ class _NotificationSettingsSheetState
         title: const Text('课程实时活动说明'),
         content: const Text(
           '开启后，已预约的课程会在锁屏和灵动岛显示地点和开课倒计时，不再发送对应的普通课程通知。实时活动创建失败的课程仍使用普通课程通知。\n\n'
-          '提前时间沿用“课程开始前提醒”的设置。关闭“课程开始前提醒”也会关闭实时活动。\n\n'
+          '提前时间沿用「课程开始前提醒」的设置。关闭「课程开始前提醒」也会关闭实时活动。\n\n'
           '打开 ShuYo 后，应用会自动补充后续课程的实时活动预约。',
         ),
         actions: [
@@ -4292,7 +4300,7 @@ class _UntimedCourseList extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       child: Text(
-        '其它课程：$courseText；',
+        '其他课程：$courseText',
         style: TextStyle(
           color: colors.textSecondary,
           fontSize: 12.5,
@@ -4501,7 +4509,14 @@ class _ImportedSchedulePageState extends State<ImportedSchedulePage> {
           builder: (context, snapshot) {
             if (!snapshot.hasData && _display == null) {
               if (snapshot.hasError) {
-                return Center(child: Text('显示设置加载失败：${snapshot.error}'));
+                return Center(
+                  child: Text(
+                    UserErrorMessage.format(
+                      snapshot.error!,
+                      fallback: '显示设置加载失败，请稍后重试',
+                    ),
+                  ),
+                );
               }
               return const Center(child: CircularProgressIndicator());
             }

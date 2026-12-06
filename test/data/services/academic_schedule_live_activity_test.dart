@@ -509,7 +509,7 @@ void main() {
       expect(find.text('课程提醒说明'), findsOneWidget);
       expect(
           find.text(
-              '系统最多同时保留 64 条最近的课程提醒。打开 ShuYo 后，应用会自动补充后续提醒。\n\n因此记得时不时上线一下哦~'),
+              '系统最多同时保留 64 条最近的课程提醒。打开 ShuYo 后会自动补充后续提醒。\n\n为避免后续提醒中断，请隔一段时间打开一次应用。'),
           findsOneWidget);
       expect(find.textContaining('实时活动创建失败的课程仍使用普通课程通知'), findsNothing);
       await tester.tap(find.text('知道了'));

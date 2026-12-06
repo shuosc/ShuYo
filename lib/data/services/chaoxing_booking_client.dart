@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:pointycastle/export.dart';
 
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../../core/wecom_constants.dart';
 import 'academic_account_store.dart';
 import 'academic_native_auth_service.dart';
@@ -13,11 +14,12 @@ import 'session_cookie_jar.dart';
 
 enum ChaoxingFailureKind { loginRequired, unreachable, business, uncertain }
 
-class ChaoxingBookingException implements Exception {
+class ChaoxingBookingException implements UserFacingException {
   const ChaoxingBookingException(this.kind, this.message,
       {this.ssoExpired = false});
 
   final ChaoxingFailureKind kind;
+  @override
   final String message;
   final bool ssoExpired;
 
@@ -27,7 +29,7 @@ class ChaoxingBookingException implements Exception {
 
 class _AccountMismatchException extends ChaoxingBookingException {
   const _AccountMismatchException()
-      : super(ChaoxingFailureKind.loginRequired, '图书馆座位预约账号与当前校园账号不一致，请重新登录');
+      : super(ChaoxingFailureKind.loginRequired, '图书馆预约账户与当前校园账户不一致，请重新登录');
 }
 
 /// The SHU library's Chaoxing seat system. All booking dates are Shanghai today.
@@ -262,13 +264,13 @@ class ChaoxingBookingClient {
       final response = await _api('POST', '/data/apps/seat/submit',
           form: form,
           referer: selectUri,
-          uncertainWriteMessage: '预约提交结果未确认，请先查看我的预约，勿直接重试',
+          uncertainWriteMessage: '预约结果暂未确认，请先查看「我的预约」，请勿直接重试',
           expectedDay: day);
       final reserve = _object(_object(response['data'])?['seatReserve']);
       final reserveId = _string(reserve?['id']);
       if (reserveId == null) {
         throw const ChaoxingBookingException(
-            ChaoxingFailureKind.uncertain, '预约结果尚未确认，请先查看我的预约，勿直接重试');
+            ChaoxingFailureKind.uncertain, '预约结果暂未确认，请先查看「我的预约」，请勿直接重试');
       }
       return reserveId;
     } finally {
@@ -283,7 +285,7 @@ class ChaoxingBookingClient {
           ChaoxingFailureKind.business, '预约 ID 无效');
     }
     await _api('GET', '/data/apps/seat/cancel',
-        query: {'id': id}, uncertainWriteMessage: '取消结果未确认，请先刷新我的预约，勿直接重试');
+        query: {'id': id}, uncertainWriteMessage: '取消结果暂未确认，请先刷新「我的预约」，请勿直接重试');
   }
 
   /// Sign a reservation in from the seat operation page. The server decides
@@ -297,7 +299,7 @@ class ChaoxingBookingClient {
     await _api('GET', '/data/apps/seat/sign',
         query: {'id': id},
         referer: serviceUri.resolve('/front/apps/seat/code'),
-        uncertainWriteMessage: '签到结果未确认，请先刷新我的预约，勿直接重试');
+        uncertainWriteMessage: '签到结果暂未确认，请先刷新「我的预约」，请勿直接重试');
   }
 
   /// Reconstructs the seat page from the current reservation, without scanning
@@ -365,7 +367,7 @@ class ChaoxingBookingClient {
         _string(item['roomId']) == room &&
         _normalizeSeat(_string(item['seatNum']) ?? '') == paddedSeat)) {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.business, '当前账号的预约已变化，请刷新后重试');
+          ChaoxingFailureKind.business, '当前账户的预约已变化，请刷新后重试');
     }
 
     // This POST only reads locationType. It sends no coordinates or fake proof.
@@ -383,7 +385,7 @@ class ChaoxingBookingClient {
     await _api('GET', '/data/apps/seat/sign',
         query: {'id': id},
         referer: page.uri,
-        uncertainWriteMessage: '签到结果未确认，请先刷新我的预约，勿直接重试');
+        uncertainWriteMessage: '签到结果暂未确认，请先刷新「我的预约」，请勿直接重试');
   }
 
   /// The seat page calls signback with the reservation ID to release a seat.
@@ -395,7 +397,7 @@ class ChaoxingBookingClient {
           ChaoxingFailureKind.business, '预约 ID 无效');
     }
     await _api('POST', '/data/apps/seat/signback',
-        form: {'id': id}, uncertainWriteMessage: '退座结果未确认，请先刷新我的预约，勿直接重试');
+        form: {'id': id}, uncertainWriteMessage: '退座结果暂未确认，请先刷新「我的预约」，请勿直接重试');
   }
 
   /// Removes only Chaoxing business cookies; SHU SSO belongs to account login.
@@ -457,7 +459,7 @@ class ChaoxingBookingClient {
     final person = _object(info?['userInfo']);
     if (_string(person?['uid']) == null) {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.loginRequired, '图书馆座位预约需要重新登录');
+          ChaoxingFailureKind.loginRequired, '图书馆预约需要重新登录');
     }
     final verified = {
       'uid': _string(person?['uid'])!,
@@ -495,7 +497,7 @@ class ChaoxingBookingClient {
     if (!ssoCookie.split(';').any((part) =>
         part.trimLeft().startsWith('${WeComConstants.sessionCookieName}='))) {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.loginRequired, '请先登录校园账号，再使用图书馆座位预约',
+          ChaoxingFailureKind.loginRequired, '请先登录校园账户，再使用图书馆预约',
           ssoExpired: true);
     }
     final authorize = authorizeUri.replace(queryParameters: {
@@ -509,17 +511,17 @@ class ChaoxingBookingClient {
     var next = response.location;
     if (!_isRedirect(response.status) || next == null) {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.uncertain, '暂时无法取得图书馆座位预约授权，请稍后重试');
+          ChaoxingFailureKind.uncertain, '暂时无法获取图书馆预约授权，请稍后重试');
     }
     if (next.path.startsWith('/oauth2/login/')) {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.loginRequired, '校园登录已失效，请重新登录',
+          ChaoxingFailureKind.loginRequired, '校园账户登录已失效，请重新登录',
           ssoExpired: true);
     }
     if (next.host != oauthRedirectUri.host ||
         _string(next.queryParameters['code']) == null) {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.uncertain, '图书馆座位预约授权回调无法识别，请稍后重试');
+          ChaoxingFailureKind.uncertain, '图书馆预约授权异常，请稍后重试');
     }
     for (var hop = 0; hop < 10; hop++) {
       final target = next == null
@@ -527,7 +529,7 @@ class ChaoxingBookingClient {
           : secureExchangeRedirect(next, callbackHost: oauthRedirectUri.host);
       if (target == null || !_allowedExchangeUri(target)) {
         throw const ChaoxingBookingException(
-            ChaoxingFailureKind.uncertain, '图书馆座位预约登录跳转异常，请稍后重试');
+            ChaoxingFailureKind.uncertain, '图书馆预约登录跳转异常，请稍后重试');
       }
       response = await _request('GET', target);
       if (!_isRedirect(response.status)) {
@@ -535,12 +537,12 @@ class ChaoxingBookingClient {
           return;
         }
         throw const ChaoxingBookingException(
-            ChaoxingFailureKind.uncertain, '图书馆座位预约会话未建立，请稍后重试');
+            ChaoxingFailureKind.uncertain, '图书馆预约登录未完成，请稍后重试');
       }
       next = response.location;
     }
     throw const ChaoxingBookingException(
-        ChaoxingFailureKind.uncertain, '图书馆座位预约登录跳转次数过多，请稍后重试');
+        ChaoxingFailureKind.uncertain, '图书馆预约登录跳转异常，请稍后重试');
   }
 
   /// The 5read callback sometimes returns an HTTP URL for Chaoxing's
@@ -608,7 +610,7 @@ class ChaoxingBookingClient {
           ChaoxingFailureKind.business,
           _string(envelope['msg']) ??
               _string(envelope['message']) ??
-              '图书馆座位预约服务拒绝了本次操作');
+              '图书馆预约服务拒绝了本次操作');
     }
     return envelope;
   }
@@ -633,13 +635,13 @@ class ChaoxingBookingClient {
           next.scheme != serviceUri.scheme ||
           next.userInfo.isNotEmpty) {
         throw const ChaoxingBookingException(
-            ChaoxingFailureKind.loginRequired, '图书馆座位预约需要重新登录');
+            ChaoxingFailureKind.loginRequired, '图书馆预约需要重新登录');
       }
       response = await _send('GET', next, referer: referer);
     }
     if (_isRedirect(response.status)) {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.uncertain, '图书馆座位预约页面跳转次数过多，请稍后重试');
+          ChaoxingFailureKind.uncertain, '图书馆预约页面跳转异常，请稍后重试');
     }
     return response;
   }
@@ -714,7 +716,7 @@ class ChaoxingBookingClient {
           uncertainWriteMessage ?? '${_requestStage(uri)}连接中断，请稍后重试');
     } on HandshakeException {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.unreachable, '图书馆座位预约安全连接失败，请稍后重试');
+          ChaoxingFailureKind.unreachable, '图书馆预约安全连接失败，请检查网络后重试');
     }
   }
 
@@ -780,11 +782,11 @@ class ChaoxingBookingClient {
   void _requireHttpSuccess(_CxResponse response) {
     if (response.status == 401 || _isRedirect(response.status)) {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.loginRequired, '图书馆座位预约需要重新登录');
+          ChaoxingFailureKind.loginRequired, '图书馆预约需要重新登录');
     }
     if (response.status != 200) {
       throw const ChaoxingBookingException(
-          ChaoxingFailureKind.unreachable, '图书馆座位预约服务暂时不可用，请稍后重试');
+          ChaoxingFailureKind.unreachable, '图书馆预约服务暂时不可用，请稍后重试');
     }
   }
 
@@ -861,7 +863,7 @@ class ChaoxingBookingClient {
 
   static ChaoxingBookingException _protocolError() =>
       const ChaoxingBookingException(
-          ChaoxingFailureKind.uncertain, '图书馆座位预约返回了无法识别的内容，请稍后重试');
+          ChaoxingFailureKind.uncertain, '图书馆预约数据异常，请稍后重试');
 
   static ChaoxingBookingException _dayChanged() =>
       const ChaoxingBookingException(

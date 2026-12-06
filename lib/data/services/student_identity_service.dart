@@ -9,15 +9,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/academic_url_resolver.dart';
 import '../../core/campus_system.dart';
 import '../../core/client_backend_constants.dart';
+import '../../core/user_facing_exception.dart';
 import 'academic_account_store.dart';
 import 'academic_auth_service.dart';
 import 'graduate_session_store.dart';
 import 'http_timeout.dart';
 import 'secure_app_store.dart';
 
-class StudentIdentityException implements Exception {
+class StudentIdentityException implements UserFacingException {
   const StudentIdentityException(this.message, {this.code});
 
+  @override
   final String message;
   final String? code;
 
@@ -232,20 +234,20 @@ class StudentIdentityService extends ChangeNotifier {
   Future<StudentIdentitySession> bindCurrentStudent(
       {bool force = false, bool manual = false}) async {
     if (!manual && await _requiresManualReverification()) {
-      throw const StudentIdentityException('请手动重新认证。');
+      throw const StudentIdentityException('请手动重新认证');
     }
     final epoch = _epoch;
     final system = await _accountStore.loadSystem();
     final studentId = await _accountStore.loadStudentId(system: system);
     if (studentId == null) {
-      throw const StudentIdentityException('请先登录校园账户。');
+      throw const StudentIdentityException('请先登录校园账户');
     }
     Future<bool> sameLogin() async =>
         await _accountStore.loadSystem() == system &&
         _sameStudentId(
             studentId, await _accountStore.loadStudentId(system: system)) &&
         epoch == _epoch;
-    const changed = StudentIdentityException('校园账户已切换，请重新核验。');
+    const changed = StudentIdentityException('校园账户已切换，请重新认证');
     var previous = await _readStoredSession();
     if (!await sameLogin()) throw changed;
     if (previous != null && !_sameStudentId(previous.studentId, studentId)) {
@@ -257,7 +259,7 @@ class StudentIdentityService extends ChangeNotifier {
       return previous;
     }
     if (!manual || !await hasConsent()) {
-      throw const StudentIdentityException('请确认并手动发起认证。');
+      throw const StudentIdentityException('请确认后手动发起认证');
     }
     final schoolCookie = switch (system) {
       CampusSystem.undergraduate =>
@@ -281,7 +283,7 @@ class StudentIdentityService extends ChangeNotifier {
     );
     final data = response['data'];
     if (data is! Map) {
-      throw const StudentIdentityException('服务器未返回身份凭证。');
+      throw const StudentIdentityException('认证结果异常，请稍后重试');
     }
     final session = StudentIdentitySession.fromJson({
       'token': data['token'],
@@ -290,7 +292,7 @@ class StudentIdentityService extends ChangeNotifier {
       'expiresAt': data['expiresAt'],
     });
     if (session == null) {
-      throw const StudentIdentityException('服务器返回的身份凭证无效。');
+      throw const StudentIdentityException('认证结果异常，请稍后重试');
     }
     if (!await sameLogin()) {
       await _revokeOrQueue(session.token);
@@ -389,7 +391,7 @@ class StudentIdentityService extends ChangeNotifier {
       studentId: expectedStudentId.trim().toUpperCase(),
     );
     if (grant == null) {
-      throw const StudentIdentityException('服务器未返回删除验证结果。');
+      throw const StudentIdentityException('删除验证失败，请稍后重试');
     }
     return grant;
   }
@@ -410,7 +412,7 @@ class StudentIdentityService extends ChangeNotifier {
       };
     }).join('; ');
     if (businessCookies.isEmpty) {
-      throw const StudentIdentityException('当前学校会话不可用，请重新登录校园账户。',
+      throw const StudentIdentityException('当前校园登录状态不可用，请重新登录校园账户',
           code: 'no_school_session');
     }
     return {'source': system.identitySource, 'cookie': businessCookies};
@@ -512,7 +514,7 @@ class StudentIdentityService extends ChangeNotifier {
     final response = await HttpTimeout.request(
       _httpClient.send(request).then(http.Response.fromStream),
       timeout: const Duration(seconds: 15),
-      message: '认证超时，请稍后再试',
+      message: '认证超时，请稍后重试',
     );
     if (response.statusCode == 204) return {};
     Map<String, dynamic> decoded;
@@ -520,17 +522,17 @@ class StudentIdentityService extends ChangeNotifier {
       decoded =
           jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     } on Object {
-      throw const StudentIdentityException('ShuYo 服务器返回了无法识别的内容。');
+      throw const StudentIdentityException('ShuYo 服务响应异常，请稍后重试');
     }
     if (response.statusCode == 401) {
       throw StudentIdentityException(
-        decoded['error']?.toString() ?? '身份已失效。',
+        decoded['error']?.toString() ?? '身份认证已失效，请重新认证',
         code: decoded['code']?.toString() ?? 'unauthorized',
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StudentIdentityException(
-        decoded['error']?.toString() ?? '身份核验失败。',
+        decoded['error']?.toString() ?? '身份认证失败，请稍后重试',
         code: decoded['code']?.toString(),
       );
     }

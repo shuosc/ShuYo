@@ -72,7 +72,7 @@ class _RateProfilePageState extends State<RateProfilePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除这条评价？'),
+        title: const Text('删除这条评价'),
         content: Text(
             '「${item.unit.course.name} · ${item.unit.teacher.name}」的评价会被删除，统计会同步更新。删除后可以重新评价。'),
         actions: [
@@ -140,7 +140,7 @@ class _RateProfilePageState extends State<RateProfilePage> {
         EmptyState(
           icon: Icons.verified_user_outlined,
           title: '尚未完成身份认证',
-          message: '认证后可以查看和管理你发布的评价。',
+          message: '认证后可以查看和管理你发布的评价',
           action: FilledButton(onPressed: _verify, child: const Text('去认证')),
         ),
       ];
@@ -159,14 +159,14 @@ class _RateProfilePageState extends State<RateProfilePage> {
       if (reviews.blocked)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          child: Text('该账户暂无法发布评价，如有疑问请通过课评反馈联系我们。',
+          child: Text('该账户暂无法发布评价，如有疑问请通过课评反馈联系我们',
               style: ShuYoTextStyles.meta(color: colors.danger)),
         ),
       if (reviews.reviews.isEmpty)
         const EmptyState(
           icon: Icons.rate_review_outlined,
           title: '还没有评价',
-          message: '在课程详情页点击「发布评价」即可评价。',
+          message: '在课程详情页点击「发布评价」即可评价',
         )
       else
         RateListCard(children: [

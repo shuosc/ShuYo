@@ -56,8 +56,8 @@ void main() {
     await tester.tap(_randomColorsAction);
     await tester.pumpAndSettle();
     expect(_randomColorsDialog, findsOneWidget);
-    expect(find.textContaining('为当前课表所有课程随机分配颜色'), findsOneWidget);
-    expect(find.textContaining('同时打开多彩显示'), findsOneWidget);
+    expect(find.textContaining('将为当前课表的全部课程随机分配颜色'), findsOneWidget);
+    expect(find.textContaining('同时会开启多彩显示'), findsOneWidget);
     await tester.tap(_randomColorsConfirm);
     await tester.pumpAndSettle();
     final service = AcademicScheduleDisplaySettingsService();
@@ -90,7 +90,7 @@ void main() {
     expect(
       find.descendant(
         of: refreshDialog,
-        matching: find.textContaining('不会保留本地编辑'),
+        matching: find.textContaining('本地修改会被覆盖'),
       ),
       findsOneWidget,
     );
@@ -265,7 +265,7 @@ void main() {
     expect(_courseFill(tester, 'course-1'), manualColor);
     await _openRandomColors(tester);
     expect(_randomColorsDialog, findsOneWidget);
-    expect(find.textContaining('已手动设置的颜色会被覆盖'), findsOneWidget);
+    expect(find.textContaining('手动设置的颜色会被覆盖'), findsOneWidget);
     await tester.tap(_randomColorsCancel);
     await tester.pumpAndSettle();
     expect((await service.loadCourseColors(winter.term))['MATH101'],
@@ -310,7 +310,7 @@ void main() {
     await service.saveCourseColor(_schedule.term, 'MATH101', manual);
     await _pumpColorSchedule(tester, repository, _schedule, colorful: false);
     await _openRandomColors(tester);
-    expect(find.textContaining('已手动设置的颜色会被覆盖'), findsOneWidget);
+    expect(find.textContaining('手动设置的颜色会被覆盖'), findsOneWidget);
     await tester.tap(_randomColorsConfirm);
     await tester.pumpAndSettle();
     expect((await service.loadSettings()).colorful, isTrue);

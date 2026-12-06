@@ -32,7 +32,7 @@ class AcademicRankingApiClient {
     final indexUri = AcademicUrlResolver.uri(_indexPath);
     final cookie = await _authService.cookieHeader(targetUri: indexUri);
     if (cookie == null || cookie.isEmpty) {
-      throw const AcademicAuthException('请先登录上大校园账户');
+      throw const AcademicAuthException('请先登录校园账户');
     }
     final indexResponse = await HttpTimeout.request(
       _httpClient.get(
@@ -89,7 +89,7 @@ class AcademicRankingApiClient {
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AcademicApiException(
-        '教务系统排名请求失败',
+        '排名信息获取失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }

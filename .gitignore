@@ -26,5 +26,4 @@ ios/.symlinks/
 # Widget Preview related
 .widget_preview/
 
-/docs
 .DS_Store

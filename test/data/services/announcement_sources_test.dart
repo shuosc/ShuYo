@@ -201,9 +201,9 @@ void main() {
     final items = await client.fetchAnnouncements(source: source);
     expect(requests, unorderedEquals(source.listUrls));
     expect(items.map((item) => item.title), ['研究生奖学金通知', '本科生奖学金通知']);
-    expect(items.map((item) => item.column), ['通知公告(研究生)', '通知公告(本科生)']);
+    expect(items.map((item) => item.column), ['通知公告（研究生）', '通知公告（本科生）']);
     expect(AnnouncementListItem.fromJson(items.first.toJson()).column,
-        '通知公告(研究生)');
+        '通知公告（研究生）');
   });
 
   test('selected college columns retain every title regardless of topic',

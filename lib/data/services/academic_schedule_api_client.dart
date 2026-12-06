@@ -11,30 +11,26 @@ import 'package:http/io_client.dart';
 import '../../core/academic_constants.dart';
 import '../../core/academic_url_resolver.dart';
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/academic_schedule.dart';
 import '../models/common.dart';
 import 'academic_auth_service.dart';
 import 'http_timeout.dart';
 
-class AcademicApiException implements Exception {
+class AcademicApiException implements UserFacingException {
   const AcademicApiException(this.message, {this.statusCode});
 
+  @override
   final String message;
   final int? statusCode;
 
   @override
-  String toString() {
-    final code = statusCode;
-    if (code == null) {
-      return message;
-    }
-    return '$message ($code)';
-  }
+  String toString() => message;
 }
 
 class AcademicAuthException extends AcademicApiException {
   const AcademicAuthException([
-    super.message = '需要先登录教务系统',
+    super.message = '请先登录教务系统',
     int? statusCode,
   ]) : super(statusCode: statusCode);
 }
@@ -67,7 +63,7 @@ class AcademicTermCatalog {
 }
 
 class AcademicNoScheduleException extends AcademicApiException {
-  const AcademicNoScheduleException() : super('该学年学期暂无您的课表');
+  const AcademicNoScheduleException() : super('该学期暂无课表');
 }
 
 class AcademicScheduleApiClient {
@@ -88,7 +84,7 @@ class AcademicScheduleApiClient {
     return HttpTimeout.request(
       _fetchCurrentSchedule(),
       timeout: HttpTimeout.composed,
-      message: '课表同步超时，请稍后再试',
+      message: '课表同步超时，请稍后重试',
     );
   }
 
@@ -125,7 +121,7 @@ class AcademicScheduleApiClient {
         _uri(AcademicConstants.scheduleIndexPath),
         headers: await _headers(accept: 'text/html,application/xhtml+xml'),
       ),
-      message: '教务系统请求超时，请稍后再试',
+      message: '教务系统请求超时，请稍后重试',
     );
     _debugResponse('schedule-index', response);
     _ensureSuccess(response);
@@ -232,7 +228,7 @@ class AcademicScheduleApiClient {
     if (schedule.term.yearCode != term.yearCode ||
         schedule.term.termCode != term.termCode ||
         schedule.term.studentId.isEmpty) {
-      throw const AcademicApiException('教务返回的课表与所查询的学期不匹配');
+      throw const AcademicApiException('获取的课表与所选学期不匹配');
     }
     return schedule;
   }
@@ -257,19 +253,19 @@ class AcademicScheduleApiClient {
         ),
         body: body,
       ),
-      message: '教务系统请求超时，请稍后再试',
+      message: '教务系统请求超时，请稍后重试',
     );
     _debugResponse('schedule-data', response);
     _ensureSuccess(response);
     _ensureNotLoginPage(response.body);
     final decoded = jsonDecode(response.body);
     if (decoded is! JsonMap) {
-      throw const AcademicApiException('教务系统返回了无法识别的课表数据');
+      throw const AcademicApiException('课表数据异常，请稍后重试');
     }
     if (decoded['kbList'] is! List ||
         decoded['xsxx'] is! JsonMap ||
         (decoded.containsKey('sjkList') && decoded['sjkList'] is! List)) {
-      throw const AcademicApiException('教务系统返回的数据不包含课表');
+      throw const AcademicApiException('暂未获取到课表数据，请稍后重试');
     }
     return decoded;
   }
@@ -283,7 +279,7 @@ class AcademicScheduleApiClient {
     );
     if (cookie == null || cookie.isEmpty) {
       _debug('cookie header unavailable');
-      throw const AcademicAuthException('未读取到教务系统 Cookie，请先打开教务系统并确认已登录');
+      throw const AcademicAuthException('教务登录已失效，请重新登录');
     }
     final cookieNames = cookie
         .split(';')
@@ -316,7 +312,7 @@ class AcademicScheduleApiClient {
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AcademicApiException(
-        '教务系统请求失败',
+        '教务系统请求失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }

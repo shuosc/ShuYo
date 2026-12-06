@@ -37,7 +37,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('说明'));
     await tester.pumpAndSettle();
-    expect(find.text('导入他人课表后可计算出两者共同空闲时间，支持多人比较'), findsOneWidget);
+    expect(find.text('导入他人课表后，可查看共同空闲时间，支持多人比较'), findsOneWidget);
     await tester.tap(find.text('知道了'));
     await tester.pumpAndSettle();
     final card = tester.getRect(find.byKey(const ValueKey('share-controls')));

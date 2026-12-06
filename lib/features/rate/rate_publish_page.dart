@@ -170,10 +170,7 @@ class _RatePublishPageState extends State<RatePublishPage> {
               style: ShuYoTextStyles.meta(color: colors.textSecondary)),
         ],
         const SizedBox(height: 12),
-        Text(
-            widget.repository.isDemo
-                ? '演示评价仅保留在本次演示中。'
-                : '评价匿名展示，其他同学只能看到汇总统计。',
+        Text(widget.repository.isDemo ? '演示评价仅保留在本次演示中' : '评价匿名展示，其他同学只能看到汇总统计',
             style: ShuYoTextStyles.meta(color: colors.textTertiary)),
       ],
     );
@@ -425,7 +422,7 @@ class _RateEditReviewPageState extends State<RateEditReviewPage> {
                 : _submit,
             style:
                 FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-            child: Text(_submitting ? '保存中...' : '保存'),
+            child: Text(_submitting ? '保存中…' : '保存'),
           ),
         ),
       ),

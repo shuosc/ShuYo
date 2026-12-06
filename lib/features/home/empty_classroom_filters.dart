@@ -188,7 +188,7 @@ class _ArrangementFilters extends StatelessWidget {
               suffixIcon: controller.text.isEmpty
                   ? null
                   : IconButton(
-                      tooltip: '清除搜索',
+                      tooltip: '清空搜索',
                       onPressed: onClear,
                       icon: const Icon(Icons.close, size: 18),
                     ),

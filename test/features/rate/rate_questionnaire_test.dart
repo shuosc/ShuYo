@@ -236,7 +236,7 @@ void main() {
         ));
     await _tap(tester, '启发思考');
     expect(selected, ['a', 'b', 'c']);
-    expect(find.text('最多选择3项'), findsOneWidget);
+    expect(find.text('最多选择 3 项'), findsOneWidget);
     await _tap(tester, '严谨认真');
     await _tap(tester, '启发思考');
     expect(selected, ['a', 'c', 'd']);
@@ -458,7 +458,7 @@ void main() {
     await _tap(tester, '完成');
     await _tap(tester, '提交');
     expect(repo.saved, isEmpty);
-    expect(find.text('“${_tags.title}”最多选择3项'), findsOneWidget);
+    expect(find.text('「${_tags.title}」最多选择 3 项'), findsOneWidget);
     expect(tester.widget<RateOptionGrid>(find.byType(RateOptionGrid)).selected,
         ['a', 'b', 'c', 'd']);
   });
@@ -473,7 +473,7 @@ void main() {
     await _pumpPage(tester, RateEditReviewPage(repository: repo, unit: _unit));
     await _tap(tester, '保存');
     expect(repo.saved, isEmpty);
-    expect(find.text('“${_tags.title}”最多选择3项'), findsOneWidget);
+    expect(find.text('「${_tags.title}」最多选择 3 项'), findsOneWidget);
     await _tap(tester, '风趣幽默');
     await _tap(tester, '保存');
     expect(repo.saved.single.answers['teacher_tags'], ['b', 'c', 'd']);

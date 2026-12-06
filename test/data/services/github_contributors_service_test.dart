@@ -56,7 +56,7 @@ void main() {
       throwsA(isA<GitHubContributorsException>().having(
         (error) => error.message,
         'message',
-        contains('无法读取应用内贡献者数据'),
+        contains('无法读取贡献者信息'),
       )),
     );
     bundle.contents = jsonEncode(_snapshot([_contributor('recovered')]));
@@ -77,7 +77,7 @@ void main() {
       throwsA(isA<GitHubContributorsException>().having(
         (error) => error.message,
         'message',
-        contains('数据格式有误'),
+        contains('贡献者数据异常'),
       )),
     );
     bundle.contents = jsonEncode(_snapshot([_contributor('recovered')]));

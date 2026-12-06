@@ -118,17 +118,17 @@ class ScheduleShareApi {
       };
 
   Future<Map<String, dynamic>> _decode(Future<http.Response> future) async {
-    final response = await HttpTimeout.request(future, message: '请求超时，请稍后再试');
+    final response = await HttpTimeout.request(future, message: '请求超时，请稍后重试');
     if (response.statusCode == 204) return {};
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is! Map<String, dynamic>) {
-      throw const ClientBackendApiException('服务器响应无效');
+      throw const ClientBackendApiException('服务响应异常，请稍后重试');
     }
     if (response.statusCode < 200 ||
         response.statusCode >= 300 ||
         decoded['success'] == false) {
       throw ClientBackendApiException(
-        decoded['error']?.toString() ?? '请求失败',
+        decoded['error']?.toString() ?? '请求失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }
@@ -155,7 +155,7 @@ class ScheduleShareApi {
       }),
     )))['data'];
     if (data is! Map<String, dynamic>) {
-      throw const ClientBackendApiException('分享码生成失败');
+      throw const ClientBackendApiException('分享码生成失败，请稍后重试');
     }
     return ShareCodeInfo.fromJson(data);
   }
@@ -173,7 +173,7 @@ class ScheduleShareApi {
     )))['data'];
     if (data is! Map<String, dynamic> ||
         data['snapshot'] is! Map<String, dynamic>) {
-      throw const ClientBackendApiException('分享课表无效');
+      throw const ClientBackendApiException('分享课表数据异常');
     }
     return SharedScheduleResult(
       snapshot: data['snapshot'] as Map<String, dynamic>,

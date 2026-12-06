@@ -339,7 +339,7 @@ class _CampusMapPageState extends State<CampusMapPage>
       final providers = await _navigation.availableProviders();
       if (!mounted) return;
       if (providers.isEmpty) {
-        _showMessage('未检测到已安装的地图应用');
+        _showMessage('未找到可用的地图应用');
         return;
       }
       final provider = await showShuYoActionSheet<CampusMapNavigationProvider>(
@@ -872,7 +872,7 @@ class _CampusMapPageState extends State<CampusMapPage>
         builder: (context) => AlertDialog(
           title: const Text('校园地图'),
           content: const Text(
-            '校园地图为离线功能，地图与地点资料来自「上海大学交通社 SHUMap」\n\n可访问  https://map.shutf.com/map 获取最新地图。\n\n感谢交通社的付出！',
+            '校园地图为离线功能，地图与地点资料来自「上海大学交通社 SHUMap」。\n\n可访问 https://map.shutf.com/map 获取最新地图。\n\n感谢交通社的付出！',
           ),
           actions: [
             TextButton(

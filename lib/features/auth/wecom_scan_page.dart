@@ -60,12 +60,12 @@ class _WeComScanPageState extends State<WeComScanPage> {
         },
       );
     } on Object {
-      if (_active) _showError('无法连接企业微信服务，请稍后再试');
+      if (_active) _showError('无法连接企业微信服务，请稍后重试');
       return;
     }
     if (!_active) return;
     if (!result.isSuccess) {
-      _showError('二维码已过期或已取消，请重新尝试');
+      _showError('二维码已过期或已取消，请重试');
       return;
     }
     try {
@@ -77,7 +77,7 @@ class _WeComScanPageState extends State<WeComScanPage> {
     } on WeComAuthException catch (error) {
       if (_active) _showError(error.message);
     } on Object {
-      if (_active) _showError('企业微信授权失败，请重新尝试');
+      if (_active) _showError('企业微信授权失败，请稍后重试');
     }
   }
 
@@ -148,7 +148,7 @@ class _WeComScanPageState extends State<WeComScanPage> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  '打开手机企业微信，点击右上角扫码，或点击下方按钮直接唤起企业微信。',
+                  '打开手机企业微信，点击右上角扫码，或点击下方按钮直接打开企业微信',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -181,7 +181,7 @@ class _WeComScanPageState extends State<WeComScanPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '扫码确认后请返回本应用',
+                  '扫码确认后请返回 ShuYo',
                   style: TextStyle(
                     fontSize: 12,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,

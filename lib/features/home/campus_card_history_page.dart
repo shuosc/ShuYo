@@ -436,7 +436,7 @@ class _CampusCardHistoryPageState extends State<CampusCardHistoryPage>
           ? '登录已失效，请重新登录'
           : error is CampusCardException
               ? error.message
-              : '查询失败，请检查网络后重试。';
+              : '查询失败，请检查网络后重试';
 
   Widget _errorSection(Object error) {
     final authRequired = error is CampusCardAuthRequiredException ||
@@ -566,7 +566,7 @@ class _CampusCardHistoryPageState extends State<CampusCardHistoryPage>
                       else
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 28),
-                          child: Text('所选日期内暂无记录，可切换日期查询。',
+                          child: Text('所选日期内暂无记录，可切换日期查询',
                               style: TextStyle(color: colors.textSecondary)),
                         ),
                     ]),

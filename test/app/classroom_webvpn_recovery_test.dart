@@ -54,7 +54,7 @@ void main() {
     await tester.tap(find.text('尝试直连'));
     await tester.pumpAndSettle();
     expect(find.text('重试'), findsOneWidget);
-    expect(find.text('重试WebVPN'), findsNothing);
+    expect(find.text('重试 WebVPN'), findsNothing);
     expect(ClassroomUrlResolver.usesWebVpn, isFalse);
     expect(OtpUrlResolver.usesWebVpn, isFalse);
     expect(
@@ -66,7 +66,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('WebVPN连接'));
+    await tester.tap(find.text('WebVPN 连接'));
     await tester.pumpAndSettle();
     expect(
         tester.widget<WebVpnToggle>(find.byType(WebVpnToggle)).value, isFalse);
@@ -78,7 +78,7 @@ void main() {
     await _tapClassroom(tester);
     await tester.pumpAndSettle();
     expect(find.text('重试'), findsOneWidget);
-    expect(find.text('重试WebVPN'), findsNothing);
+    expect(find.text('重试 WebVPN'), findsNothing);
     expect(account.recoveries, 1);
 
     await tester.pumpWidget(const SizedBox.shrink());

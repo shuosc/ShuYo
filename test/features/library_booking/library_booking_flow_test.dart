@@ -336,7 +336,7 @@ void main() {
         const BorderRadius.vertical(top: Radius.circular(20)));
     await tester.tap(find.text('取消预约'));
     await pumpBookingPage(tester);
-    await tester.tap(find.text('确认'));
+    await tester.tap(find.text('确定'));
     await pumpBookingPage(tester);
     expect(client.cancelled, isTrue);
     for (var step = 0; step < 2; step++) {

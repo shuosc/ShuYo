@@ -13,6 +13,7 @@ import '../../core/client_app_info.dart';
 import '../../core/app_tab.dart';
 import '../../core/campus_system.dart';
 import '../../core/client_update_policy.dart';
+import '../../core/user_facing_exception.dart';
 import '../../data/models/announcement_source.dart';
 import '../../data/models/home_layout.dart';
 import '../../data/repositories/client_backend_repository.dart';
@@ -26,6 +27,7 @@ import '../../shared/shuyo_text_styles.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/theme/custom_background.dart';
+import '../../shared/user_error_message.dart';
 import '../../shared/widgets/client_update_prompt.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/legacy_material_bridge.dart';
@@ -303,7 +305,7 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
           section: _SettingsSection.startupDisplay,
         ),
         row(
-          title: 'WebVPN连接',
+          title: 'WebVPN 连接',
           icon: Icons.vpn_lock_outlined,
           section: _SettingsSection.webVpn,
         ),
@@ -315,7 +317,7 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
             section: _SettingsSection.privacy,
           ),
         row(
-          title: '关于ShuYo',
+          title: '关于 ShuYo',
           icon: Icons.info_outline,
           section: _SettingsSection.about,
         ),
@@ -385,8 +387,8 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('退出演示模式？'),
-            content: const Text('将结束本次演示，返回 ShuYo。'),
+            title: const Text('退出演示模式'),
+            content: const Text('将结束本次演示，返回 ShuYo'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(false),
@@ -599,7 +601,7 @@ class _WebVpnSettingsPageState extends State<_WebVpnSettingsPage> {
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      appBar: _settingsAppBar(title: 'WebVPN连接', embedded: widget.embedded),
+      appBar: _settingsAppBar(title: 'WebVPN 连接', embedded: widget.embedded),
       body: AnimatedBuilder(
         animation: widget.controller,
         builder: (context, _) {
@@ -630,7 +632,7 @@ class _WebVpnSettingsPageState extends State<_WebVpnSettingsPage> {
                                 Text(
                                   widget.isDemo
                                       ? '演示模式下不可修改'
-                                      : '启用后，可使用外部网络访问校内服务',
+                                      : '用于在校外网络下访问校内服务',
                                   style: TextStyle(
                                     color: Theme.of(context)
                                         .colorScheme
@@ -661,7 +663,7 @@ class _WebVpnSettingsPageState extends State<_WebVpnSettingsPage> {
                       child: TextButton.icon(
                         onPressed: _changing ? null : () => _changeWebVpn(true),
                         icon: const Icon(Icons.refresh),
-                        label: const Text('恢复WebVPN登录'),
+                        label: const Text('恢复 WebVPN 登录'),
                       ),
                     ),
                   ),
@@ -766,7 +768,7 @@ class _AccountLogoutRowState extends State<_AccountLogoutRow> {
                         ),
                         if (_loggingOut)
                           Text(
-                            '正在退出...',
+                            '正在退出…',
                             style: TextStyle(
                               fontSize: 12,
                               color: colors.textMuted,
@@ -790,7 +792,7 @@ class _AccountLogoutRowState extends State<_AccountLogoutRow> {
     }
     return ListTile(
       title: Text('退出登录', style: TextStyle(color: colors.danger)),
-      subtitle: _loggingOut ? const Text('正在退出...') : null,
+      subtitle: _loggingOut ? const Text('正在退出…') : null,
       trailing: _loggingOut
           ? const SizedBox(
               width: 20,
@@ -806,7 +808,7 @@ class _AccountLogoutRowState extends State<_AccountLogoutRow> {
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('确认退出'),
+            title: const Text('退出登录'),
             content: Text(widget.campusSystem == CampusSystem.graduate
                 ? '退出后将需要重新登录研究生系统'
                 : '退出后将需要重新登录，仍可查看已保存的课表和学业信息'),
@@ -836,7 +838,7 @@ class _AccountLogoutRowState extends State<_AccountLogoutRow> {
       }
     });
     if (loggedOut) {
-      _showSnack(context, '已退出上大校园账户');
+      _showSnack(context, '已退出校园账户');
     }
   }
 }
@@ -868,7 +870,7 @@ class _AboutClientPageState extends State<_AboutClientPage> {
     final colors = context.shuyoColors;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      appBar: _settingsAppBar(title: '关于ShuYo', embedded: widget.embedded),
+      appBar: _settingsAppBar(title: '关于 ShuYo', embedded: widget.embedded),
       body: ShuYoReadablePane(
         maxWidth: ShuYoLayout.contentMaxWidth,
         child: ListView(
@@ -998,7 +1000,7 @@ class _AboutClientPageState extends State<_AboutClientPage> {
               child: Divider(),
             ),
             Text(
-              '本应用是由学生开发的非官方开源工具，与上海大学、上海大学信息办无关，不属于官方软件。\n\n本应用仅作信息聚合展示。如果在客户端使用过程中出现问题，或是你希望有些新的功能，请通过“问题与反馈”联系开发者。\n～(∠・ω< )⌒☆',
+              '本应用是由学生开发的非官方开源工具，与上海大学、上海大学信息办无关，不属于官方软件。\n\n本应用仅作信息聚合展示。如果在使用过程中出现问题，或是你希望有些新的功能，请通过「问题与反馈」联系开发者。\n～(∠・ω< )⌒☆',
               style: ShuYoTextStyles.bodyCompact(
                 color: colors.textMuted,
                 height: 1.55,
@@ -1052,7 +1054,12 @@ class _AboutClientPageState extends State<_AboutClientPage> {
     } on AppStoreVersionUnavailableException catch (error) {
       if (mounted) _showSnack(context, error.message);
     } on Object catch (error) {
-      if (mounted) _showSnack(context, '检查更新失败：$error');
+      if (mounted) {
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '检查更新失败，请稍后重试'),
+        );
+      }
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
     }
@@ -1163,7 +1170,7 @@ class _PermissionInfoPage extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(20, 16, 20, 32 + bottomInset),
           children: [
             Text(
-              '为了实现对应功能，ShuYo 可能会在你使用功能时申请以下权限。具体项目会因系统版本而异。',
+              '使用对应功能时，ShuYo 可能会申请以下权限，具体项目因系统版本而异。',
               style: ShuYoTextStyles.bodyCompact(
                 color: context.shuyoColors.textSecondary,
               ),
@@ -1182,7 +1189,7 @@ class _PermissionInfoPage extends StatelessWidget {
             _PermissionItem(
               icon: Icons.alarm_outlined,
               title: isIOS ? '闹钟' : '精确闹钟',
-              body: isIOS ? '用于在支持 AlarmKit 的系统上为早课设置闹钟。' : '用于在设定时间准时触发课程提醒。',
+              body: isIOS ? '用于为早课设置系统闹钟。' : '用于在设定时间准时触发课程提醒。',
             ),
             _PermissionItem(
               icon: Icons.photo_library_outlined,
@@ -1616,7 +1623,10 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
         await callback(settings);
       } on Object catch (error) {
         if (!mounted) return;
-        _showSnack(context, '主题保存失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '主题保存失败，请稍后重试'),
+        );
         setState(() {
           _customBackground = null;
           _selectedThemeId = previousId;
@@ -1640,7 +1650,10 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
       await widget.onThemeChanged(ShuYoThemes.customBackgroundId);
     } on Object catch (error) {
       if (!mounted) return;
-      _showSnack(context, '主题保存失败：$error');
+      _showSnack(
+        context,
+        UserErrorMessage.format(error, fallback: '主题保存失败，请稍后重试'),
+      );
       setState(() {
         _selectedThemeId = widget.selectedThemeId;
         _followSystemTheme = widget.followSystemTheme;
@@ -1671,7 +1684,7 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
         frame = await codec.getNextFrame();
         final pngData =
             await frame.image.toByteData(format: ui.ImageByteFormat.png);
-        if (pngData == null) throw StateError('无法读取照片');
+        if (pngData == null) throw const UserMessageException('无法读取照片');
         bytes = pngData.buffer.asUint8List();
       } finally {
         frame?.image.dispose();
@@ -1702,7 +1715,12 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
       if (newFile != null) {
         await widget.settingsService.discardCustomBackgroundPhoto(newFile);
       }
-      if (mounted) _showSnack(context, '照片设置失败：$error');
+      if (mounted) {
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '照片设置失败，请稍后重试'),
+        );
+      }
     } finally {
       if (mounted) setState(() => _savingCustom = false);
     }
@@ -1726,7 +1744,10 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
       await callback(cleared);
     } on Object catch (error) {
       if (!mounted) return;
-      _showSnack(context, '照片清除失败：$error');
+      _showSnack(
+        context,
+        UserErrorMessage.format(error, fallback: '照片清除失败，请稍后重试'),
+      );
       setState(() => _customBackground = previous);
     } finally {
       if (mounted) setState(() => _savingCustom = false);
@@ -1744,7 +1765,10 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
       await widget.onCustomBackgroundChanged!(settings);
     } on Object catch (error) {
       if (!mounted) return;
-      _showSnack(context, '主题保存失败：$error');
+      _showSnack(
+        context,
+        UserErrorMessage.format(error, fallback: '主题保存失败，请稍后重试'),
+      );
       setState(() => _customBackground = previous);
     } finally {
       if (mounted) setState(() => _savingCustom = false);
@@ -1769,7 +1793,10 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
       if (!mounted) {
         return;
       }
-      _showSnack(context, '主题保存失败：$error');
+      _showSnack(
+        context,
+        UserErrorMessage.format(error, fallback: '主题保存失败，请稍后重试'),
+      );
       setState(() {
         _selectedThemeId = widget.selectedThemeId;
         _followSystemTheme = widget.followSystemTheme;
@@ -1801,7 +1828,10 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
       if (!mounted) {
         return;
       }
-      _showSnack(context, '主题保存失败：$error');
+      _showSnack(
+        context,
+        UserErrorMessage.format(error, fallback: '主题保存失败，请稍后重试'),
+      );
       setState(() {
         _followSystemTheme = widget.followSystemTheme;
         _selectedThemeId = widget.selectedThemeId;
@@ -1915,7 +1945,10 @@ class _BackgroundCropPageState extends State<_BackgroundCropPage> {
                     Navigator.of(context).pop(croppedImage);
                   case CropFailure(:final cause):
                     setState(() => _cropping = false);
-                    _showSnack(context, '裁剪失败：$cause');
+                    _showSnack(
+                      context,
+                      UserErrorMessage.format(cause, fallback: '照片裁剪失败，请稍后重试'),
+                    );
                 }
               },
             ),
@@ -2222,7 +2255,10 @@ class _NotificationSettingsPageState extends State<_NotificationSettingsPage> {
             return EmptyState(
               icon: Icons.notifications_off,
               title: '设置加载失败',
-              message: snapshot.error.toString(),
+              message: UserErrorMessage.format(
+                snapshot.error!,
+                fallback: '设置加载失败，请稍后重试',
+              ),
               action: TextButton.icon(
                 onPressed: () {
                   setState(() {
@@ -2342,7 +2378,10 @@ class _NotificationSettingsPageState extends State<_NotificationSettingsPage> {
       setState(() => _settings = saved);
     } on Object catch (error) {
       if (mounted) {
-        _showSnack(context, '设置保存失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '设置保存失败，请稍后重试'),
+        );
         setState(() {
           _future = _loadSettings();
         });
@@ -2380,7 +2419,10 @@ class _NotificationSettingsPageState extends State<_NotificationSettingsPage> {
       }
     } on Object catch (error) {
       if (mounted) {
-        _showSnack(context, '闹钟设置保存失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '闹钟设置保存失败，请稍后重试'),
+        );
         _loadAlarmState();
       }
     } finally {
@@ -2453,10 +2495,13 @@ class _NotificationSettingsPageState extends State<_NotificationSettingsPage> {
         return;
       }
       setState(() => _alarmRingtoneName = name);
-      _showSnack(context, '闹钟铃声已设置为$name');
+      _showSnack(context, '闹钟铃声已设为「$name」');
     } on Object catch (error) {
       if (mounted) {
-        _showSnack(context, '选择闹钟铃声失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '选择闹钟铃声失败，请稍后重试'),
+        );
       }
     } finally {
       if (mounted) {

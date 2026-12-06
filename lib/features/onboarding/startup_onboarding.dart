@@ -532,7 +532,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
     final callback =
         widget.onAcademicLogout ?? widget.controller.logoutAcademic;
     final confirmed = await _confirmLogout(
-      title: '确认退出',
+      title: '退出登录',
       message: widget.campusSystem == CampusSystem.graduate
           ? '退出后将需要重新登录研究生系统'
           : '退出后将需要重新登录，仍可查看已保存的课表和学业信息',
@@ -956,7 +956,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
 
   Widget _welcome(BuildContext context) => _content(
         context,
-        '欢迎使用ShuYo',
+        '欢迎使用 ShuYo',
         null,
         [
           _feature(Icons.calendar_month, '课表与空教室', '快速查看课程安排和可用教室'),
@@ -974,8 +974,8 @@ class _StartupOnboardingState extends State<StartupOnboarding>
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
             child: Text(
-              'ShuYo 会发送上课提醒，请在下一步中授予我们推送通知权限，'
-              '你可以随时在系统设置中关闭通知',
+              '开启通知权限后，ShuYo 会在上课前发送提醒。'
+              '你也可以随时在系统设置中关闭。',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurface,
@@ -995,7 +995,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
             child: Text(
-              'ShuYo 服务器会临时使用你当前校园系统的会话向学校核实学号。认证后可使用问题反馈等功能。',
+              'ShuYo 服务器会临时使用你当前的校园登录状态向学校核实学号。认证后可使用课评、课表分享和问题反馈等功能。',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurface,
@@ -1271,8 +1271,9 @@ class _StartupOnboardingState extends State<StartupOnboarding>
         children: [
           ListTile(
             contentPadding: const EdgeInsets.only(left: 56, right: 4),
-            title: Text(
-                _webVpnPendingRecovery ? '使用WebVPN连接 · 登录待恢复' : '使用WebVPN连接'),
+            title: Text(_webVpnPendingRecovery
+                ? '使用 WebVPN 连接 · 登录待恢复'
+                : '使用 WebVPN 连接'),
             trailing: Icon(
               _webVpnExpanded ? Icons.expand_less : Icons.expand_more,
             ),
@@ -1294,7 +1295,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
                     children: [
                       Expanded(
                         child: Text(
-                          '启用后，可使用外部网络访问校内服务',
+                          '用于在校外网络下访问校内服务',
                           style: TextStyle(
                             color: colors.onSurfaceVariant,
                             height: 1.45,
@@ -1316,7 +1317,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
                         onPressed:
                             _changingWebVpn ? null : () => _changeWebVpn(true),
                         icon: const Icon(Icons.refresh),
-                        label: const Text('恢复WebVPN登录'),
+                        label: const Text('恢复 WebVPN 登录'),
                       ),
                     ),
                   const SizedBox(height: 12),
@@ -1353,10 +1354,10 @@ class _StartupOnboardingState extends State<StartupOnboarding>
 
   (Color, String) _webVpnStatusPresentation(ColorScheme colors) {
     return switch (_webVpnServiceStatus.effectiveStateAt(DateTime.now())) {
-      WebVpnServiceState.available => (colors.primary, '当前WebVPN服务可用'),
-      WebVpnServiceState.degraded => (Colors.orange, '当前WebVPN服务可能不稳定'),
-      WebVpnServiceState.unavailable => (colors.error, '当前WebVPN服务不可用'),
-      WebVpnServiceState.unknown => (colors.outline, '暂时无法获取WebVPN服务状态'),
+      WebVpnServiceState.available => (colors.primary, '当前 WebVPN 服务可用'),
+      WebVpnServiceState.degraded => (Colors.orange, '当前 WebVPN 服务可能不稳定'),
+      WebVpnServiceState.unavailable => (colors.error, '当前 WebVPN 服务不可用'),
+      WebVpnServiceState.unknown => (colors.outline, '暂时无法获取 WebVPN 服务状态'),
     };
   }
 
@@ -1544,7 +1545,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
   Widget _terms(BuildContext context) => Center(
         child: Text.rich(
           TextSpan(
-            text: '继续即表示您已同意我们的',
+            text: '继续即表示你同意',
             children: [
               _link(context, '使用条款', 'https://shuyo.work/doc/terms.html'),
               const TextSpan(text: '和'),

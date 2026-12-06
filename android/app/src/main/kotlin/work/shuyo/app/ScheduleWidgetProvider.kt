@@ -127,7 +127,7 @@ abstract class ScheduleWidgetBaseProvider(
 
         views.setTextViewText(
             R.id.widget_title,
-            schedule.term.ifBlank { "ShuYo课表" }
+            schedule.term.ifBlank { "ShuYo 课表" }
         )
         views.setTextViewText(
             R.id.widget_meta,
@@ -161,11 +161,11 @@ abstract class ScheduleWidgetBaseProvider(
     }
 
     private fun bindEmpty(views: RemoteViews) {
-        views.setTextViewText(R.id.widget_title, "ShuYo课表")
+        views.setTextViewText(R.id.widget_title, "ShuYo 课表")
         views.setTextViewText(R.id.widget_meta, "")
         views.setTextViewText(R.id.widget_status, "打开 ShuYo 同步课表")
         if (compact) {
-            views.setTextViewText(R.id.compact_course_meta, "本地还没有可显示的课程缓存")
+            views.setTextViewText(R.id.compact_course_meta, "暂无已同步的课表")
         }
         rowBindings.forEach { binding ->
             bindCourseRow(views, binding, null, 0)

@@ -12,6 +12,7 @@ import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/theme/custom_background.dart';
 import '../../shared/theme/shuyo_theme.dart';
+import '../../shared/user_error_message.dart';
 import '../../shared/widgets/empty_state.dart';
 
 class AcademicProgressPage extends StatefulWidget {
@@ -104,7 +105,10 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
-        _loadError = error.toString();
+        _loadError = UserErrorMessage.format(
+          error,
+          fallback: '学业信息加载失败，请稍后重试',
+        );
         _loading = false;
       });
     }
@@ -147,7 +151,12 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
       return _AcademicRefreshResult.loginRequired;
     } on Object catch (error) {
       if (mounted && _progress == null) {
-        setState(() => _loadError = '学业信息同步失败：$error');
+        setState(
+          () => _loadError = UserErrorMessage.format(
+            error,
+            fallback: '学业信息同步失败，请稍后重试',
+          ),
+        );
       }
       return _AcademicRefreshResult.failed;
     }
@@ -341,7 +350,7 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
         action: FilledButton.icon(
           onPressed: _refreshing ? null : _refresh,
           icon: const Icon(Icons.refresh),
-          label: Text(_refreshing ? '同步中...' : '同步学业信息'),
+          label: Text(_refreshing ? '同步中…' : '同步学业信息'),
         ),
       );
       if (!regular) return empty;
@@ -922,7 +931,7 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
     final valueHeight =
         (headlineStyle?.fontSize ?? 24) * (headlineStyle?.height ?? 1.3);
     final status = _rankingLoading && ranking == null
-        ? '获取中'
+        ? '获取中…'
         : _rankingError != null
             ? ranking == null
                 ? '获取失败'

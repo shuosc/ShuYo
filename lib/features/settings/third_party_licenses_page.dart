@@ -131,7 +131,7 @@ class _ThirdPartyLicensesPageState extends State<ThirdPartyLicensesPage> {
           child: EmptyState(
             icon: Icons.description_outlined,
             title: '暂无第三方许可',
-            message: '当前构建未收录第三方开源许可信息',
+            message: '暂无第三方开源许可信息',
           ),
         )
       ];

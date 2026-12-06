@@ -6,13 +6,16 @@ import 'package:http/io_client.dart';
 
 import '../../core/client_app_info.dart';
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/common.dart';
 import 'http_timeout.dart';
 
-class AppStoreVersionException implements Exception {
-  const AppStoreVersionException(this.message);
+class AppStoreVersionException implements UserFacingException {
+  const AppStoreVersionException(this.message, {this.statusCode});
 
+  @override
   final String message;
+  final int? statusCode;
 
   @override
   String toString() => message;
@@ -94,17 +97,18 @@ class AppStoreVersionService {
           HttpHeaders.userAgentHeader: ClientUserAgent.mobileBrowser,
         },
       ),
-      message: 'App Store 请求超时，请稍后再试',
+      message: 'App Store 请求超时，请稍后重试',
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AppStoreVersionException(
-        'App Store 版本查询失败 (${response.statusCode})',
+        'App Store 版本查询失败，请稍后重试',
+        statusCode: response.statusCode,
       );
     }
 
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is! JsonMap) {
-      throw const AppStoreVersionException('App Store 返回了无效数据');
+      throw const AppStoreVersionException('App Store 版本数据异常，请稍后重试');
     }
     final results = decoded['results'];
     if (results is! List || results.isEmpty) {
@@ -123,7 +127,7 @@ class AppStoreVersionService {
             ? 'https://apps.apple.com/$countryCode/app/id$trackId'
             : '';
     if (version.isEmpty || productUrl.isEmpty) {
-      throw const AppStoreVersionException('App Store 返回的版本信息不完整');
+      throw const AppStoreVersionException('App Store 版本信息不完整，请稍后重试');
     }
     return AppStoreVersionInfo(version: version, productUrl: productUrl);
   }

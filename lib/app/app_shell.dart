@@ -218,8 +218,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     bool enableWebVpn,
   })? _webVpnFeatureRecoveryTask;
   bool _refreshingCampusCardFromHome = false;
-  String _scheduleSummaryText = '正在读取课表...';
-  String _announcementSummaryText = '正在读取通知公告...';
+  String _scheduleSummaryText = '正在读取课表…';
+  String _announcementSummaryText = '正在读取通知公告…';
   DateTime? _lastWebVpnStatusFetchAttempt;
   DateTime? _lastExitBackAt;
   WebVpnServiceStatus _webVpnServiceStatus =
@@ -414,7 +414,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _resetViewedSchedule();
       _academicStudentId = null;
       _nickname = null;
-      _scheduleSummaryText = '正在读取课表...';
+      _scheduleSummaryText = '正在读取课表…';
     }
     if (widget.academicLoginSignal != oldWidget.academicLoginSignal) {
       if (_isGraduate) {
@@ -679,7 +679,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       isAcademicLoginCompleting: syncingSchedule && !_academicSessionExpired,
       onLogin: _openAccountManager,
       onOpenAcademicSystem: syncingSchedule
-          ? () => _showSnack('正在获取课表，请稍后')
+          ? () => _showSnack('正在获取课表，请稍候')
           : () => _selectTab(AppTab.schedule),
       onOpenAnnouncements: () => unawaited(_openAnnouncements()),
       onOpenEmptyClassroom: () => unawaited(_openEmptyClassroom()),
@@ -842,7 +842,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _hasAcademicSession = true;
       _academicSessionExpired = false;
       _scheduleDataRevision++;
-      _scheduleSummaryText = '正在读取课表...';
+      _scheduleSummaryText = '正在读取课表…';
       _resetViewedSchedule();
     });
     _otpTokenRepository.resetSession();
@@ -1089,7 +1089,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final revision = _campusAccountRevision;
     setState(() {
       _syncingAcademicSchedule = true;
-      _scheduleSummaryText = '课表获取中...';
+      _scheduleSummaryText = '正在获取课表…';
     });
     try {
       final refreshed = await requestWithAcademicSessionRecovery(
@@ -1220,7 +1220,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         if (mounted) setState(() => _announcementSummaryText = summary.text);
       }
     } on Object {
-      if (mounted && _announcementSummaryText == '正在读取通知公告...') {
+      if (mounted && _announcementSummaryText == '正在读取通知公告…') {
         setState(() => _announcementSummaryText = '点击查看通知公告');
       }
     } finally {
@@ -1321,7 +1321,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       await completer.publishSessionCookies();
       await _academicAuthService.markLoggedIn();
     } on Object {
-      if (_currentCampusAccount(revision)) _showSnack('教务会话兑换失败，请稍后重试');
+      if (_currentCampusAccount(revision)) _showSnack('教务登录状态恢复失败，请稍后重试');
       return null;
     } finally {
       completer.dispose();
@@ -1338,7 +1338,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (mounted) {
         _showSnack(status == WebVpnSessionStatus.unavailable
             ? '暂时无法验证教务登录，请稍后重试'
-            : '教务会话兑换失败，请稍后重试');
+            : '教务登录状态恢复失败，请稍后重试');
       }
       return null;
     }
@@ -1867,7 +1867,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (!cleared) {
         throw const AcademicNativeAuthException(
           'accountSwitchCleanupFailed',
-          '未能清除旧账号的服务会话，请重试切换',
+          '未能清除旧账户的登录状态，请重试切换',
         );
       }
       await commit();
@@ -2090,11 +2090,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       case WebVpnRecoveryOutcome.needsAuthentication:
         if (interactive) _showSnack('统一认证需要重新登录');
       case WebVpnRecoveryOutcome.unavailable:
-        if (interactive) _showSnack('暂时无法确认WebVPN连接，请稍后重试');
+        if (interactive) _showSnack('暂时无法确认 WebVPN 连接，请稍后重试');
       case WebVpnRecoveryOutcome.businessFailure:
         if (interactive) {
           _showSnack(_unifiedAccountService.lastWebVpnFailureMessage ??
-              'WebVPN会话恢复失败，请稍后重试');
+              'WebVPN 登录恢复失败，请稍后重试');
         }
     }
     return outcome;
@@ -2128,7 +2128,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       await _setWebVpnEnabled(enabled);
       return true;
     } on Object {
-      _showSnack('WebVPN设置失败，请稍后重试');
+      _showSnack('WebVPN 设置失败，请稍后重试');
       return false;
     }
   }

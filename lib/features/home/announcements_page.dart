@@ -228,7 +228,7 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
                 EmptyState(
                   icon: Icons.campaign_outlined,
                   title: '暂无公告',
-                  message: '该来源近半年没有可展示的通知公告。',
+                  message: '该来源近半年暂无通知公告',
                 ),
               ],
             ),
@@ -747,7 +747,7 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
                 const SizedBox(height: 22),
                 if (!detail.hasContent)
                   Text(
-                    '这条公告暂时没有解析到正文。',
+                    '暂无法直接显示正文，可点击「查看原文」浏览',
                     style: TextStyle(color: colors.textTertiary),
                   )
                 else
@@ -912,7 +912,7 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('确认'),
+            child: const Text('打开'),
           ),
         ],
       ),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/models/course_review.dart';
 import '../../data/repositories/course_review_repository.dart';
 import '../../shared/navigation/shuyo_route.dart';
+import '../../shared/user_error_message.dart';
 import '../settings/student_identity_page.dart';
 import 'rate_detail_pages.dart';
 import 'rate_feedback_pages.dart';
@@ -127,5 +128,8 @@ void showRateWriteError(
     );
     return;
   }
-  showRateSnack(context, error.toString());
+  showRateSnack(
+    context,
+    UserErrorMessage.format(error, fallback: '操作失败，请稍后重试'),
+  );
 }

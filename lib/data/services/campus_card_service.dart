@@ -3,16 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/campus_card.dart';
 import 'academic_account_store.dart';
 import 'http_timeout.dart';
 import 'secure_app_store.dart';
 import 'unified_account_service.dart';
 
-class CampusCardException implements Exception {
+class CampusCardException implements UserFacingException {
   const CampusCardException(this.code, this.message);
 
   final String code;
+  @override
   final String message;
 
   @override
@@ -21,7 +23,7 @@ class CampusCardException implements Exception {
 
 class CampusCardAuthRequiredException extends CampusCardException {
   const CampusCardAuthRequiredException({this.ssoExpired = false})
-      : super('loginRequired', '校园卡查询需要重新验证校园账户');
+      : super('loginRequired', '需要重新登录校园账户以查询校园卡');
 
   /// Only shared SSO expiry should invalidate the application's campus account.
   final bool ssoExpired;
@@ -179,7 +181,7 @@ class CampusCardService implements CampusCardDataSource {
         codes == null ||
         codes.length != 1 ||
         codes.single.trim().isEmpty) {
-      throw const CampusCardException('invalidCallback', '校园卡授权回调无效，请重试');
+      throw const CampusCardException('invalidCallback', '校园卡登录授权异常，请重试');
     }
     final login = await _request('POST', _loginPath, query: {
       'code': codes.single,
@@ -371,7 +373,7 @@ class CampusCardService implements CampusCardDataSource {
         return await _rejectAuthentication(query['access_token']);
       }
       if (status != HttpStatus.ok) {
-        throw CampusCardException('httpError', '校园卡服务暂时不可用（HTTP $status）');
+        throw const CampusCardException('httpError', '校园卡服务暂时不可用，请稍后重试');
       }
       final payload = jsonDecode(body);
       if (payload is! Map<String, dynamic>) throw _invalidResponse;
@@ -384,7 +386,7 @@ class CampusCardService implements CampusCardDataSource {
         return await _rejectAuthentication(query['access_token']);
       }
       if (payload['type'] != 1 || payload['errorcode'] != 0) {
-        throw const CampusCardException('businessError', '校方暂未返回校园卡数据，请稍后重试');
+        throw const CampusCardException('businessError', '暂时无法获取校园卡数据，请稍后重试');
       }
       final data = payload['data'];
       if (data is! Map<String, dynamic>) throw _invalidResponse;
@@ -392,9 +394,9 @@ class CampusCardService implements CampusCardDataSource {
     } on TimeoutException {
       throw const CampusCardException('timeout', '校园卡查询超时，请稍后重试');
     } on SocketException {
-      throw const CampusCardException('network', '无法连接校园卡服务，请检查网络');
+      throw const CampusCardException('network', '无法连接校园卡服务，请检查网络后重试');
     } on HandshakeException {
-      throw const CampusCardException('network', '无法安全连接校园卡服务');
+      throw const CampusCardException('network', '校园卡安全连接失败，请检查网络后重试');
     } on HttpException {
       throw const CampusCardException('network', '校园卡服务连接中断，请重试');
     } on FormatException {
@@ -403,9 +405,9 @@ class CampusCardService implements CampusCardDataSource {
   }
 
   static const _invalidResponse =
-      CampusCardException('invalidResponse', '校园卡数据格式异常，请稍后重试');
+      CampusCardException('invalidResponse', '校园卡数据异常，请稍后重试');
   static const _accountMismatch =
-      CampusCardException('accountMismatch', '校园卡身份与当前校园账户不一致，请重新登录');
+      CampusCardException('accountMismatch', '校园卡账户与当前校园账户不一致，请重新登录');
 
   static String? _identity(Object? value) {
     if (value is! String && value is! num) return null;

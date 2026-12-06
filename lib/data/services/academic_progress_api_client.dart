@@ -36,7 +36,7 @@ class AcademicProgressApiClient {
     final indexUri = AcademicUrlResolver.uri(_progressIndexPath);
     final cookie = await _authService.cookieHeader(targetUri: indexUri);
     if (cookie == null || cookie.isEmpty) {
-      throw const AcademicAuthException('请先登录上大校园账户');
+      throw const AcademicAuthException('请先登录校园账户');
     }
     final indexResponse = await HttpTimeout.request(
       _httpClient.get(indexUri, headers: _headers(cookie, indexUri)),
@@ -48,7 +48,7 @@ class AcademicProgressApiClient {
       indexResponse.body,
     );
     if (index.studentId.isEmpty) {
-      throw const AcademicApiException('教务系统未返回学号，无法同步学业信息');
+      throw const AcademicApiException('未能获取学号信息，暂时无法同步学业信息');
     }
 
     final nodes = [...index.nodes];
@@ -169,7 +169,7 @@ class AcademicProgressApiClient {
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AcademicApiException(
-        '教务系统请求失败',
+        '教务系统请求失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }
