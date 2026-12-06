@@ -874,51 +874,54 @@ class _AboutClientPageState extends State<_AboutClientPage> {
       body: ShuYoReadablePane(
         maxWidth: ShuYoLayout.contentMaxWidth,
         child: ListView(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, 32 + bottomInset),
+          padding: EdgeInsets.fromLTRB(0, 20, 0, 32 + bottomInset),
           children: [
-            Center(
-              child: Column(
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.16),
-                          blurRadius: 18,
-                          offset: const Offset(0, 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Center(
+                child: Column(
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(24),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.16),
+                            blurRadius: 18,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: Image.asset(
+                          'assets/images/icon_light.png',
+                          width: 96,
+                          height: 96,
+                          fit: BoxFit.cover,
                         ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(24),
-                      child: Image.asset(
-                        'assets/images/icon_light.png',
-                        width: 96,
-                        height: 96,
-                        fit: BoxFit.cover,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    ClientAppInfo.appName,
-                    style: ShuYoTextStyles.title(
-                      color: colors.textPrimary,
-                      size: 22,
-                      weight: FontWeight.w600,
+                    const SizedBox(height: 16),
+                    Text(
+                      ClientAppInfo.appName,
+                      style: ShuYoTextStyles.title(
+                        color: colors.textPrimary,
+                        size: 22,
+                        weight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '版本 ${ClientAppInfo.version}（${ClientAppInfo.buildNumber}）',
-                    style: ShuYoTextStyles.meta(color: colors.textMuted),
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      '版本 ${ClientAppInfo.version}（${ClientAppInfo.buildNumber}）',
+                      style: ShuYoTextStyles.meta(color: colors.textMuted),
+                    ),
+                  ],
+                ),
               ),
             ),
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 24),
               child: Divider(),
             ),
             const _AboutGroupTitle('项目信息'),
@@ -996,14 +999,17 @@ class _AboutClientPageState extends State<_AboutClientPage> {
               ),
             ],
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 24),
               child: Divider(),
             ),
-            Text(
-              '本应用是由学生开发的非官方开源工具，与上海大学、上海大学信息办无关，不属于官方软件。\n\n本应用仅作信息聚合展示。如果在使用过程中出现问题，或是你希望有些新的功能，请通过「问题与反馈」联系开发者。\n～(∠・ω< )⌒☆',
-              style: ShuYoTextStyles.bodyCompact(
-                color: colors.textMuted,
-                height: 1.55,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                '本应用是由学生开发的非官方开源工具，与上海大学、上海大学信息办无关，不属于官方软件。\n\n本应用仅作信息聚合展示。如果在使用过程中出现问题，或是你希望有些新的功能，请通过「问题与反馈」联系开发者。\n～(∠・ω< )⌒☆',
+                style: ShuYoTextStyles.bodyCompact(
+                  color: colors.textMuted,
+                  height: 1.55,
+                ),
               ),
             ),
           ],
@@ -1099,7 +1105,7 @@ class _AboutGroupTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
       child: Text(
         title,
         style: ShuYoTextStyles.sectionTitle(
@@ -1134,7 +1140,7 @@ class _AboutRow extends StatelessWidget {
         ? colors.textTertiary
         : Color.lerp(colors.textSecondary, colors.textTertiary, 0.7);
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
       leading: Icon(icon),
       title: Text(title),
       subtitle: subtitle == null

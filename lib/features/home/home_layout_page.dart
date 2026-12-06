@@ -145,7 +145,7 @@ class _HomeLayoutPageState extends State<HomeLayoutPage> {
             maxWidth: ShuYoLayout.contentMaxWidth,
             child: ReorderableListView.builder(
               scrollController: _scrollController,
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + bottomInset),
+              padding: EdgeInsets.fromLTRB(0, 0, 0, 24 + bottomInset),
               buildDefaultDragHandles: false,
               itemCount: _layout.entries.length,
               onReorderItem: (oldIndex, newIndex) =>
@@ -154,6 +154,7 @@ class _HomeLayoutPageState extends State<HomeLayoutPage> {
                 color: colors.surface,
                 elevation: 3,
                 borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
                 child: child,
               ),
               itemBuilder: (context, index) {
@@ -164,7 +165,7 @@ class _HomeLayoutPageState extends State<HomeLayoutPage> {
                   child: !entry.isModule
                       ? ListTile(
                           contentPadding:
-                              const EdgeInsets.only(left: 16, right: 4),
+                              const EdgeInsets.only(left: 32, right: 20),
                           title: Text(entry.isGroup ? '新卡片' : '分割线'),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -186,7 +187,7 @@ class _HomeLayoutPageState extends State<HomeLayoutPage> {
                         )
                       : CheckboxListTile(
                           contentPadding:
-                              const EdgeInsets.only(left: 8, right: 4),
+                              const EdgeInsets.only(left: 24, right: 20),
                           controlAffinity: ListTileControlAffinity.leading,
                           title: Text(entry.module!.title),
                           value: entry.enabled,
@@ -197,7 +198,7 @@ class _HomeLayoutPageState extends State<HomeLayoutPage> {
                 );
               },
               footer: Padding(
-                padding: const EdgeInsets.only(top: 20),
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
                 child: Column(
                   children: [
                     Wrap(
