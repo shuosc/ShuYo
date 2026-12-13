@@ -103,7 +103,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
           find.text('依据上海大学宝山校区的经纬度与当前时间，实时演算太阳起落与天色光影；'
-              '入夜后，亮星随星时在星盘中缓缓流转，还原此刻宝山的真实天穹。'),
+              '开启深色模式后，亮星随星时在星盘中缓缓流转，还原此刻宝山的真实天穹。'),
           findsOneWidget);
       await tester.tap(find.text('知道了'));
       await tester.pumpAndSettle();
@@ -191,10 +191,17 @@ void main() {
     await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
     expect(find.byType(Divider), findsNothing);
+    final sky = find.byKey(const ValueKey('campus-sky-switch'));
+    await tester.tap(sky);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(sky).value, isTrue);
     await tester.scrollUntilVisible(find.text('自定义主题'), 180);
     expect(find.text('背景不透明度'), findsNothing);
 
     await tester.tap(find.text('自定义主题'));
+    await tester.pumpAndSettle();
+    ScaffoldMessenger.of(tester.element(find.byType(SnackBar)))
+        .removeCurrentSnackBar();
     await tester.pumpAndSettle();
     expect(find.text('背景不透明度'), findsOneWidget);
     expect(find.text('更换照片'), findsOneWidget);
@@ -267,6 +274,10 @@ void main() {
     expect(find.text('选择照片'), findsOneWidget);
     expect(find.text('清除'), findsNothing);
     expect(tester.widget<Slider>(backgroundSlider).onChanged, isNull);
+    await tester.scrollUntilVisible(sky, -180);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(sky).value, isFalse);
+    expect(tester.widget<Switch>(sky).onChanged, isNotNull);
   });
 
   testWidgets('module opacity previews while dragging and saves on release',

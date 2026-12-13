@@ -15,7 +15,8 @@ import 'package:shuyo/shared/theme/custom_background.dart';
 import 'package:shuyo/shared/theme/shuyo_theme.dart';
 
 void main() {
-  testWidgets('only a visible home photo replaces the sky', (tester) async {
+  testWidgets('a custom photo turns off the sky until it is manually enabled',
+      (tester) async {
     PackageInfo.setMockInitialValues(
       appName: 'ShuYo',
       packageName: 'work.shuyo.app',
@@ -61,34 +62,63 @@ void main() {
       expect(active.opacity, value.opacity);
     }
 
+    final toggle = find.byKey(const ValueKey('campus-sky-switch'));
+    final hint = find.text('清除背景照片或切换配色后可开启');
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openAppearance() async {
+      await tap(find.byTooltip('设置'));
+      await tap(find.text('外观设置'));
+    }
+
+    Future<void> closeSettings() async {
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .popUntil((route) => route.isFirst);
+      await tester.pumpAndSettle();
+    }
+
+    void expectSwitchOff({required bool locked}) {
+      final control = tester.widget<Switch>(toggle);
+      expect(control.value, isFalse);
+      expect(control.onChanged, locked ? isNull : isNotNull);
+      expect(hint, locked ? findsOneWidget : findsNothing);
+    }
+
     await applyBackground(plain);
     expect(image, findsNothing);
-    final plainSkies = sky.evaluate().length;
+    expect(sky, findsOneWidget);
+
+    await tester.runAsync(() => expectLater(
+        tester.widget<AppShell>(shell).onCustomBackgroundChanged!(
+            plain.copyWith(imagePath: 'custom_background_99999.png')),
+        throwsA(isA<FileSystemException>())));
+    await tester.pumpAndSettle();
+    expect(sky, findsOneWidget);
+    expect((await settings.loadHomeAppearance()).skyEnabled, isTrue);
 
     await applyBackground(background);
     expect(image, findsOneWidget);
-    expect(CustomBackgroundScope.maybeOf(tester.element(home))!.hasVisiblePhoto,
-        isTrue);
     expect(sky, findsNothing);
-    expect(await settings.loadThemeId(), ShuYoThemes.customBackgroundId);
+    expect((await settings.loadHomeAppearance()).skyEnabled, isFalse);
+    await openAppearance();
+    expectSwitchOff(locked: true);
+    await tap(find.text('昼夜星图'));
+    expectSwitchOff(locked: true);
+    await tap(find.byTooltip('昼夜星图说明'));
+    await tap(find.text('知道了'));
+    expectSwitchOff(locked: true);
 
-    await tester.tap(find.byTooltip('设置'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('外观设置'));
-    await tester.pumpAndSettle();
-    expect(find.text('使用背景图片时暂停显示'), findsOneWidget);
-    expect(
-        tester
-            .widget<Switch>(find.byKey(const ValueKey('campus-sky-switch')))
-            .value,
-        isTrue);
-    await tester.ensureVisible(find.text('纸白'));
-    await tester.tap(find.text('纸白'));
-    await tester.pumpAndSettle();
-    tester
-        .state<NavigatorState>(find.byType(Navigator))
-        .popUntil((route) => route.isFirst);
-    await tester.pumpAndSettle();
+    await tap(find.text('纸白'));
+    await tester.ensureVisible(toggle);
+    expectSwitchOff(locked: false);
+    await tap(toggle);
+    await closeSettings();
     expect(await settings.loadThemeId(), 'paper_light');
     expect(image, findsNothing);
     expect(CustomBackgroundScope.maybeOf(tester.element(home)), isNull);
@@ -96,26 +126,38 @@ void main() {
     expect(tester.widget<CampusSkyBackground>(sky).sky.campusTime.toUtc(),
         instant);
 
-    await applyBackground(background);
-    expect(image, findsOneWidget);
+    // Reactivating a stored photo also turns the switch off.
+    await openAppearance();
+    await tester.scrollUntilVisible(find.text('自定义主题'), 180);
+    await tap(find.text('自定义主题'));
+    expect(find.text('已使用背景照片，昼夜星图已关闭'), findsOneWidget);
+    await tester.scrollUntilVisible(toggle, -180);
+    await tester.pumpAndSettle();
+    expectSwitchOff(locked: true);
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    await tap(find.text('外观设置'));
+    expectSwitchOff(locked: true);
+    expect((await settings.loadHomeAppearance()).skyEnabled, isFalse);
+    await closeSettings();
     expect(sky, findsNothing);
+    expect(image, findsOneWidget);
+
     await applyBackground(background.copyWith(opacity: 0));
     expect(image, findsNothing);
-    final transparentSkies = sky.evaluate().length;
-
-    await applyBackground(background);
-    expect(image, findsOneWidget);
     expect(sky, findsNothing);
-    await applyBackground(background.copyWith(imagePath: '', opacity: 0));
+    await openAppearance();
+    expectSwitchOff(locked: true);
+    await closeSettings();
+
+    await applyBackground(plain);
+    expect(sky, findsNothing);
+    await openAppearance();
+    expectSwitchOff(locked: false);
+    await tap(find.text('昼夜星图'));
+    await closeSettings();
     expect(image, findsNothing);
-    expect({
-      'plain': plainSkies,
-      'zero opacity': transparentSkies,
-      'cleared': sky.evaluate().length,
-    }, {
-      'plain': 1,
-      'zero opacity': 1,
-      'cleared': 1
-    });
+    expect(sky, findsOneWidget);
+    expect((await settings.loadHomeAppearance()).skyEnabled, isTrue);
   });
 }

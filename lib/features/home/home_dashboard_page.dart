@@ -1021,15 +1021,18 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
             size: 30, color: colors.textSecondary, semanticLabel: '账号管理'),
       );
     } else {
-      action = DecoratedBox(
-        decoration: ShapeDecoration(
-            color: colors.accentSoft, shape: const StadiumBorder()),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Text(accountTitle,
-              style: actionStyle.copyWith(color: colors.onAccentSoft)),
-        ),
+      final label = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Text(accountTitle,
+            style: actionStyle.copyWith(color: colors.onAccentSoft)),
       );
+      action = widget.academicSessionExpired
+          ? label
+          : DecoratedBox(
+              decoration: ShapeDecoration(
+                  color: colors.accentSoft, shape: const StadiumBorder()),
+              child: label,
+            );
     }
     return Padding(
       padding: EdgeInsets.only(bottom: regular ? 20 : 8),

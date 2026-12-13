@@ -170,6 +170,7 @@ void main() {
     var taps = 0;
     final overview = find.byKey(const ValueKey('home-card:overview'));
     double? cardTop;
+    TextStyle? loginStyle;
     for (final (loggedIn, expired, syncing) in [
       (true, false, false),
       (false, true, false),
@@ -193,6 +194,17 @@ void main() {
               ? find.byIcon(Icons.account_circle_outlined)
               : find.text(expired ? '重新登录' : '立即登录');
       expect(find.descendant(of: loginEntry, matching: action), findsOneWidget);
+      if (!loggedIn && !syncing) {
+        final label = tester.widget<Text>(action);
+        loginStyle ??= label.style;
+        expect(label.style, loginStyle);
+        final capsule = find.byWidgetPredicate((widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is ShapeDecoration &&
+            (widget.decoration as ShapeDecoration).shape is StadiumBorder);
+        expect(find.ancestor(of: action, matching: capsule),
+            expired ? findsNothing : findsOneWidget);
+      }
       for (final target in [
         find.text('早安，有个好心情'),
         find.text('9 月 4 日　星期五'),

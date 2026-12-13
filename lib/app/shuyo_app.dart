@@ -86,6 +86,7 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_demoMode) unawaited(_releaseDemoPhoto());
     _skyTimer?.cancel();
     _sky.dispose();
     _studentIdentityService.dispose();
@@ -109,6 +110,34 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
             ? ShuYoThemes.customBackgroundId
             : ShuYoThemes.byId(id).id;
     _followSystemTheme = followSystem;
+  }
+
+  Future<void> _activateTheme(
+    String? id,
+    bool followSystem,
+    CustomBackground? background, {
+    HomeAppearance? appearance,
+  }) async {
+    if (!mounted) return;
+    final home = appearance ?? _homeAppearance;
+    final disableSky = home.skyEnabled &&
+        !followSystem &&
+        id == ShuYoThemes.customBackgroundId &&
+        background?.hasPhoto == true;
+    setState(() {
+      _customBackground = background;
+      _applyTheme(id, followSystem);
+      _homeAppearance = disableSky
+          ? (expandedHeader: home.expandedHeader, skyEnabled: false)
+          : home;
+    });
+    if (disableSky && !_demoMode) {
+      try {
+        await _settingsService.saveCampusSkyEnabled(false);
+      } on Object {
+        // The photo is already committed. Retry on startup, not by undoing it.
+      }
+    }
   }
 
   CampusSky _readSky() {
@@ -196,10 +225,7 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
             child: ValueListenableBuilder<CampusSky>(
               valueListenable: _sky,
               builder: (context, sky, _) => AppShell(
-                sky: _homeAppearance.skyEnabled &&
-                        background?.hasVisiblePhoto != true
-                    ? sky
-                    : null,
+                sky: _homeAppearance.skyEnabled ? sky : null,
                 campusTime: sky.campusTime,
                 homeAppearance: _homeAppearance,
                 onHomeAppearanceChanged: _changeHomeAppearance,
@@ -265,13 +291,8 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
       final themeId = await _settingsService.loadThemeId();
       final followSystemTheme = await _settingsService.loadFollowSystemTheme();
       final customBackground = await _settingsService.loadCustomBackground();
-      if (mounted) {
-        setState(() {
-          _homeAppearance = appearance;
-          _customBackground = customBackground;
-          _applyTheme(themeId, followSystemTheme);
-        });
-      }
+      await _activateTheme(themeId, followSystemTheme, customBackground,
+          appearance: appearance);
     } on Object {
       // A failed appearance migration must not prevent opening the app.
       if (mounted) setState(() => _homeAppearance = defaultHomeAppearance);
@@ -417,6 +438,7 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
 
   Future<void> _exitDemoMode() async {
     await DemoSession.disable();
+    await _releaseDemoPhoto();
     if (!mounted) return;
     setState(() {
       _demoMode = false;
@@ -432,45 +454,40 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
     setState(() => _homeAppearance = appearance);
   }
 
+  Future<void> _releaseDemoPhoto() async {
+    final photo = _customBackground;
+    if (photo == null || !photo.hasPhoto) return;
+    // Only pending imports can be discarded, never the user's saved photo.
+    await _settingsService.discardCustomBackgroundPhoto(File(photo.imagePath));
+  }
+
   Future<void> _changeTheme(String themeId) async {
     final selectedId =
         themeId == ShuYoThemes.customBackgroundId && _customBackground != null
             ? themeId
             : ShuYoThemes.byId(themeId).id;
-    await _settingsService.saveThemeId(selectedId);
-    await _settingsService.saveFollowSystemTheme(false);
-    if (mounted) {
-      setState(() => _applyTheme(selectedId, false));
+    if (!_demoMode) {
+      await _settingsService.saveThemeId(selectedId);
+      await _settingsService.saveFollowSystemTheme(false);
     }
+    await _activateTheme(selectedId, false, _customBackground);
   }
 
   Future<void> _changeCustomBackground(CustomBackground settings) async {
-    await _settingsService.saveThemeId(ShuYoThemes.customBackgroundId);
-    await _settingsService.saveFollowSystemTheme(false);
-    await _settingsService.saveCustomBackground(settings);
-    if (mounted) {
-      setState(() {
-        _customBackground = settings;
-        _applyTheme(ShuYoThemes.customBackgroundId, false);
-      });
+    if (!_demoMode) {
+      await _settingsService.saveThemeId(ShuYoThemes.customBackgroundId);
+      await _settingsService.saveFollowSystemTheme(false);
+      await _settingsService.saveCustomBackground(settings);
+    } else if (_customBackground?.imagePath != settings.imagePath) {
+      await _releaseDemoPhoto();
     }
+    await _activateTheme(ShuYoThemes.customBackgroundId, false, settings);
   }
 
   Future<void> _changeFollowSystemTheme(bool enabled) async {
-    if (enabled) {
-      await _settingsService.saveFollowSystemTheme(true);
-      if (mounted) {
-        setState(() => _applyTheme(_manualThemeId, true));
-      }
-      return;
-    }
-
-    final currentThemeId = _effectiveTheme.id;
-    await _settingsService.saveThemeId(currentThemeId);
-    await _settingsService.saveFollowSystemTheme(false);
-    if (mounted) {
-      setState(() => _applyTheme(currentThemeId, false));
-    }
+    if (!enabled) return _changeTheme(_effectiveTheme.id);
+    if (!_demoMode) await _settingsService.saveFollowSystemTheme(true);
+    await _activateTheme(_manualThemeId, true, _customBackground);
   }
 }
 
