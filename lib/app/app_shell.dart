@@ -416,6 +416,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         unawaited(_refreshAnnouncementSummaryQuietly());
+        if (_hasAcademicSession && _webVpnEnabled && !_webVpnSessionReady) {
+          unawaited(_recoverWebVpn(backgroundPrewarm: true));
+        }
         final overlayVisible = widget.onboardingController.isOverlayVisible;
         if (overlayVisible) {
           _hasPendingStartupModalPrompts = true;
@@ -1091,11 +1094,23 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }));
   }
 
+  Future<void> _autoEnableWebVpnFallbackIfEligible() async {
+    if (widget.isDemo || _webVpnEnabled) return;
+    try {
+      if (await _clientSettingsService.loadWebVpnUserDisabled()) return;
+      await _setWebVpnEnabled(true, resumeDiscovery: false);
+    } on Object {
+      // Never block campus login on a local network-setting persistence error.
+    }
+  }
+
   Future<void> _finishGraduateLogin() async {
     final revision = _campusAccountRevision;
     _resetCampusCardRequests();
     await _loadAcademicStudentId();
     if (!_currentCampusAccount(revision) || _academicStudentId == null) return;
+    await _autoEnableWebVpnFallbackIfEligible();
+    if (!_currentCampusAccount(revision)) return;
     setState(() {
       _hasAcademicSession = true;
       _academicSessionExpired = false;
@@ -1172,7 +1187,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (!_currentCampusAccount(revision) || _academicStudentId == null) {
         return;
       }
-      if (connectWebVpn) _connectSharedCampusServices();
+      if (connectWebVpn) {
+        await _autoEnableWebVpnFallbackIfEligible();
+        if (!_currentCampusAccount(revision)) return;
+        _connectSharedCampusServices();
+      }
       if (!_currentCampusAccount(revision)) return;
       setState(() {
         _hasAcademicSession = true;
@@ -1603,6 +1622,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     var attempt = await _redeemAcademicSessionWithSso(
       revision: revision,
       transport: transport,
+      allowAccountExpiry: false,
     );
     if (attempt.networkFailure &&
         transport == CampusTransport.direct &&
@@ -1615,6 +1635,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       attempt = await _redeemAcademicSessionWithSso(
         revision: revision,
         transport: transport,
+        allowAccountExpiry: false,
       );
     }
     if (attempt.recovered) {
@@ -1692,10 +1713,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       })> _redeemAcademicSessionWithSso({
     required int revision,
     required CampusTransport transport,
+    bool allowAccountExpiry = true,
   }) async {
     final routeController = CampusRouteController.shared;
     if (transport == CampusTransport.webVpn) {
-      final webVpnOutcome = await _recoverWebVpn();
+      final webVpnOutcome =
+          await _recoverWebVpn(backgroundPrewarm: !allowAccountExpiry);
       if (!_currentCampusAccount(revision)) {
         return (
           recovered: false,
@@ -2617,12 +2640,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     return outcome;
   }
 
-  Future<void> _setWebVpnEnabled(bool enabled) async {
+  Future<void> _setWebVpnEnabled(
+    bool enabled, {
+    bool resumeDiscovery = true,
+  }) async {
     final settings = await _clientSettingsService.loadNetworkSettings();
     if (settings.webVpnEnabled != enabled) {
       await _clientSettingsService.saveNetworkSettings(
         settings.copyWith(webVpnEnabled: enabled),
       );
+    }
+    if (enabled) {
+      await _clientSettingsService.saveWebVpnUserDisabled(false);
     }
     final changed = ClassroomUrlResolver.usesWebVpn != enabled;
     ClassroomUrlResolver.configure(useWebVpn: enabled);
@@ -2638,6 +2667,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _syncOnboardingAccountStatus();
       if (enabled &&
           changed &&
+          resumeDiscovery &&
           !widget.isDemo &&
           !_isGraduate &&
           _hasAcademicSession &&
@@ -2660,6 +2690,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       return _recoverWebVpnForFeature();
     }
     try {
+      await _clientSettingsService.saveWebVpnUserDisabled(true);
       await _setWebVpnEnabled(enabled);
       return true;
     } on Object {
@@ -2684,13 +2715,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final revision = _campusCardRevision;
     final shouldTrackPending = _webVpnEnabled || !backgroundPrewarm;
     try {
-      final outcome = shouldTrackPending
-          ? await _unifiedAccountService.recoverWebVpn()
-          : await _unifiedAccountService.prewarmWebVpn();
-      // A best-effort post-login pre-warm while WebVPN is disabled must never
-      // invalidate the user's freshly established campus account.
+      final outcome = backgroundPrewarm
+          ? await _unifiedAccountService.prewarmWebVpn()
+          : await _unifiedAccountService.recoverWebVpn();
+      // A best-effort background pre-warm must never invalidate the user's
+      // campus account (especially right after decoupled eportal sign-in or
+      // silent WebVPN fallback activation).
       if (!_isGraduate &&
-          shouldTrackPending &&
+          !backgroundPrewarm &&
           outcome == WebVpnRecoveryOutcome.needsAuthentication) {
         if (revision != _campusCardRevision && _hasAcademicSession) {
           return WebVpnRecoveryOutcome.unavailable;
@@ -2702,8 +2734,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             outcome == WebVpnRecoveryOutcome.recovered;
         setState(() {
           _webVpnSessionReady = ready;
-          _webVpnPendingRecovery =
-              ready ? false : (shouldTrackPending ? true : _webVpnPendingRecovery);
+          _webVpnPendingRecovery = ready
+              ? false
+              : (!backgroundPrewarm && shouldTrackPending
+                  ? true
+                  : _webVpnPendingRecovery);
         });
         _syncOnboardingAccountStatus();
       }
@@ -2711,7 +2746,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     } on Object {
       if (mounted) {
         setState(() {
-          if (shouldTrackPending) _webVpnPendingRecovery = true;
+          if (!backgroundPrewarm && shouldTrackPending) {
+            _webVpnPendingRecovery = true;
+          }
           _webVpnSessionReady = false;
         });
         _syncOnboardingAccountStatus();

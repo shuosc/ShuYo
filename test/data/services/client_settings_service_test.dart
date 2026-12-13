@@ -416,6 +416,45 @@ void main() {
     expect((await service.loadNetworkSettings()).webVpnEnabled, isTrue);
   });
 
+  test(
+      'upgrade WebVPN auto-enable activates once for logged-in users and respects later opt-out',
+      () async {
+    // Existing logged-in user upgrading from a legacy release where WebVPN was off.
+    SharedPreferences.setMockInitialValues({
+      ClientSettingsService.webVpnEnabledKey: false,
+    });
+    final service = ClientSettingsService();
+
+    expect(
+      await service.applyUpgradeWebVpnAutoEnable(hasAcademicSession: true),
+      isTrue,
+    );
+    expect((await service.loadNetworkSettings()).webVpnEnabled, isTrue);
+
+    // After the user explicitly disables WebVPN, subsequent startups stay off.
+    await service.saveWebVpnUserDisabled(true);
+    await service.saveNetworkSettings(
+      const ClientNetworkSettings(webVpnEnabled: false),
+    );
+    expect(await service.loadWebVpnUserDisabled(), isTrue);
+    expect(
+      await service.applyUpgradeWebVpnAutoEnable(hasAcademicSession: true),
+      isFalse,
+    );
+
+    // Fresh logged-out install stays off until login and marks migration done.
+    SharedPreferences.setMockInitialValues({});
+    expect(
+      await service.applyUpgradeWebVpnAutoEnable(hasAcademicSession: false),
+      isFalse,
+    );
+    expect((await service.loadNetworkSettings()).webVpnEnabled, isFalse);
+    expect(
+      await service.applyUpgradeWebVpnAutoEnable(hasAcademicSession: true),
+      isFalse,
+    );
+  });
+
   test('startup onboarding completion is stored independently', () async {
     SharedPreferences.setMockInitialValues({});
     final service = ClientSettingsService();

@@ -7,11 +7,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/app/app_shell.dart';
+import 'package:shuyo/core/campus_service_route.dart';
+import 'package:shuyo/core/classroom_url_resolver.dart';
+import 'package:shuyo/core/otp_url_resolver.dart';
+import 'package:shuyo/data/demo/demo_repositories.dart';
+import 'package:shuyo/data/models/academic_progress.dart';
+import 'package:shuyo/data/models/academic_ranking.dart';
+import 'package:shuyo/data/models/academic_schedule.dart';
+import 'package:shuyo/data/repositories/academic_progress_repository.dart';
+import 'package:shuyo/data/repositories/academic_ranking_repository.dart';
+import 'package:shuyo/data/repositories/academic_schedule_repository.dart';
 import 'package:shuyo/data/services/academic_account_store.dart';
 import 'package:shuyo/data/services/academic_auth_service.dart';
 import 'package:shuyo/data/services/academic_native_auth_service.dart';
 import 'package:shuyo/data/services/campus_card_service.dart';
 import 'package:shuyo/data/services/campus_route_controller.dart';
+import 'package:shuyo/data/services/client_settings_service.dart';
 import 'package:shuyo/data/services/secure_app_store.dart';
 import 'package:shuyo/data/services/session_cookie_jar.dart';
 import 'package:shuyo/data/services/unified_account_service.dart';
@@ -62,17 +73,32 @@ class _RoutingLocalHttpClient extends Fake implements HttpClient {
 }
 
 class _EmptyDirectAuth extends AcademicAuthService {
-  _EmptyDirectAuth()
+  _EmptyDirectAuth({this.webVpnValid = false})
       : super(cookieLoader: (_) async => const [], cookieSetter: (_) async {});
+
+  final bool webVpnValid;
 
   @override
   Future<String?> cookieHeader({Uri? targetUri}) async => null;
+
+  @override
+  Future<WebVpnSessionStatus> validateAcademicSession({
+    CampusTransport transport = CampusTransport.direct,
+  }) async =>
+      transport == CampusTransport.webVpn && webVpnValid
+          ? WebVpnSessionStatus.valid
+          : WebVpnSessionStatus.loginRequired;
 }
 
 class _UnreachableJwxtUnifiedAccount extends UnifiedAccountService {
+  _UnreachableJwxtUnifiedAccount({
+    this.webVpnOutcome = WebVpnRecoveryOutcome.unavailable,
+  });
+
+  final WebVpnRecoveryOutcome webVpnOutcome;
+
   @override
-  Future<WebVpnRecoveryOutcome> recoverWebVpn() async =>
-      WebVpnRecoveryOutcome.unavailable;
+  Future<WebVpnRecoveryOutcome> recoverWebVpn() async => webVpnOutcome;
 
   @override
   Future<Uri?> authorizeAcademic() async =>
@@ -85,12 +111,85 @@ class _UnreachableJwxtUnifiedAccount extends UnifiedAccountService {
 }
 
 class _UnreachableJwxtCompleter extends AcademicNativeAuthService {
+  _UnreachableJwxtCompleter({
+    this.succeedOverWebVpn = false,
+    this.attemptedTransports,
+  });
+
+  final bool succeedOverWebVpn;
+  final List<CampusTransport>? attemptedTransports;
+
   @override
   Future<void> completeLogin(Uri callbackUri, {bool publish = true}) async {
+    attemptedTransports?.add(CampusTransport.direct);
     throw const AcademicNativeAuthException(
       AcademicNativeAuthService.academicNetworkUnreachable,
       '无法连接教务系统，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
     );
+  }
+
+  @override
+  Future<void> completeLoginForTransport(
+    Uri callbackUri, {
+    CampusTransport transport = CampusTransport.direct,
+    bool publish = true,
+  }) async {
+    attemptedTransports?.add(transport);
+    if (transport == CampusTransport.webVpn && succeedOverWebVpn) {
+      return;
+    }
+    throw const AcademicNativeAuthException(
+      AcademicNativeAuthService.academicNetworkUnreachable,
+      '无法连接教务系统，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
+    );
+  }
+}
+
+class _TrackingSchedule extends AcademicScheduleRepository {
+  int requests = 0;
+
+  @override
+  bool get supportsTermDiscovery => false;
+
+  @override
+  Future<AcademicSchedule> refreshSchedule() async {
+    requests++;
+    final schedule = AcademicSchedule(
+      term: const AcademicTerm(
+        yearCode: '2026',
+        termCode: '3',
+        academicYearName: '2026-2027',
+        termName: '秋',
+        studentName: '',
+        studentId: '25120281',
+        className: '',
+      ),
+      sessions: const [],
+      untimedCourses: const [],
+      fetchedAt: DateTime(2026, 9, 1),
+    );
+    await saveCachedSchedule(schedule);
+    return schedule;
+  }
+}
+
+class _TrackingProgress extends AcademicProgressRepository {
+  int requests = 0;
+
+  @override
+  Future<AcademicProgress> refreshProgress() async {
+    requests++;
+    return DemoAcademicProgressRepository().progress;
+  }
+}
+
+class _TrackingRanking extends AcademicRankingRepository {
+  int requests = 0;
+
+  @override
+  Future<AcademicRanking> refreshRanking() async {
+    requests++;
+    return DemoAcademicRankingRepository().ranking;
   }
 }
 
@@ -124,6 +223,8 @@ void main() {
   tearDown(() {
     SessionCookieJar.shared.resetForTesting();
     CampusRouteController.shared.resetForTesting();
+    ClassroomUrlResolver.configure(useWebVpn: false);
+    OtpUrlResolver.configure(useWebVpn: false);
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('dexterous.com/flutter/local_notifications'),
       null,
@@ -259,8 +360,129 @@ void main() {
   });
 
   testWidgets(
-      'AppShell stays logged in with WebVPN off when jwxt is unreachable after portal login',
+      'AppShell silently enables WebVPN on first login and falls back to WebVPN when direct jwxt is unreachable',
       (tester) async {
+    final controller = StartupOnboardingController();
+    final accountStore = AcademicAccountStore();
+    final unified = _UnreachableJwxtUnifiedAccount(
+      webVpnOutcome: WebVpnRecoveryOutcome.recovered,
+    );
+    final auth = _EmptyDirectAuth(webVpnValid: true);
+    final schedule = _TrackingSchedule();
+    final progress = _TrackingProgress();
+    final ranking = _TrackingRanking();
+    final transports = <CampusTransport>[];
+
+    Widget buildShell(int signal) => MaterialApp(
+          home: AppShell(
+            initialWebVpnEnabled: false,
+            selectedThemeId: 'default',
+            followSystemTheme: false,
+            onThemeChanged: (_) async {},
+            onFollowSystemThemeChanged: (_) async {},
+            academicLoginSignal: signal,
+            initialHasAcademicSession: false,
+            initialAcademicStudentId: null,
+            onboardingController: controller,
+            scheduleRepository: schedule,
+            progressRepository: progress,
+            rankingRepository: ranking,
+            academicAuthService: auth,
+            academicNativeAuthServiceFactory: () => _UnreachableJwxtCompleter(
+              succeedOverWebVpn: true,
+              attemptedTransports: transports,
+            ),
+            unifiedAccountService: unified,
+          ),
+        );
+
+    await tester.pumpWidget(buildShell(0));
+    await tester.pumpAndSettle();
+
+    await accountStore.saveStudentId('25120281');
+    await tester.pumpWidget(buildShell(1));
+    await tester.pumpAndSettle();
+
+    expect(controller.academicLoggedIn, isTrue);
+    expect(controller.academicSessionExpired, isFalse);
+    expect(controller.webVpnEnabled, isTrue);
+    expect(
+      (await ClientSettingsService().loadNetworkSettings()).webVpnEnabled,
+      isTrue,
+    );
+    expect(
+      transports,
+      [CampusTransport.direct, CampusTransport.webVpn],
+    );
+    expect(schedule.requests, 1);
+    expect(progress.requests, 1);
+    expect(ranking.requests, 1);
+    expect(find.byType(NativeLoginPage), findsNothing);
+    expect(find.text('你好，25120281！'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    controller.dispose();
+  });
+
+  testWidgets(
+      'AppShell stays logged in when WebVPN prewarm fails or rejects auth after portal login',
+      (tester) async {
+    for (final outcome in [
+      WebVpnRecoveryOutcome.unavailable,
+      WebVpnRecoveryOutcome.needsAuthentication,
+    ]) {
+      SharedPreferences.setMockInitialValues({});
+      CampusRouteController.shared.resetForTesting();
+      ClassroomUrlResolver.configure(useWebVpn: false);
+      OtpUrlResolver.configure(useWebVpn: false);
+
+      final controller = StartupOnboardingController();
+      final accountStore = AcademicAccountStore();
+      final unified = _UnreachableJwxtUnifiedAccount(webVpnOutcome: outcome);
+      final auth = _EmptyDirectAuth();
+
+      Widget buildShell(int signal) => MaterialApp(
+            home: AppShell(
+              initialWebVpnEnabled: false,
+              selectedThemeId: 'default',
+              followSystemTheme: false,
+              onThemeChanged: (_) async {},
+              onFollowSystemThemeChanged: (_) async {},
+              academicLoginSignal: signal,
+              initialHasAcademicSession: false,
+              initialAcademicStudentId: null,
+              onboardingController: controller,
+              academicAuthService: auth,
+              academicNativeAuthServiceFactory: _UnreachableJwxtCompleter.new,
+              unifiedAccountService: unified,
+            ),
+          );
+
+      await tester.pumpWidget(buildShell(0));
+      await tester.pumpAndSettle();
+
+      await accountStore.saveStudentId('25120281');
+      await tester.pumpWidget(buildShell(1));
+      await tester.pumpAndSettle();
+
+      expect(controller.academicLoggedIn, isTrue, reason: 'outcome=$outcome');
+      expect(controller.academicSessionExpired, isFalse,
+          reason: 'outcome=$outcome');
+      expect(controller.webVpnEnabled, isTrue, reason: 'outcome=$outcome');
+      expect(find.byType(NativeLoginPage), findsNothing);
+      expect(find.text('你好，25120281！'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      controller.dispose();
+    }
+  });
+
+  testWidgets(
+      'AppShell respects explicit WebVPN opt-out on login and stays direct-only',
+      (tester) async {
+    await ClientSettingsService().saveWebVpnUserDisabled(true);
     final controller = StartupOnboardingController();
     final accountStore = AcademicAccountStore();
     final unified = _UnreachableJwxtUnifiedAccount();
@@ -293,8 +515,6 @@ void main() {
     expect(controller.academicLoggedIn, isTrue);
     expect(controller.academicSessionExpired, isFalse);
     expect(controller.webVpnEnabled, isFalse);
-    expect(find.byType(NativeLoginPage), findsNothing);
-    expect(find.text('你好，25120281！'), findsOneWidget);
     expect(
       find.text('无法连接教务系统，请连接校园网、学校 VPN，或开启 WebVPN 后重试'),
       findsOneWidget,
