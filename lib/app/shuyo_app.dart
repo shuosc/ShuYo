@@ -17,6 +17,7 @@ import '../data/services/academic_profile_preferences.dart';
 import '../data/services/academic_auth_service.dart';
 import '../data/services/academic_schedule_display_settings_service.dart';
 import '../data/services/app_data_migration_service.dart';
+import '../data/services/campus_route_controller.dart';
 import '../data/services/client_settings_service.dart';
 import '../data/services/student_identity_service.dart';
 import '../data/services/unified_account_service.dart';
@@ -226,12 +227,7 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
     }
     final openScheduleFromWidget = await _takeInitialScheduleWidgetLaunch();
     await ClientAppInfo.load();
-    final networkSettings = await _settingsService.loadNetworkSettings();
     final startupTab = await _settingsService.loadStartupTab();
-    ClassroomUrlResolver.configure(
-      useWebVpn: networkSettings.webVpnEnabled,
-    );
-    OtpUrlResolver.configure(useWebVpn: networkSettings.webVpnEnabled);
     final academicAccountStore = AcademicAccountStore();
     final campusSystem = await academicAccountStore.loadSystem();
     if (campusSystem == CampusSystem.undergraduate) {
@@ -241,6 +237,14 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
       }
     }
     final academicStudentId = await academicAccountStore.loadStudentId();
+    final webVpnEnabled = await _settingsService.applyUpgradeWebVpnAutoEnable(
+      hasAcademicSession: academicStudentId != null,
+    );
+    ClassroomUrlResolver.configure(useWebVpn: webVpnEnabled);
+    OtpUrlResolver.configure(useWebVpn: webVpnEnabled);
+    CampusRouteController.shared.configure(
+      webVpnFallbackEnabled: webVpnEnabled,
+    );
     final profilePreferences = AcademicProfilePreferences();
     final nickname = academicStudentId == null
         ? null
@@ -253,7 +257,7 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
             AcademicScheduleRepository(campusSystem: campusSystem))
         : const _InitialScheduleLoad();
     return _StartupData(
-      webVpnEnabled: networkSettings.webVpnEnabled,
+      webVpnEnabled: webVpnEnabled,
       webVpnPendingRecovery:
           await UnifiedAccountService().isWebVpnPendingRecovery(),
       webVpnSessionReady: await _hasStoredWebVpnSession(),

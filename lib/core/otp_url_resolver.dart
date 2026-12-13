@@ -1,10 +1,11 @@
+import 'campus_service_route.dart';
+
 /// Endpoints and transport for the school dynamic password token
 /// (`https://otp.shu.edu.cn/`).
 ///
-/// The transport is a process-wide switch, exactly like
-/// `ClassroomUrlResolver`: the WebVPN setting decides it once and every client
-/// reads the same value, so a page opened before the setting changed picks up
-/// the new transport on its next request instead of needing a new client.
+/// Transport-aware helpers (`hostFor`, `baseUriFor`, `landingUriFor`,
+/// `mapServiceUriFor`) allow [OtpTokenApiClient] to execute direct-first reads
+/// with automatic per-request WebVPN fallback via `CampusRouteController`.
 class OtpUrlResolver {
   const OtpUrlResolver._();
 
@@ -29,26 +30,43 @@ class OtpUrlResolver {
 
   static bool get usesWebVpn => _usesWebVpn;
 
+  static CampusTransport get _defaultTransport =>
+      usesWebVpn ? CampusTransport.webVpn : CampusTransport.direct;
+
   static void configure({required bool useWebVpn}) {
     _usesWebVpn = useWebVpn;
   }
 
   /// Host that actually answers for the token site on this transport.
-  static String get host => usesWebVpn ? webVpnHost : directHost;
+  static String get host => hostFor(_defaultTransport);
 
-  static Uri get baseUri => Uri.parse('https://$host/');
+  static String hostFor(CampusTransport transport) =>
+      CampusServiceRoutes.otp.hostFor(transport);
 
-  static Uri get landingUri => Uri.parse('https://$host$landingPath');
+  static Uri get baseUri => baseUriFor(_defaultTransport);
+
+  static Uri baseUriFor(CampusTransport transport) =>
+      CampusServiceRoutes.otp.uri('/', transport: transport);
+
+  static Uri get landingUri => landingUriFor(_defaultTransport);
+
+  static Uri landingUriFor(CampusTransport transport) =>
+      CampusServiceRoutes.otp.uri(landingPath, transport: transport);
 
   /// Maps a direct service URL onto the gateway host when WebVPN is on.
   ///
   /// The gateway keeps paths, but a doubled leading slash confuses it, so the
   /// registered `//Callback.aspx` is normalized while its meaning is preserved.
-  static Uri mapServiceUri(Uri direct) {
-    if (!usesWebVpn || direct.host != directHost) return direct;
-    final path = direct.path.startsWith('//')
-        ? direct.path.replaceFirst(RegExp(r'^/+'), '/')
-        : direct.path;
-    return direct.replace(host: webVpnHost, path: path);
-  }
+  static Uri mapServiceUri(Uri direct) =>
+      mapServiceUriFor(direct, transport: _defaultTransport);
+
+  static Uri mapServiceUriFor(
+    Uri direct, {
+    required CampusTransport transport,
+  }) =>
+      CampusServiceRoutes.otp.mapUri(
+        direct,
+        transport: transport,
+        collapseLeadingSlashes: true,
+      );
 }

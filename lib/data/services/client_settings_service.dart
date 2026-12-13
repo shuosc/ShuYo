@@ -52,6 +52,9 @@ class ClientSettingsService {
   static const scheduleNotificationsEnabledKey =
       'client.notifications.schedule.enabled';
   static const webVpnEnabledKey = 'client.network.webvpn.enabled';
+  static const webVpnUserDisabledKey = 'client.network.webvpn.user_disabled';
+  static const webVpnAutoEnableMigratedKey =
+      'client.network.webvpn.auto_enable_v1';
   static const startupOnboardingCompletedKey =
       'client.onboarding.startup.completed';
   static const themeIdKey = 'client.theme.id';
@@ -189,6 +192,42 @@ class ClientSettingsService {
       settings.webVpnEnabled,
     );
     return settings;
+  }
+
+  /// Whether the user explicitly toggled WebVPN fallback off.
+  ///
+  /// Distinguished from the initial default and logout cleanup so silent
+  /// auto-enable on login never overrides an explicit user opt-out.
+  Future<bool> loadWebVpnUserDisabled() async {
+    final prefs = await _preferencesLoader();
+    return prefs.getBool(webVpnUserDisabledKey) ?? false;
+  }
+
+  Future<void> saveWebVpnUserDisabled(bool disabled) async {
+    final prefs = await _preferencesLoader();
+    if (disabled) {
+      await prefs.setBool(webVpnUserDisabledKey, true);
+    } else {
+      await prefs.remove(webVpnUserDisabledKey);
+    }
+  }
+
+  /// One-time migration for existing logged-in users upgrading onto the
+  /// direct-first routing release: silently enables WebVPN automatic fallback
+  /// once unless the user already opted out under the new setting.
+  Future<bool> applyUpgradeWebVpnAutoEnable({
+    required bool hasAcademicSession,
+  }) async {
+    final prefs = await _preferencesLoader();
+    if (prefs.getBool(webVpnAutoEnableMigratedKey) == true) {
+      return prefs.getBool(webVpnEnabledKey) ?? false;
+    }
+    await prefs.setBool(webVpnAutoEnableMigratedKey, true);
+    if (hasAcademicSession && prefs.getBool(webVpnUserDisabledKey) != true) {
+      await prefs.setBool(webVpnEnabledKey, true);
+      return true;
+    }
+    return prefs.getBool(webVpnEnabledKey) ?? false;
   }
 
   Future<String?> loadThemeId() async {

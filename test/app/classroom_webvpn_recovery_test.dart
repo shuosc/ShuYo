@@ -1,11 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/app/app_shell.dart';
+import 'package:shuyo/core/campus_service_route.dart';
 import 'package:shuyo/core/classroom_url_resolver.dart';
 import 'package:shuyo/core/otp_url_resolver.dart';
+import 'package:shuyo/data/repositories/classroom_repository.dart';
+import 'package:shuyo/data/services/campus_route_controller.dart';
+import 'package:shuyo/data/services/classroom_api_client.dart';
 import 'package:shuyo/data/services/client_settings_service.dart';
 import 'package:shuyo/data/services/session_cookie_jar.dart';
 import 'package:shuyo/data/services/unified_account_service.dart';
@@ -24,9 +30,18 @@ class _PendingAccount extends UnifiedAccountService {
   }
 }
 
+ClassroomRepository _offlineDirectClassroomRepository() => ClassroomRepository(
+      apiClient: ClassroomApiClient(
+        httpClient: MockClient((request) async {
+          throw const SocketException('classroom direct unreachable');
+        }),
+      ),
+    );
+
 void main() {
   setUp(() {
     SessionCookieJar.shared.resetForTesting();
+    CampusRouteController.shared.resetForTesting();
     ClassroomUrlResolver.configure(useWebVpn: true);
     OtpUrlResolver.configure(useWebVpn: true);
     SharedPreferences.setMockInitialValues({
@@ -36,9 +51,11 @@ void main() {
   tearDown(() {
     ClassroomUrlResolver.configure(useWebVpn: false);
     OtpUrlResolver.configure(useWebVpn: false);
+    CampusRouteController.shared.resetForTesting();
   });
 
-  testWidgets('trying direct from the classroom turns WebVPN off in settings',
+  testWidgets(
+      'trying direct from the classroom pins classroom to direct without disabling global WebVPN',
       (tester) async {
     final controller = StartupOnboardingController();
     final account = _PendingAccount();
@@ -55,11 +72,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('重试'), findsOneWidget);
     expect(find.text('重试 WebVPN'), findsNothing);
-    expect(ClassroomUrlResolver.usesWebVpn, isFalse);
-    expect(OtpUrlResolver.usesWebVpn, isFalse);
+    // Classroom is pinned to direct, while global WebVPN stays enabled for
+    // other campus services (e.g. academic/OTP/library).
+    expect(
+      CampusRouteController.shared.isDirectPreferred(CampusService.classroom),
+      isTrue,
+    );
+    expect(
+      CampusRouteController.shared.isDirectPreferred(CampusService.academic),
+      isFalse,
+    );
+    expect(ClassroomUrlResolver.usesWebVpn, isTrue);
+    expect(OtpUrlResolver.usesWebVpn, isTrue);
     expect(
       (await ClientSettingsService().loadNetworkSettings()).webVpnEnabled,
-      isFalse,
+      isTrue,
     );
 
     await tester.pageBack();
@@ -69,8 +96,10 @@ void main() {
     await tester.tap(find.text('WebVPN 连接'));
     await tester.pumpAndSettle();
     expect(
-        tester.widget<WebVpnToggle>(find.byType(WebVpnToggle)).value, isFalse);
+        tester.widget<WebVpnToggle>(find.byType(WebVpnToggle)).value, isTrue);
 
+    // Re-opening Empty Classroom remembers the per-service direct pin without
+    // triggering another WebVPN recovery.
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.pageBack();
@@ -101,6 +130,7 @@ void main() {
 
     expect(controller.webVpnEnabled, isFalse);
     expect(ClassroomUrlResolver.usesWebVpn, isFalse);
+    expect(CampusRouteController.shared.webVpnFallbackEnabled, isFalse);
     expect(
       (await ClientSettingsService().loadNetworkSettings()).webVpnEnabled,
       isFalse,
@@ -145,6 +175,7 @@ void main() {
 
       expect(controller.webVpnEnabled, isTrue);
       expect(ClassroomUrlResolver.usesWebVpn, isTrue);
+      expect(CampusRouteController.shared.webVpnFallbackEnabled, isTrue);
       expect(
         (await ClientSettingsService().loadNetworkSettings()).webVpnEnabled,
         isTrue,
@@ -175,14 +206,15 @@ Future<EmptyClassroomPage> _openClassroomDuringRecovery(
       initialAcademicStudentId: null,
       onboardingController: controller,
       unifiedAccountService: account,
+      classroomRepository: _offlineDirectClassroomRepository(),
     ),
   ));
   await tester.pumpAndSettle();
   await _tapClassroom(tester);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
-  // No stored token: opening the page starts automatic recovery. Keep
-  // that recovery pending while the user turns WebVPN off.
+  // Direct classroom fails with SocketException -> automatic WebVPN fallback
+  // sees no stored token and starts automatic recovery.
   for (var frame = 0; frame < 10 && account.recoveries == 0; frame++) {
     await tester.pump(const Duration(milliseconds: 100));
   }

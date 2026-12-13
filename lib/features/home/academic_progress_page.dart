@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/academic_progress.dart';
 import '../../data/models/academic_ranking.dart';
 import '../../data/repositories/academic_progress_repository.dart';
 import '../../data/repositories/academic_ranking_repository.dart';
+import '../../data/services/academic_network_error.dart';
 import '../../data/services/academic_progress_display_settings_service.dart';
 import '../../data/services/academic_schedule_api_client.dart';
 import '../../shared/layout/adaptive_layout.dart';
@@ -21,12 +23,14 @@ class AcademicProgressPage extends StatefulWidget {
     required this.repository,
     required this.onLoginRequired,
     this.rankingRepository,
+    this.backgroundSyncing,
     this.isDemo = false,
   });
 
   final AcademicProgressRepository repository;
   final AcademicRankingRepository? rankingRepository;
   final Future<void> Function() onLoginRequired;
+  final ValueListenable<bool>? backgroundSyncing;
   final bool isDemo;
 
   @override
@@ -48,6 +52,7 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
   final Set<String> _expandedNodes = {};
   bool _loading = true;
   bool _refreshing = false;
+  bool _lastBackgroundSyncing = false;
   bool _showGpa = false;
   bool _showRanking = false;
   bool _showCollegeRanking = true;
@@ -59,11 +64,44 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
   late final AcademicRankingRepository _rankingRepository =
       widget.rankingRepository ?? AcademicRankingRepository();
 
+  bool get _isBackgroundSyncing => widget.backgroundSyncing?.value ?? false;
+  bool get _isSyncing => _refreshing || _isBackgroundSyncing;
+
   @override
   void initState() {
     super.initState();
+    _lastBackgroundSyncing = _isBackgroundSyncing;
+    widget.backgroundSyncing?.addListener(_onBackgroundSyncingChanged);
     unawaited(_loadCached());
     unawaited(_loadRankingAndDisplaySettings());
+  }
+
+  @override
+  void didUpdateWidget(covariant AcademicProgressPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.backgroundSyncing != widget.backgroundSyncing) {
+      oldWidget.backgroundSyncing?.removeListener(_onBackgroundSyncingChanged);
+      _lastBackgroundSyncing = _isBackgroundSyncing;
+      widget.backgroundSyncing?.addListener(_onBackgroundSyncingChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.backgroundSyncing?.removeListener(_onBackgroundSyncingChanged);
+    super.dispose();
+  }
+
+  void _onBackgroundSyncingChanged() {
+    final syncing = _isBackgroundSyncing;
+    final finished = _lastBackgroundSyncing && !syncing;
+    _lastBackgroundSyncing = syncing;
+    if (!mounted) return;
+    setState(() {});
+    if (finished && _progress == null) {
+      unawaited(_loadCached());
+      unawaited(_loadRankingAndDisplaySettings());
+    }
   }
 
   Future<void> _loadRankingAndDisplaySettings() async {
@@ -115,7 +153,7 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
   }
 
   Future<void> _refresh() async {
-    if (_refreshing) return;
+    if (_isSyncing) return;
     setState(() => _refreshing = true);
     try {
       // Each request updates its own data as soon as it succeeds. Waiting here
@@ -125,30 +163,45 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
         _refreshRanking(),
       ]);
       if (!mounted) return;
-      if (results.contains(_AcademicRefreshResult.loginRequired)) {
+      if (results
+          .any((item) => item.status == _AcademicRefreshResult.loginRequired)) {
         await widget.onLoginRequired();
         return; // Authentication never resumes this refresh automatically.
       }
-      final progressUpdated = results[0] == _AcademicRefreshResult.success;
-      final rankingUpdated = results[1] == _AcademicRefreshResult.success;
+      final progressResult = results[0];
+      final rankingResult = results[1];
+      final progressUpdated =
+          progressResult.status == _AcademicRefreshResult.success;
+      final rankingUpdated =
+          rankingResult.status == _AcademicRefreshResult.success;
+      final networkError = progressResult.error is AcademicNetworkException
+          ? progressResult.error as AcademicNetworkException
+          : rankingResult.error is AcademicNetworkException
+              ? rankingResult.error as AcademicNetworkException
+              : null;
       _showSnack(progressUpdated
           ? rankingUpdated
               ? '学业信息已同步'
-              : '学业信息已同步，排名获取失败'
+              : networkError != null
+                  ? '学业信息已同步，排名${networkError.message}'
+                  : '学业信息已同步，排名获取失败'
           : rankingUpdated
-              ? '排名已同步，学业信息获取失败'
-              : '学业信息同步失败');
+              ? networkError != null
+                  ? '排名已同步，学业信息${networkError.message}'
+                  : '排名已同步，学业信息获取失败'
+              : networkError?.message ?? '学业信息同步失败');
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
   }
 
-  Future<_AcademicRefreshResult> _refreshProgress() async {
+  Future<({_AcademicRefreshResult status, Object? error})>
+      _refreshProgress() async {
     try {
       await _fetchAndShow();
-      return _AcademicRefreshResult.success;
+      return (status: _AcademicRefreshResult.success, error: null);
     } on AcademicAuthException {
-      return _AcademicRefreshResult.loginRequired;
+      return (status: _AcademicRefreshResult.loginRequired, error: null);
     } on Object catch (error) {
       if (mounted && _progress == null) {
         setState(
@@ -158,11 +211,12 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
           ),
         );
       }
-      return _AcademicRefreshResult.failed;
+      return (status: _AcademicRefreshResult.failed, error: error);
     }
   }
 
-  Future<_AcademicRefreshResult> _refreshRanking() async {
+  Future<({_AcademicRefreshResult status, Object? error})>
+      _refreshRanking() async {
     setState(() {
       _rankingLoading = true;
       _rankingError = null;
@@ -170,13 +224,13 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
     try {
       final ranking = await _rankingRepository.refreshRanking();
       if (mounted) setState(() => _ranking = ranking);
-      return _AcademicRefreshResult.success;
+      return (status: _AcademicRefreshResult.success, error: null);
     } on AcademicAuthException {
       if (mounted) setState(() => _rankingError = '登录已失效');
-      return _AcademicRefreshResult.loginRequired;
-    } on Object {
+      return (status: _AcademicRefreshResult.loginRequired, error: null);
+    } on Object catch (error) {
       if (mounted) setState(() => _rankingError = '获取失败');
-      return _AcademicRefreshResult.failed;
+      return (status: _AcademicRefreshResult.failed, error: error);
     } finally {
       if (mounted) setState(() => _rankingLoading = false);
     }
@@ -204,6 +258,26 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
   }
 
   Future<void> _openMoreMenu() async {
+    final backgroundSyncing = widget.backgroundSyncing;
+    Widget buildRefreshTile(BuildContext sheetContext) {
+      final syncing = _isSyncing;
+      return ListTile(
+        leading: syncing
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 3),
+              )
+            : const Icon(Icons.refresh),
+        title: Text(syncing ? '正在同步学业信息…' : '刷新学业信息'),
+        enabled: !syncing,
+        onTap: syncing
+            ? null
+            : () => Navigator.of(sheetContext)
+                .pop(_ProgressMenuAction.refreshProgress),
+      );
+    }
+
     final action = await showShuYoActionSheet<_ProgressMenuAction>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -218,19 +292,14 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
                 onTap: () => Navigator.of(context)
                     .pop(_ProgressMenuAction.displaySettings),
               ),
-              ListTile(
-                leading: _refreshing
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 3),
-                      )
-                    : const Icon(Icons.refresh),
-                title: const Text('刷新学业信息'),
-                enabled: !_refreshing,
-                onTap: () => Navigator.of(context)
-                    .pop(_ProgressMenuAction.refreshProgress),
-              ),
+              if (backgroundSyncing != null)
+                ValueListenableBuilder<bool>(
+                  valueListenable: backgroundSyncing,
+                  builder: (sheetContext, _, __) =>
+                      buildRefreshTile(sheetContext),
+                )
+              else
+                buildRefreshTile(context),
             ],
           ),
         );
@@ -323,14 +392,21 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
     }
     final progress = _progress;
     if (progress == null) {
+      final syncing = _isSyncing;
       final empty = EmptyState(
         icon: Icons.school_outlined,
-        title: _loadError == null ? '还没有学业信息' : '读取学业信息失败',
-        message: _loadError ?? '登录校园账户后查看',
+        title: syncing
+            ? '正在同步学业信息'
+            : _loadError == null
+                ? '还没有学业信息'
+                : '读取学业信息失败',
+        message: syncing
+            ? '后台正在获取你的学业情况和排名，请稍候'
+            : _loadError ?? '登录校园账户后查看',
         action: FilledButton.icon(
-          onPressed: _refreshing ? null : _refresh,
-          icon: const Icon(Icons.refresh),
-          label: Text(_refreshing ? '同步中…' : '同步学业信息'),
+          onPressed: syncing ? null : _refresh,
+          icon: Icon(syncing ? Icons.sync : Icons.refresh),
+          label: Text(syncing ? '正在同步…' : '同步学业信息'),
         ),
       );
       if (!regular) return empty;
@@ -927,7 +1003,7 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
         behavior: HitTestBehavior.opaque,
         onTap: () {
           if (_rankingError != null && ranking == null) {
-            unawaited(_refresh());
+            if (!_isSyncing) unawaited(_refresh());
           } else {
             setState(() => _showCollegeRanking = !_showCollegeRanking);
           }

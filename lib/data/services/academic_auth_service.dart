@@ -7,13 +7,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/academic_constants.dart';
 import '../../core/academic_url_resolver.dart';
+import '../../core/campus_service_route.dart';
 import '../../core/campus_system.dart';
 import '../../core/client_user_agent.dart';
-import '../../core/webvpn_urls.dart';
 import 'academic_account_store.dart';
 import 'http_timeout.dart';
 import 'secure_app_store.dart';
 import 'session_cookie_jar.dart';
+import 'webvpn_gateway_service.dart';
 
 enum WebVpnSessionStatus { valid, loginRequired, unavailable }
 
@@ -29,6 +30,8 @@ class AcademicAuthService {
         webVpnSessionValidator,
     Future<WebVpnSessionStatus> Function(String cookieHeader)?
         directSessionValidator,
+    Future<WebVpnSessionStatus> Function(String cookieHeader)?
+        webVpnAcademicSessionValidator,
   })  : _cookieJar = cookieJar ??
             (cookieLoader == null || cookieSetter == null
                 ? SessionCookieJar.shared
@@ -41,18 +44,32 @@ class AcademicAuthService {
     _cookieLoader =
         cookieLoader ?? (domain) => _cookieJar!.getCookies(domain: domain);
     _cookieSetter = cookieSetter ?? _cookieJar!.setCookie;
-    _webVpnSessionValidator =
-        webVpnSessionValidator ?? _validateWebVpnSessionOverNetwork;
-    _directSessionValidator =
-        directSessionValidator ?? _validateDirectAcademicSessionOverNetwork;
+    _webVpnGateway = WebVpnGatewayService(
+      cookieJar: _cookieJar,
+      preferencesLoader: _preferencesLoader,
+      secureStore: _secureStore,
+      cookieLoader: _cookieLoader,
+      cookieSetter: _cookieSetter,
+      sessionValidator: webVpnSessionValidator,
+    );
+    _directSessionValidator = directSessionValidator ??
+        (header) => _validateAcademicSessionOverNetwork(
+              header,
+              transport: CampusTransport.direct,
+            );
+    _webVpnAcademicSessionValidator = webVpnAcademicSessionValidator ??
+        (header) => _validateAcademicSessionOverNetwork(
+              header,
+              transport: CampusTransport.webVpn,
+            );
   }
 
   static const _cachedDirectCookiesKey = 'academic.auth.cached_cookies.direct';
-  static const _cachedWebVpnCookiesKey = 'academic.auth.cached_cookies.webvpn';
+  static const _cachedWebVpnAcademicCookiesKey =
+      'academic.auth.cached_cookies.jwxt_webvpn';
   // Explicit logout must win over a temporarily unavailable WebVPN endpoint
   // and any cookies that a failing clear has not removed yet.
   static const _explicitlySignedOutKey = 'academic.auth.explicitly_signed_out';
-  static const _portalGroup = 'portal';
   static const _academicGroup = 'academic';
 
   final SessionCookieJar? _cookieJar;
@@ -61,10 +78,11 @@ class AcademicAuthService {
   final AcademicAccountStore _accountStore;
   late final Future<List<SessionCookie>> Function(Uri domain) _cookieLoader;
   late final Future<void> Function(SessionCookie cookie) _cookieSetter;
-  late final Future<WebVpnSessionStatus> Function(String cookieHeader)
-      _webVpnSessionValidator;
+  late final WebVpnGatewayService _webVpnGateway;
   late final Future<WebVpnSessionStatus> Function(String cookieHeader)
       _directSessionValidator;
+  late final Future<WebVpnSessionStatus> Function(String cookieHeader)
+      _webVpnAcademicSessionValidator;
 
   /// Clears every piece of state that makes the campus account appear signed
   /// in. Schedule data and WebVPN cookies are intentionally
@@ -79,17 +97,60 @@ class AcademicAuthService {
     }
   }
 
-  Future<Set<String>> clearCookies() async {
-    // Academic logout owns only the direct jwxt session.
-    final domains = <Uri>[
-      Uri.parse(AcademicConstants.baseUrl),
-      Uri.parse('${AcademicConstants.baseUrl}/jwglxt/'),
-    ];
+  Future<Set<String>> clearCookies() => _clearCookies(transport: null);
+
+  /// Clears only the academic cookies scoped to [transport] without setting
+  /// the explicit-logout marker or touching the other transport's bucket.
+  Future<Set<String>> clearCookiesForTransport(CampusTransport transport) =>
+      _clearCookies(transport: transport);
+
+  Future<Set<String>> _clearCookies({required CampusTransport? transport}) async {
+    final clearDirect = transport == null || transport == CampusTransport.direct;
+    final clearWebVpn = transport == null || transport == CampusTransport.webVpn;
+    final markSignedOut = transport == null;
     final prefs = await _preferencesLoader();
-    // Record the user's intent before touching the cookie jar. Cookie deletion
-    // can fail on a transient WebVPN error, but must not resurrect the
-    // account on the next app launch.
-    await prefs.setBool(_explicitlySignedOutKey, true);
+    if (markSignedOut) {
+      // Record the user's intent before touching the cookie jar. Cookie deletion
+      // can fail on a transient error, but must not resurrect the account on
+      // the next app launch.
+      await prefs.setBool(_explicitlySignedOutKey, true);
+    }
+
+    if (clearDirect) {
+      final directDomains = <Uri>[
+        Uri.parse(AcademicConstants.baseUrl),
+        Uri.parse('${AcademicConstants.baseUrl}/jwglxt/'),
+      ];
+      await _expireDomains(directDomains, skipWebVpnToken: false);
+    }
+
+    if (clearWebVpn) {
+      // Clear only proxied jwxt business cookies; never touch portal
+      // webvpn-token or the WebVPN session store.
+      final webVpnDomains = <Uri>[
+        Uri.parse(AcademicUrlResolver.webVpnBaseUrl),
+        Uri.parse('${AcademicUrlResolver.webVpnBaseUrl}/jwglxt/'),
+        Uri.parse('https://http-jwxt-shu-edu-cn-80.webvpn.shu.edu.cn'),
+      ];
+      await _expireDomains(webVpnDomains, skipWebVpnToken: true);
+    }
+
+    await Future.wait([
+      if (clearDirect)
+        _secureStore.delete(_cachedDirectCookiesKey).catchError((Object _) {}),
+      if (clearWebVpn)
+        _secureStore
+            .delete(_cachedWebVpnAcademicCookiesKey)
+            .catchError((Object _) {}),
+      if (markSignedOut) prefs.setBool(_explicitlySignedOutKey, true),
+    ]);
+    return const {};
+  }
+
+  Future<void> _expireDomains(
+    List<Uri> domains, {
+    required bool skipWebVpnToken,
+  }) async {
     for (final domain in domains) {
       List<SessionCookie> cookies;
       try {
@@ -98,12 +159,19 @@ class AcademicAuthService {
         continue;
       }
       for (final cookie in cookies) {
+        if (skipWebVpnToken && cookie.name == 'webvpn-token') continue;
+        final normalizedDomain =
+            _normalizeCookieDomain(cookie.domain, domain.host).toLowerCase();
+        if (skipWebVpnToken &&
+            normalizedDomain == WebVpnGatewayService.portalHost) {
+          continue;
+        }
         try {
           await _cookieSetter(
             SessionCookie(
               name: cookie.name,
               value: '',
-              domain: cookie.domain,
+              domain: cookie.domain.isEmpty ? domain.host : cookie.domain,
               path: cookie.path,
             ),
           );
@@ -113,11 +181,6 @@ class AcademicAuthService {
         }
       }
     }
-    await Future.wait([
-      _secureStore.delete(_cachedDirectCookiesKey).catchError((Object _) {}),
-      prefs.setBool(_explicitlySignedOutKey, true),
-    ]);
-    return const {};
   }
 
   /// Clears the persistent logout marker after a user completes login.
@@ -149,14 +212,50 @@ class AcademicAuthService {
     return status == WebVpnSessionStatus.valid;
   }
 
+  Future<WebVpnSessionStatus> validateAcademicSession({
+    CampusTransport transport = CampusTransport.direct,
+  }) async {
+    if (transport == CampusTransport.direct) {
+      return validateDirectAcademicSession();
+    }
+    if (await _isExplicitlySignedOut()) {
+      return WebVpnSessionStatus.loginRequired;
+    }
+    final cached = await _loadCachedCookies(transport: CampusTransport.webVpn);
+    final live = await _loadLiveCookies(transport: CampusTransport.webVpn);
+    final merged = _mergeCookieGroups(cached, live);
+    await _persistCookies(merged, transport: CampusTransport.webVpn);
+    await _restoreCookies(merged);
+    final cookies = merged[_academicGroup] ?? const <SessionCookie>[];
+    final businessHeader = cookies
+        .where((cookie) =>
+            cookie.name.isNotEmpty &&
+            cookie.name != 'webvpn-token' &&
+            cookie.value.isNotEmpty)
+        .map((cookie) => '${cookie.name}=${cookie.value}')
+        .join('; ');
+    if (businessHeader.isEmpty) return WebVpnSessionStatus.loginRequired;
+    final header = await _webVpnGateway.cookieHeaderForProxiedUri(
+      AcademicUrlResolver.baseUriFor(CampusTransport.webVpn),
+      businessCookieHeader: businessHeader,
+    );
+    if (header == null || header.isEmpty) {
+      return WebVpnSessionStatus.loginRequired;
+    }
+    return _webVpnAcademicSessionValidator(header).timeout(
+      HttpTimeout.normal,
+      onTimeout: () => WebVpnSessionStatus.unavailable,
+    );
+  }
+
   Future<WebVpnSessionStatus> validateDirectAcademicSession() async {
     if (await _isExplicitlySignedOut()) {
       return WebVpnSessionStatus.loginRequired;
     }
-    final cached = await _loadCachedCookies(webVpn: false);
-    final live = await _loadLiveCookies(webVpn: false);
+    final cached = await _loadCachedCookies(transport: CampusTransport.direct);
+    final live = await _loadLiveCookies(transport: CampusTransport.direct);
     final merged = _mergeCookieGroups(cached, live);
-    await _persistCookies(merged, webVpn: false);
+    await _persistCookies(merged, transport: CampusTransport.direct);
     await _restoreCookies(merged);
     final cookies = merged[_academicGroup] ?? const <SessionCookie>[];
     final header = cookies
@@ -170,15 +269,16 @@ class AcademicAuthService {
     );
   }
 
-  static Future<WebVpnSessionStatus> _validateDirectAcademicSessionOverNetwork(
-    String cookieHeader,
-  ) async {
+  static Future<WebVpnSessionStatus> _validateAcademicSessionOverNetwork(
+    String cookieHeader, {
+    required CampusTransport transport,
+  }) async {
     final client = HttpClient()..connectionTimeout = HttpTimeout.connect;
     final deadline = Timer(
       HttpTimeout.normal,
       () => client.close(force: true),
     );
-    var current = AcademicUrlResolver.homeUri;
+    var current = AcademicUrlResolver.homeUriFor(transport);
     try {
       for (var redirectCount = 0; redirectCount < 10; redirectCount++) {
         final request = await client.getUrl(current).timeout(
@@ -188,9 +288,11 @@ class AcademicAuthService {
         request.headers
           ..set(HttpHeaders.acceptHeader, 'text/html,application/xhtml+xml')
           ..set(HttpHeaders.userAgentHeader, ClientUserAgent.mobileBrowser);
-        // The academic session cookie is scoped to jwxt; do not forward it
-        // to the SSO host while inspecting an expired-session redirect.
-        if (current.host == AcademicConstants.host) {
+        // The academic session cookie is scoped to jwxt (or its WebVPN proxy);
+        // do not forward it to the SSO host while inspecting an expired-session
+        // redirect.
+        if (CampusServiceRoutes.academic
+            .ownsHost(current.host, transport: transport)) {
           request.headers.set(HttpHeaders.cookieHeader, cookieHeader);
         }
         final response = await request.close().timeout(HttpTimeout.normal);
@@ -201,35 +303,51 @@ class AcademicAuthService {
             .join()
             .timeout(HttpTimeout.normal);
         _debug(
-          'direct validation hop=$redirectCount status=$statusCode '
+          '${transport.name} validation hop=$redirectCount status=$statusCode '
           'uri=${_describeUri(current)} '
           'location=${_describeLocation(current, location)}',
         );
         if (statusCode >= 300 && statusCode < 400 && location != null) {
-          final next = current.resolve(location);
+          if (transport == CampusTransport.webVpn &&
+              WebVpnGatewayService.isPortalLoginRedirect(current, location)) {
+            return WebVpnSessionStatus.loginRequired;
+          }
+          var next = current.resolve(location);
+          if (transport == CampusTransport.webVpn &&
+              CampusServiceRoutes.academic.ownsHost(next.host)) {
+            next = CampusServiceRoutes.academic.mapUri(
+              next,
+              transport: CampusTransport.webVpn,
+            );
+          }
           if (!_isAllowedAcademicHost(next.host)) {
             return WebVpnSessionStatus.unavailable;
           }
           current = next;
           continue;
         }
-        return classifyDirectAcademicResponse(current, statusCode, body);
+        return classifyAcademicResponse(
+          current,
+          statusCode,
+          body,
+          transport: transport,
+        );
       }
       return WebVpnSessionStatus.unavailable;
     } on TimeoutException catch (error) {
-      _debug('direct validation failed: $error');
+      _debug('${transport.name} validation failed: $error');
       return WebVpnSessionStatus.unavailable;
     } on SocketException catch (error) {
-      _debug('direct validation failed: $error');
+      _debug('${transport.name} validation failed: $error');
       return WebVpnSessionStatus.unavailable;
     } on HandshakeException catch (error) {
-      _debug('direct validation failed: $error');
+      _debug('${transport.name} validation failed: $error');
       return WebVpnSessionStatus.unavailable;
     } on HttpException catch (error) {
-      _debug('direct validation failed: $error');
+      _debug('${transport.name} validation failed: $error');
       return WebVpnSessionStatus.unavailable;
     } on Object catch (error) {
-      _debug('direct validation failed: ${error.runtimeType}');
+      _debug('${transport.name} validation failed: ${error.runtimeType}');
       return WebVpnSessionStatus.unavailable;
     } finally {
       deadline.cancel();
@@ -242,7 +360,21 @@ class AcademicAuthService {
     Uri uri,
     int statusCode,
     String body,
-  ) {
+  ) =>
+      classifyAcademicResponse(
+        uri,
+        statusCode,
+        body,
+        transport: CampusTransport.direct,
+      );
+
+  @visibleForTesting
+  static WebVpnSessionStatus classifyAcademicResponse(
+    Uri uri,
+    int statusCode,
+    String body, {
+    CampusTransport transport = CampusTransport.direct,
+  }) {
     if (statusCode == 401 || statusCode == 403 || statusCode == 901) {
       return WebVpnSessionStatus.loginRequired;
     }
@@ -251,6 +383,8 @@ class AcademicAuthService {
     }
     if (uri.host == 'newsso.shu.edu.cn' ||
         uri.host.contains('newsso-shu-edu-cn') ||
+        (transport == CampusTransport.webVpn &&
+            WebVpnGatewayService.isPortalLoginUri(uri)) ||
         uri.path.endsWith('/jwglxt/xtgl/login_slogin.html')) {
       return WebVpnSessionStatus.loginRequired;
     }
@@ -263,7 +397,10 @@ class AcademicAuthService {
     ].any(lower.contains)) {
       return WebVpnSessionStatus.loginRequired;
     }
-    return AcademicUrlResolver.isAcademicSessionUrl(uri.toString())
+    return AcademicUrlResolver.isAcademicSessionUrl(
+      uri.toString(),
+      transport: transport,
+    )
         ? WebVpnSessionStatus.valid
         : WebVpnSessionStatus.unavailable;
   }
@@ -273,193 +410,115 @@ class AcademicAuthService {
     return normalized == 'shu.edu.cn' || normalized.endsWith('.shu.edu.cn');
   }
 
-  Future<WebVpnSessionStatus> validateWebVpnSession() async {
-    final cached = await _loadCachedCookies(webVpn: true);
-    final live = await _loadLiveCookies(webVpn: true);
-    final merged = _mergeCookieGroups(cached, live);
-    await _persistCookies(merged, webVpn: true);
-    await _restoreCookies(merged);
-    final hasToken = merged[_portalGroup]?.any(
-          (cookie) => cookie.name == 'webvpn-token' && cookie.value.isNotEmpty,
-        ) ==
-        true;
-    if (!hasToken) {
-      _debug(
-        'session validation: missing portal webvpn-token '
-        '${_describeCookieSources(cached: cached, live: live)}',
-      );
-      return WebVpnSessionStatus.loginRequired;
-    }
-    final header = (merged[_portalGroup] ?? const <SessionCookie>[])
-        .where((cookie) => cookie.name.isNotEmpty && cookie.value.isNotEmpty)
-        .map((cookie) => '${cookie.name}=${cookie.value}')
-        .join('; ');
-    if (header.isEmpty) {
-      _debug('session validation: empty portal cookie header');
-      return WebVpnSessionStatus.loginRequired;
-    }
-    final status = await _webVpnSessionValidator(header).timeout(
-      HttpTimeout.normal,
-      onTimeout: () => WebVpnSessionStatus.unavailable,
-    );
-    _debug(
-      'session validation=${status.name} '
-      '${_describeCookieSources(cached: cached, live: live)}',
-    );
-    return status;
-  }
-
-  Future<WebVpnSessionStatus> _validateWebVpnSessionOverNetwork(
-    String cookieHeader,
-  ) async {
-    final client = HttpClient()..connectionTimeout = HttpTimeout.connect;
-    final deadline = Timer(
-      HttpTimeout.normal,
-      () => client.close(force: true),
-    );
-    final current = Uri.parse(WebVpnUrls.userInfo);
-    try {
-      final request = await client.getUrl(current).timeout(HttpTimeout.connect);
-      request.followRedirects = false;
-      request.headers
-        ..set(HttpHeaders.acceptHeader, 'application/json, text/plain, */*')
-        ..set(HttpHeaders.userAgentHeader, ClientUserAgent.mobileBrowser)
-        ..set(HttpHeaders.refererHeader, '${WebVpnUrls.portal}/site-nav/')
-        ..set(HttpHeaders.cookieHeader, cookieHeader);
-      final response = await request.close().timeout(HttpTimeout.normal);
-      final statusCode = response.statusCode;
-      final location = response.headers.value(HttpHeaders.locationHeader);
-      final body =
-          await utf8.decodeStream(response).timeout(HttpTimeout.normal);
-      if (statusCode >= 300 &&
-          statusCode < 400 &&
-          location != null &&
-          _isWebVpnLoginUri(current.resolve(location))) {
-        return WebVpnSessionStatus.loginRequired;
-      }
-      return classifyWebVpnUserInfo(statusCode, body);
-    } on TimeoutException catch (error) {
-      _debug('webvpn validation failed: $error');
-      return WebVpnSessionStatus.unavailable;
-    } on SocketException catch (error) {
-      _debug('webvpn validation failed: $error');
-      return WebVpnSessionStatus.unavailable;
-    } on HandshakeException catch (error) {
-      _debug('webvpn validation failed: $error');
-      return WebVpnSessionStatus.unavailable;
-    } on HttpException catch (error) {
-      _debug('webvpn validation failed: $error');
-      return WebVpnSessionStatus.unavailable;
-    } on Object catch (error) {
-      _debug('webvpn validation failed: ${error.runtimeType}');
-      return WebVpnSessionStatus.unavailable;
-    } finally {
-      deadline.cancel();
-      client.close(force: true);
-    }
-  }
-
-  bool _isWebVpnLoginUri(Uri uri) {
-    final host = uri.host.toLowerCase();
-    if (host == Uri.parse(WebVpnUrls.portal).host) return true;
-    return host == 'oauth.shu.edu.cn' ||
-        host.endsWith('.oauth.shu.edu.cn') ||
-        host.contains('oauth-shu-edu-cn') ||
-        host.contains('newsso-shu-edu-cn');
-  }
+  Future<WebVpnSessionStatus> validateWebVpnSession() =>
+      _webVpnGateway.validateSession();
 
   @visibleForTesting
   static WebVpnSessionStatus classifyWebVpnUserInfo(
     int statusCode,
     String body,
-  ) {
-    if (statusCode == 401 || statusCode == 403) {
-      return WebVpnSessionStatus.loginRequired;
+  ) =>
+      WebVpnGatewayService.classifyUserInfo(statusCode, body);
+
+  /// Returns direct cookies suitable for `jwxt.shu.edu.cn`.
+  ///
+  /// Subclasses in tests may override this method directly; direct-transport
+  /// requests through [resolveCookieHeaderForTransport] delegate here so test
+  /// doubles continue to intercept direct requests.
+  Future<String?> cookieHeader({Uri? targetUri}) async =>
+      (await _cookieHeader(
+        targetUri: targetUri,
+        transport: CampusTransport.direct,
+        persistSession: true,
+      ))
+          .cookieHeader;
+
+  /// Resolves the `Cookie` header for [transport] and distinguishes a missing
+  /// WebVPN gateway token from a missing proxied `jwxt` session.
+  ///
+  /// Direct (`jwxt.shu.edu.cn`) and WebVPN
+  /// (`https-jwxt-shu-edu-cn-443.webvpn.shu.edu.cn`) maintain strictly separate
+  /// cookie buckets so switching networks never corrupts the other bucket.
+  Future<({String? cookieHeader, bool missingWebVpnToken})>
+      resolveCookieHeaderForTransport({
+    Uri? targetUri,
+    required CampusTransport transport,
+  }) async {
+    if (transport == CampusTransport.direct) {
+      return (
+        cookieHeader: await cookieHeader(targetUri: targetUri),
+        missingWebVpnToken: false,
+      );
     }
-    if (statusCode != 200) return WebVpnSessionStatus.unavailable;
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(body);
-    } on FormatException {
-      return WebVpnSessionStatus.unavailable;
-    }
-    if (decoded is! Map) return WebVpnSessionStatus.unavailable;
-    final data = decoded['data'];
-    final userId = data is Map ? data['userId']?.toString() : null;
-    if (decoded['code'] == 0 &&
-        userId != null &&
-        userId.isNotEmpty &&
-        userId != '0') {
-      return WebVpnSessionStatus.valid;
-    }
-    final code = decoded['code']?.toString();
-    final message = decoded['message']?.toString() ?? '';
-    if (code == '401' ||
-        code == '403' ||
-        message.contains('未登录') ||
-        message.contains('登录失效')) {
-      return WebVpnSessionStatus.loginRequired;
-    }
-    return WebVpnSessionStatus.unavailable;
+    return _cookieHeader(
+      targetUri: targetUri,
+      transport: CampusTransport.webVpn,
+      persistSession: true,
+    );
   }
 
-  /// Returns cookies suitable for the current service.
-  ///
-  /// When [targetUri] is supplied, cookies are filtered using normal browser
-  /// host/path matching. The WebVPN portal and each proxied academic host can
-  /// contain different values for the same `webvpn-token` name; collapsing all
-  /// domains by name can select the portal token for an academic request and
-  /// produces a valid HTTP 200 login page instead of the authenticated
-  /// response.
-  Future<String?> cookieHeader({Uri? targetUri}) =>
-      _cookieHeader(targetUri: targetUri, persistSession: true);
+  /// Reads the existing direct session for a manual probe without updating
+  /// login state.
+  Future<String?> cookieHeaderForIdentityVerification({
+    required Uri targetUri,
+  }) async =>
+      (await _cookieHeader(
+        targetUri: targetUri,
+        transport: CampusTransport.direct,
+        persistSession: false,
+      ))
+          .cookieHeader;
 
-  /// Reads the existing session for a manual probe without updating login state.
-  Future<String?> cookieHeaderForIdentityVerification(
-          {required Uri targetUri}) =>
-      _cookieHeader(targetUri: targetUri, persistSession: false);
-
-  Future<String?> _cookieHeader({
+  Future<({String? cookieHeader, bool missingWebVpnToken})> _cookieHeader({
     Uri? targetUri,
+    required CampusTransport transport,
     required bool persistSession,
   }) async {
-    if (await _accountStore.loadSystem() == CampusSystem.graduate) return null;
-    final webVpn = AcademicUrlResolver.usesWebVpn;
-    final cached = await _loadCachedCookies(webVpn: webVpn);
-    final live = await _loadLiveCookies(webVpn: webVpn);
+    if (await _accountStore.loadSystem() == CampusSystem.graduate) {
+      return (cookieHeader: null, missingWebVpnToken: false);
+    }
+    final isWebVpn = transport == CampusTransport.webVpn;
+    String? portalToken;
+    if (isWebVpn) {
+      portalToken = await _webVpnGateway.loadPortalToken(
+        proxiedFallbackUri:
+            targetUri ?? AcademicUrlResolver.baseUriFor(CampusTransport.webVpn),
+      );
+      if (portalToken == null || portalToken.isEmpty) {
+        return (cookieHeader: null, missingWebVpnToken: true);
+      }
+    }
+
+    final cached = await _loadCachedCookies(transport: transport);
+    final live = await _loadLiveCookies(transport: transport);
     final merged = _mergeCookieGroups(cached, live);
-    if (persistSession) await _persistCookies(merged, webVpn: webVpn);
+    if (persistSession) await _persistCookies(merged, transport: transport);
 
     final values = <String, _CookieCandidate>{};
-    final groups = targetUri == null
-        ? [if (webVpn) _portalGroup, _academicGroup]
-        : <String>[_academicGroup];
-    for (final group in groups) {
-      for (final cookie in merged[group] ?? const <SessionCookie>[]) {
-        if (cookie.name.isNotEmpty && cookie.value.isNotEmpty) {
-          if (!persistSession &&
-              cookie.domain.toLowerCase().replaceFirst(RegExp(r'^\.'), '') !=
-                  targetUri?.host) {
-            continue;
-          }
-          if (targetUri != null && !_cookieMatches(cookie, targetUri)) {
-            continue;
-          }
-          final candidate = _CookieCandidate(cookie);
-          final previous = values[cookie.name];
-          if (previous == null || candidate.score > previous.score) {
-            values[cookie.name] = candidate;
-          }
-        }
+    for (final cookie in merged[_academicGroup] ?? const <SessionCookie>[]) {
+      if (cookie.name.isEmpty || cookie.value.isEmpty) continue;
+      if (isWebVpn && cookie.name == 'webvpn-token') continue;
+      if (!persistSession &&
+          cookie.domain.toLowerCase().replaceFirst(RegExp(r'^\.'), '') !=
+              targetUri?.host) {
+        continue;
+      }
+      if (targetUri != null && !_cookieMatches(cookie, targetUri)) {
+        continue;
+      }
+      final candidate = _CookieCandidate(cookie);
+      final previous = values[cookie.name];
+      if (previous == null || candidate.score > previous.score) {
+        values[cookie.name] = candidate;
       }
     }
     final target = targetUri == null ? '-' : _describeUri(targetUri);
     if (values.isEmpty) {
       _debug(
-        'cookie selection target=$target selected=[] '
+        'cookie selection transport=${transport.name} target=$target selected=[] '
         '${_describeCookieSources(cached: cached, live: live)}',
       );
-      return null;
+      return (cookieHeader: null, missingWebVpnToken: false);
     }
     final selected = values.values
         .map(
@@ -469,41 +528,33 @@ class AcademicAuthService {
         .toList()
       ..sort();
     _debug(
-      'cookie selection target=$target selected=$selected '
+      'cookie selection transport=${transport.name} target=$target '
+      'selected=$selected '
       '${_describeCookieSources(cached: cached, live: live)}',
     );
     if (persistSession) await markLoggedIn();
-    return values.entries
+    final businessHeader = values.entries
         .map((entry) => '${entry.key}=${entry.value.cookie.value}')
         .join('; ');
+    if (!isWebVpn) {
+      return (cookieHeader: businessHeader, missingWebVpnToken: false);
+    }
+    return (
+      cookieHeader: 'webvpn-token=$portalToken; $businessHeader',
+      missingWebVpnToken: false,
+    );
   }
 
   Future<Map<String, List<SessionCookie>>> _loadLiveCookies({
-    required bool webVpn,
+    required CampusTransport transport,
   }) async {
-    final groups = <String, List<SessionCookie>>{};
-    if (webVpn) {
-      groups[_portalGroup] = await _cookiesFor(
-        Uri.parse(WebVpnUrls.portal),
-      );
-    }
-    final academicDomains = webVpn
+    final isWebVpn = transport == CampusTransport.webVpn;
+    final academicDomains = isWebVpn
         ? <Uri>[
-            // The gateway redirects through this legacy HTTP-prefixed host
-            // during ticket login, so the session cookie can be scoped there
-            // instead of on the HTTPS-prefixed host.
-            Uri.parse(
-              'https://http-jwxt-shu-edu-cn-80.webvpn.shu.edu.cn',
-            ),
             Uri.parse(AcademicUrlResolver.webVpnBaseUrl),
-            // A cookie scoped to /jwglxt instead of / is only visible to a
-            // request whose path reaches that prefix, so query that path too.
             Uri.parse('${AcademicUrlResolver.webVpnBaseUrl}/jwglxt/'),
-            AcademicUrlResolver.scheduleIndexUri,
-            // The gateway can redirect through the original host, so keep a
-            // direct-host snapshot as well.
-            Uri.parse(AcademicConstants.baseUrl),
-            Uri.parse('${AcademicConstants.baseUrl}/jwglxt/'),
+            AcademicUrlResolver.scheduleIndexUriFor(CampusTransport.webVpn),
+            Uri.parse('https://http-jwxt-shu-edu-cn-80.webvpn.shu.edu.cn'),
           ]
         : <Uri>[
             Uri.parse(AcademicConstants.baseUrl),
@@ -513,10 +564,32 @@ class AcademicAuthService {
           ];
     final academicCookies = <SessionCookie>[];
     for (final domain in academicDomains) {
-      academicCookies.addAll(await _cookiesFor(domain));
+      final loaded = await _cookiesFor(domain);
+      for (final cookie in loaded) {
+        if (isWebVpn) {
+          if (cookie.name == 'webvpn-token') continue;
+          final host = cookie.domain.toLowerCase();
+          if (host == WebVpnGatewayService.portalHost) continue;
+          if (!CampusServiceRoutes.academic
+              .ownsHost(host, transport: CampusTransport.webVpn)) {
+            continue;
+          }
+          // Normalize legacy http-jwxt-shu-edu-cn-80 cookies onto the canonical
+          // https proxy host so matching against targetUri succeeds reliably.
+          academicCookies.add(
+            SessionCookie(
+              name: cookie.name,
+              value: cookie.value,
+              domain: AcademicUrlResolver.webVpnHost,
+              path: cookie.path,
+            ),
+          );
+        } else {
+          academicCookies.add(cookie);
+        }
+      }
     }
-    groups[_academicGroup] = academicCookies;
-    return groups;
+    return {_academicGroup: academicCookies};
   }
 
   Future<List<SessionCookie>> _cookiesFor(Uri domain) async {
@@ -572,11 +645,11 @@ class AcademicAuthService {
   }
 
   Future<Map<String, List<SessionCookie>>> _loadCachedCookies({
-    required bool webVpn,
+    required CampusTransport transport,
   }) async {
     String? raw;
     try {
-      raw = await _secureStore.read(_cacheKey(webVpn));
+      raw = await _secureStore.read(_cacheKey(transport));
     } on Object {
       // Keychain/Keystore failure must not block the live session.
       return const {};
@@ -642,7 +715,7 @@ class AcademicAuthService {
 
   Future<void> _persistCookies(
     Map<String, List<SessionCookie>> groups, {
-    required bool webVpn,
+    required CampusTransport transport,
   }) async {
     if (groups.values.every((cookies) => cookies.isEmpty)) return;
     final encoded = <String, Object>{};
@@ -660,7 +733,7 @@ class AcademicAuthService {
           .toList();
     }
     try {
-      await _secureStore.write(_cacheKey(webVpn), jsonEncode(encoded));
+      await _secureStore.write(_cacheKey(transport), jsonEncode(encoded));
     } on Object {
       // The live session cookie still works for this run. Never fall back to
       // persisting a school session in plain SharedPreferences.
@@ -681,8 +754,10 @@ class AcademicAuthService {
     }
   }
 
-  String _cacheKey(bool webVpn) =>
-      webVpn ? _cachedWebVpnCookiesKey : _cachedDirectCookiesKey;
+  String _cacheKey(CampusTransport transport) =>
+      transport == CampusTransport.webVpn
+          ? _cachedWebVpnAcademicCookiesKey
+          : _cachedDirectCookiesKey;
 
   String _describeCookieSources({
     required Map<String, List<SessionCookie>> cached,

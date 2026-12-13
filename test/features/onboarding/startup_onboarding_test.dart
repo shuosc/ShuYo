@@ -223,7 +223,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.drag(find.text('使用 WebVPN 连接'), const Offset(0, -240));
     await tester.pumpAndSettle();
-    final description = find.text('用于在校外网络下访问校内服务');
+    final description = find.text('直连不可用时，通过 WebVPN 访问校内服务');
     final descriptionWidth = tester.getSize(description).width;
     final serviceStatus = find.text('暂时无法获取 WebVPN 服务状态');
     final statusTop = tester.getTopLeft(serviceStatus).dy;
