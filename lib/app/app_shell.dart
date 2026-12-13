@@ -197,8 +197,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   bool _changingCampusAccount = false;
   int _campusAccountRevision = 0;
   int? _completingAcademicLoginRevision;
+  bool _initialAcademicSyncActive = false;
   bool _syncingAcademicSchedule = false;
   bool _syncingAcademicExtras = false;
+  final ValueNotifier<bool> _scheduleBackgroundSyncing = ValueNotifier(false);
+  final ValueNotifier<bool> _progressBackgroundSyncing = ValueNotifier(false);
   bool _loadingScheduleSummary = false;
   bool _loadingAnnouncementSummary = false;
   bool _checkingClientBackendPrompts = false;
@@ -547,6 +550,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _campusCardServiceInstance?.dispose();
     _courseReviewRepositoryInstance?.dispose();
     _otpTokenRepository.dispose();
+    _scheduleBackgroundSyncing.dispose();
+    _progressBackgroundSyncing.dispose();
     if (widget.studentIdentityService == null) {
       _studentIdentityService.dispose();
     }
@@ -679,6 +684,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             repository: _progressRepository,
             rankingRepository: _rankingRepository,
             onLoginRequired: _handleInvalidAcademicSession,
+            backgroundSyncing: _progressBackgroundSyncing,
             isDemo: widget.isDemo,
           ),
         AppTab.schedule when _scheduleTabInitialized => _buildScheduleTab(),
@@ -702,6 +708,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       onViewedScheduleChanged: (schedule) =>
           _viewedScheduleChanged(schedule, revision),
       studentIdentityService: _studentIdentityService,
+      backgroundSyncing: _scheduleBackgroundSyncing,
       initialState: useStartupCache ? widget.initialScheduleState : null,
       initialDisplayState:
           useStartupCache ? widget.initialScheduleDisplayState : null,
@@ -1253,6 +1260,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           jwxtReady = false;
         }
       }
+      if (allowInitialSync || resumeScheduleDiscovery) {
+        _initialAcademicSyncActive = true;
+        _updateAcademicBackgroundSyncIndicators();
+      }
       if (!jwxtReady && (allowInitialSync || resumeScheduleDiscovery)) {
         jwxtReady = await _bootstrapAcademicSessionAfterPortalLogin(
           revision: revision,
@@ -1291,7 +1302,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (_completingAcademicLoginRevision == revision) {
         _completingAcademicLoginRevision = null;
       }
+      _initialAcademicSyncActive = false;
+      _updateAcademicBackgroundSyncIndicators();
     }
+  }
+
+  void _updateAcademicBackgroundSyncIndicators() {
+    if (!mounted) return;
+    _scheduleBackgroundSyncing.value =
+        _initialAcademicSyncActive || _syncingAcademicSchedule;
+    _progressBackgroundSyncing.value =
+        _initialAcademicSyncActive || _syncingAcademicExtras;
   }
 
   Future<void> _syncAcademicExtrasAfterLogin() async {
@@ -1303,6 +1324,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     final revision = _campusAccountRevision;
     _syncingAcademicExtras = true;
+    _updateAcademicBackgroundSyncIndicators();
     Future<({bool ok, AcademicNetworkException? networkError})>
         syncProgress() async {
       try {
@@ -1342,6 +1364,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       }
     } finally {
       _syncingAcademicExtras = false;
+      _updateAcademicBackgroundSyncIndicators();
     }
   }
 
@@ -1406,6 +1429,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _syncingAcademicSchedule = true;
       _scheduleSummaryText = '正在获取课表…';
     });
+    _updateAcademicBackgroundSyncIndicators();
     try {
       final refreshed = await requestWithAcademicSessionRecovery(
         request: _scheduleRepository.refreshSchedule,
@@ -1441,7 +1465,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       }
       return false;
     } finally {
-      if (mounted) setState(() => _syncingAcademicSchedule = false);
+      if (mounted) {
+        setState(() => _syncingAcademicSchedule = false);
+        _updateAcademicBackgroundSyncIndicators();
+      }
       unawaited(_refreshScheduleSummaryQuietly());
     }
   }

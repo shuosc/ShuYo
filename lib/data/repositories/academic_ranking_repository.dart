@@ -19,6 +19,7 @@ class AcademicRankingRepository {
   AcademicRankingApiClient get _client =>
       _apiClient ??= AcademicRankingApiClient();
   final Future<SharedPreferences> Function() _preferencesLoader;
+  Future<AcademicRanking>? _inFlightRefresh;
 
   Future<AcademicRanking?> loadCachedRanking() async {
     final prefs = await _preferencesLoader();
@@ -38,7 +39,17 @@ class AcademicRankingRepository {
     return ranking;
   }
 
-  Future<AcademicRanking> refreshRanking() async {
+  Future<AcademicRanking> refreshRanking() {
+    final pending = _inFlightRefresh;
+    if (pending != null) return pending;
+    final task = _refreshRanking();
+    _inFlightRefresh = task;
+    return task.whenComplete(() {
+      if (identical(_inFlightRefresh, task)) _inFlightRefresh = null;
+    });
+  }
+
+  Future<AcademicRanking> _refreshRanking() async {
     final studentId = await AcademicAccountStore().loadStudentId() ?? '';
     final ranking =
         await _client.fetchCurrentRanking(expectedStudentId: studentId);

@@ -56,6 +56,7 @@ class AcademicSchedulePage extends StatefulWidget {
     this.initialLoadError,
     this.onPrimaryScheduleChanged,
     this.onViewedScheduleChanged,
+    this.backgroundSyncing,
     this.isDemo = false,
   });
 
@@ -69,6 +70,7 @@ class AcademicSchedulePage extends StatefulWidget {
   final AcademicScheduleDisplayState? initialDisplayState;
   final String? initialLoadError;
   final Future<void> Function()? onPrimaryScheduleChanged;
+  final ValueListenable<bool>? backgroundSyncing;
   final bool isDemo;
 
   /// Reports the applied view, including local edits, after it is displayed.
@@ -112,6 +114,12 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   bool get _viewingPrimary =>
       _viewedTermKey == null || _viewedTermKey == _primaryTermKey;
 
+  bool get _isBackgroundSyncing =>
+      (widget.backgroundSyncing?.value ?? false) ||
+      widget.repository.discoveryState.value.running;
+
+  bool get _isSyncing => _refreshing || _isBackgroundSyncing;
+
   (String, String) _termIdentity(AcademicTerm term) =>
       (term.studentId, academicTermKey(term.yearCode, term.termCode));
 
@@ -137,6 +145,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
     }
     _loadFuture = _usingInitialState ? Future<void>.value() : _loadCached();
     widget.repository.discoveryState.addListener(_discoveryChanged);
+    widget.backgroundSyncing?.addListener(_backgroundSyncingChanged);
     if (_usingInitialState) unawaited(_loadInitialCollectionMetadata());
     if (!widget.isDemo) {
       _weekTimer = Timer.periodic(
@@ -144,6 +153,20 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
         (_) => _refreshDisplayedWeekIfNeeded(),
       );
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant AcademicSchedulePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.backgroundSyncing != widget.backgroundSyncing) {
+      oldWidget.backgroundSyncing?.removeListener(_backgroundSyncingChanged);
+      widget.backgroundSyncing?.addListener(_backgroundSyncingChanged);
+    }
+  }
+
+  void _backgroundSyncingChanged() {
+    if (!mounted) return;
+    setState(() {});
   }
 
   @override
@@ -423,18 +446,23 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
     final weekState = _weekState;
     if (schedule == null || weekState == null) {
       final selectTerm = widget.repository.supportsTermSelection;
+      final syncing = _isSyncing;
       final sync = FilledButton.icon(
-        onPressed: _refreshSchedule,
-        icon: const Icon(Icons.refresh),
-        label: const Text('同步课表'),
+        onPressed: syncing ? null : _refreshSchedule,
+        icon: Icon(syncing ? Icons.sync : Icons.refresh),
+        label: Text(syncing ? '正在同步…' : '同步课表'),
       );
       return _wrapWithRegularToolbar(
         context,
         regular: regular,
         child: EmptyState(
           icon: Icons.calendar_month_outlined,
-          title: '还没有课表',
-          message: selectTerm ? '同步研究生系统的当前课表，或选择其他学期导入' : '登录教务后刷新一次，即可显示课表',
+          title: syncing ? '正在同步课表' : '还没有课表',
+          message: syncing
+              ? '后台正在获取你的课表，请稍候'
+              : selectTerm
+                  ? '同步研究生系统的当前课表，或选择其他学期导入'
+                  : '登录教务后刷新一次，即可显示课表',
           action: selectTerm
               ? Wrap(
                   spacing: 8,
@@ -563,6 +591,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
 
   void _discoveryChanged() {
     final state = widget.repository.discoveryState.value;
+    if (mounted) setState(() {});
     if (state.saved != _discoveredCount || !state.running) {
       _discoveredCount = state.saved;
       unawaited(_reloadCollection());
@@ -677,7 +706,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   }
 
   Future<void> _refreshSchedule() async {
-    if (_refreshing) {
+    if (_isSyncing) {
       return;
     }
     final targetKey = _viewedTermKey;
@@ -808,6 +837,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   }
 
   Future<void> _confirmAndUpdateSchedule() async {
+    if (_isSyncing) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1629,19 +1659,37 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                key: const ValueKey('schedule-refresh-action'),
-                leading: _refreshing
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 3),
-                      )
-                    : const Icon(Icons.refresh),
-                title: Text(widget.isDemo ? '恢复演示课表' : '更新课表'),
-                enabled: !_refreshing,
-                onTap: () => Navigator.of(context)
-                    .pop(_ScheduleMenuAction.updateSchedule),
+              ListenableBuilder(
+                listenable: Listenable.merge([
+                  if (widget.backgroundSyncing != null)
+                    widget.backgroundSyncing!,
+                  widget.repository.discoveryState,
+                ]),
+                builder: (sheetContext, _) {
+                  final syncing = _isSyncing;
+                  return ListTile(
+                    key: const ValueKey('schedule-refresh-action'),
+                    leading: syncing
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 3),
+                          )
+                        : const Icon(Icons.refresh),
+                    title: Text(
+                      syncing
+                          ? '正在同步课表…'
+                          : widget.isDemo
+                              ? '恢复演示课表'
+                              : '更新课表',
+                    ),
+                    enabled: !syncing,
+                    onTap: syncing
+                        ? null
+                        : () => Navigator.of(sheetContext)
+                            .pop(_ScheduleMenuAction.updateSchedule),
+                  );
+                },
               ),
               if (widget.repository.supportsScheduleManagement)
                 ListTile(
@@ -1933,6 +1981,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage> {
   void dispose() {
     _weekTimer?.cancel();
     widget.repository.discoveryState.removeListener(_discoveryChanged);
+    widget.backgroundSyncing?.removeListener(_backgroundSyncingChanged);
     super.dispose();
   }
 }

@@ -19,6 +19,7 @@ class AcademicProgressRepository {
   AcademicProgressApiClient get _client =>
       _apiClient ??= AcademicProgressApiClient();
   final Future<SharedPreferences> Function() _preferencesLoader;
+  Future<AcademicProgress>? _inFlightRefresh;
 
   Future<AcademicProgress?> loadCachedProgress() async {
     final prefs = await _preferencesLoader();
@@ -38,7 +39,17 @@ class AcademicProgressRepository {
     return progress;
   }
 
-  Future<AcademicProgress> refreshProgress() async {
+  Future<AcademicProgress> refreshProgress() {
+    final pending = _inFlightRefresh;
+    if (pending != null) return pending;
+    final task = _refreshProgress();
+    _inFlightRefresh = task;
+    return task.whenComplete(() {
+      if (identical(_inFlightRefresh, task)) _inFlightRefresh = null;
+    });
+  }
+
+  Future<AcademicProgress> _refreshProgress() async {
     final progress = await _client.fetchProgress();
     final prefs = await _preferencesLoader();
     await prefs.setString(cacheKey, jsonEncode(progress.toJson()));
