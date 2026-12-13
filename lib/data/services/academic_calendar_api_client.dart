@@ -9,7 +9,6 @@ import 'package:http/io_client.dart';
 import '../../core/client_user_agent.dart';
 import '../../core/user_facing_exception.dart';
 import '../models/academic_calendar.dart';
-import '../models/announcement_source.dart';
 import 'announcement_api_client.dart';
 import 'http_timeout.dart';
 
@@ -30,13 +29,6 @@ class AcademicCalendarApiClient {
     title: '本学年校历',
   );
   static const archiveUrl = 'https://bksy.shu.edu.cn/jxxl/wnxl.htm';
-  static const _archiveSource = AnnouncementSource(
-    id: 'academic_calendar',
-    name: '往年校历',
-    listUrl: archiveUrl,
-    format: AnnouncementListFormat.onlyList,
-  );
-
   final http.Client _httpClient;
 
   Future<AcademicCalendar> fetchCalendar(AcademicCalendarEntry entry) async {
@@ -50,19 +42,26 @@ class AcademicCalendarApiClient {
     String? pageUrl = archiveUrl;
     while (pageUrl != null && visited.add(pageUrl)) {
       final html = await _getHtml(pageUrl);
-      final items = AnnouncementApiClient.parseAnnouncementList(
-        html,
-        baseUrl: pageUrl,
-        source: _archiveSource,
-      ).where((item) => isOfficialUrl(item.url));
+      final root = html_parser
+          .parse(html)
+          .querySelector('div.only-list, div.only-list1');
+      final items = <AcademicCalendarEntry>[];
+      for (final link in root?.querySelectorAll('li a[href]') ?? const []) {
+        final title = link.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+        final href = link.attributes['href']!.trim();
+        if (title.isEmpty || href.isEmpty || Uri.tryParse(href) == null) {
+          continue;
+        }
+        final url = Uri.parse(pageUrl).resolve(href).toString();
+        if (isOfficialUrl(url)) {
+          items.add(AcademicCalendarEntry(url: url, title: title));
+        }
+      }
       if (items.isEmpty) {
         throw const AcademicCalendarApiException('往年校历暂不可用，请稍后重试');
       }
       for (final item in items) {
-        entries.putIfAbsent(
-          item.url,
-          () => AcademicCalendarEntry(url: item.url, title: item.title),
-        );
+        entries.putIfAbsent(item.url, () => item);
       }
       pageUrl = _nextPage(html, pageUrl);
     }

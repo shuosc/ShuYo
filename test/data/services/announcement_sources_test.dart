@@ -1,239 +1,18 @@
-import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:pointycastle/digests/sha256.dart';
+import 'package:shuyo/core/campus_system.dart';
 import 'package:shuyo/data/models/announcement.dart';
 import 'package:shuyo/data/models/announcement_source.dart';
 import 'package:shuyo/data/repositories/announcement_repository.dart';
 import 'package:shuyo/data/services/announcement_api_client.dart';
 
 void main() {
-  test('all seven source profiles extract dated article links', () {
-    final samples = <String, String>{
-      'shu': '<div class="ej_main"><div class="list"><ul><li><a '
-          'href="/info/1.htm"><p class="bt">官网通知</p><p class="sj">'
-          '2026.10.06</p><p class="zy">摘要</p></a></li></ul></div></div>',
-      'bksy': '<div class="only-list"><ul><li><a href="../info/2.htm">'
-          '本科生通知</a> 2026年10月6日</li></ul></div>',
-      'xgb': '<table class="ArtList"><tr><td><a class="linkfont1" '
-          'href="/info/3.htm">本科生处通知</a></td><td><span '
-          'class="linkfont1">2026-10-06</span></td></tr></table>',
-      'dwygb': '<table class="ArtList"><tr><td><a class="linkfont1" '
-          'href="/info/4.htm">研工部通知</a></td><td><span '
-          'class="linkfont1">2026-10-06</span></td></tr></table>',
-      'gs': '<table><tr id="line_u1_0"><td><a href="/info/5.htm">'
-          '研究生培养通知</a></td><td>2026/10/06 09:00:00</td></tr></table>',
-      'cwc': '<div class="list-centre-right-down"><ul><li class="clearfix">'
-          '<a href="/info/6.htm">财务通知</a><p '
-          'class="list-centre-right-down-p">2026-10-06</p>'
-          '</li></ul></div>',
-      'lib': '<div class="right-list"><ul><li><a href="/info/7.htm">'
-          '图书馆通知</a><span>2026-10-06</span></li></ul></div>',
-    };
-
-    for (final source
-        in AnnouncementSource.inGroup(AnnouncementSourceGroup.campus)) {
-      final items = AnnouncementApiClient.parseAnnouncementList(
-        samples[source.id]!,
-        baseUrl: source.listUrl,
-        source: source,
-      );
-      expect(items, hasLength(1), reason: source.id);
-      expect(items.single.url,
-          startsWith('https://${Uri.parse(source.listUrl).host}/'));
-      expect(items.single.publishedAt, DateTime(2026, 10, 6));
-      expect(items.single.sourceId, source.id);
-    }
-  });
-
-  test('college catalog and additional HTML layouts parse correctly', () {
-    expect(AnnouncementSource.inGroup(AnnouncementSourceGroup.campus),
-        hasLength(7));
-    expect(AnnouncementSource.inGroup(AnnouncementSourceGroup.college),
-        hasLength(33));
-    expect(
-        AnnouncementSource.all.any((source) => source.id == 'modart'), isFalse);
-    expect(
-        AnnouncementSource.all.any((source) => source.id == 'shvfs'), isFalse);
-    final samples = <String, String>{
-      'cie': '<ul class="listPage"><li><a href="/info/1.htm">学院通知'
-          '</a><span>2026/10/06</span></li></ul>',
-      'cla': '<ul class="sj-list-ul"><li id="line_u1_0">'
-          '<a href="/info/1.htm">文学院通知<p>2026-10-06</p></a></li></ul>',
-      'ece': '<ul class="rightList"><li><a href="/info/1.htm">'
-          '环化学院通知<span>2026-10-06</span></a></li></ul>',
-      'mat': '<ul class="rightList"><li><a href="/info/1.htm">'
-          '材料学院通知<span>2026-10-06</span></a></li></ul>',
-      'mba': '<ul class="news-list"><li class="news-item" '
-          "onclick=\"window.open('/info/1.htm','_self')\">"
-          '<div class="news-title">MBA通知</div><div class="date-box">'
-          '<span class="date-day">06</span><span class="date-ym">2026-10'
-          '</span></div></li></ul>',
-      'scicol': '<li id="line_u1_0"><a href="/info/1.htm">'
-          '理学院通知<i>2026-10-06</i></a></li>',
-      'smes': '<li id="line_u1_0"><a href="/info/1.htm">'
-          '力工学院通知<span>2026-10-06</span></a></li>',
-      'sjc': '<div class="jjyRight fr"><li class="clearfix">'
-          '<a href="/info/1.htm">新传学院通知</a>'
-          '<span class="fr">2026-10-06</span></li></div>',
-    };
-    for (final entry in samples.entries) {
-      final source = AnnouncementSource.byId(entry.key);
-      final items = AnnouncementApiClient.parseAnnouncementList(
-        entry.value,
-        baseUrl: source.listUrl,
-        source: source,
-      );
-      expect(items, hasLength(1), reason: entry.key);
-      expect(items.single.publishedAt, DateTime(2026, 10, 6));
-      expect(items.single.title, isNot(contains('2026-10-06')));
-    }
-  });
-
-  test('new school list formats and two computer columns parse', () {
-    const addedIds = <String>{
-      'cs',
-      'ai',
-      'medicine',
-      'music',
-      'safa',
-      'cce',
-      'zhgy',
-      'sfa',
-      'mkszyxy',
-      'law',
-      'schim',
-      'soe',
-      'silc',
-      'auto',
-      'bio',
-      'ulisboas',
-      'utseus',
-    };
-    expect(addedIds, hasLength(17));
-    for (final id in addedIds) {
-      expect(
-          AnnouncementSource.byId(id).group, AnnouncementSourceGroup.college);
-    }
-    final samples = <String, String>{
-      'cs': '<div class="tzgg"><li><a href="/info/1.htm">'
-          '<div class="tz-d"><b>06</b><span>2026-10</span></div>'
-          '<div class="tz-tx"><h3>重要通知</h3></div></a></li></div>',
-      'ai': '<ul class="listUL"><ul class="listUL"><li>'
-          '<a href="/info/1.htm"><div class="whitespace">未来技术学院通知</div>'
-          '<p class="day">2026年10月06日</p></a></li></ul></ul>',
-      'medicine': '<ul class="listPageList"><li>'
-          '<a href="/info/1.htm"><p>医学院通知</p><span>摘要</span></a>'
-          '<div>2026-10-06</div></li></ul>',
-      'cce': '<div class="listR-lb"><li><a href="/info/1.htm">'
-          '继续教育通知</a><i>2026-10-06</i></li></div>',
-    };
-    for (final entry in samples.entries) {
-      final source = AnnouncementSource.byId(entry.key);
-      final items = AnnouncementApiClient.parseAnnouncementList(
-        entry.value,
-        baseUrl: source.listUrl,
-        source: source,
-      );
-      expect(items, hasLength(1), reason: entry.key);
-      expect(items.single.publishedAt, DateTime(2026, 10, 6));
-    }
-    final computer = AnnouncementSource.byId('cs');
-    expect(computer.listUrls, hasLength(2));
-    expect(computer.columnNames, ['新闻动态', '重要通知']);
-    final news = AnnouncementApiClient.parseAnnouncementList(
-      '<div class="xw-lt"><li><a href="https://mp.weixin.qq.com/s/x">'
-      '<div class="xw-tx"><h3>学院新闻</h3><p>新闻摘要</p></div>'
-      '<div class="xw-date"><b>05</b><span>2026-10</span></div>'
-      '</a></li></div>',
-      baseUrl: computer.listUrls.first,
-      source: computer,
-      column: '新闻动态',
-    );
-    expect(news.single.summary, '新闻摘要');
-    expect(news.single.column, '新闻动态');
-    expect(news.single.publishedAt, DateTime(2026, 10, 5));
-  });
-
-  test('undated college lists keep source order without guessing from titles',
-      () async {
-    final source = AnnouncementSource.byId('sfa');
-    const html = '<div class="right"><ul>'
-        '<li class="notice-item"><a class="notice-title" href="/a.htm">'
-        '2025-2026学年第一条通知</a></li>'
-        '<li class="notice-item"><a class="notice-title" href="/b.htm">'
-        '第二条公告</a></li></ul></div>';
-    final client =
-        AnnouncementApiClient(httpClient: MockClient((request) async {
-      return http.Response.bytes(utf8.encode(html), 200);
-    }));
-    final items = await client.fetchAnnouncements(source: source);
-    expect(items.map((item) => item.title), ['2025-2026学年第一条通知', '第二条公告']);
-    expect(items.every((item) => item.publishedAt == null), isTrue);
-    final sinoEuropean = AnnouncementApiClient.parseAnnouncementList(
-      '<div class="content-box fr zsxx">'
-      '<li id="line_u1_0"><a href="/info/1.htm">'
-      '2027年推免公告</a></li></div>',
-      baseUrl: AnnouncementSource.byId('utseus').listUrl,
-      source: AnnouncementSource.byId('utseus'),
-    );
-    expect(sinoEuropean.single.publishedAt, isNull);
-    expect(sinoEuropean.single.title, '2027年推免公告');
-  });
-
-  test('student columns from one college are merged by date', () async {
-    final source = AnnouncementSource.byId('mat');
-    final first = '<ul class="rightList"><li><a href="/a.htm">'
-        '本科生奖学金通知<span>2026-10-05</span></a></li></ul>';
-    final second = '<ul class="rightList"><li><a href="/b.htm">'
-        '研究生奖学金通知<span>2026-10-06</span></a></li></ul>';
-    final requests = <String>[];
-    final client =
-        AnnouncementApiClient(httpClient: MockClient((request) async {
-      requests.add(request.url.toString());
-      final body =
-          request.url.toString() == source.listUrls.first ? first : second;
-      return http.Response.bytes(utf8.encode(body), 200);
-    }));
-    final items = await client.fetchAnnouncements(source: source);
-    expect(requests, unorderedEquals(source.listUrls));
-    expect(items.map((item) => item.title), ['研究生奖学金通知', '本科生奖学金通知']);
-    expect(items.map((item) => item.column), ['通知公告（研究生）', '通知公告（本科生）']);
-    expect(AnnouncementListItem.fromJson(items.first.toJson()).column,
-        '通知公告（研究生）');
-  });
-
-  test('selected college columns retain every title regardless of topic',
-      () async {
-    final source = AnnouncementSource.byId('ece');
-    final first = '<ul class="rightList">'
-        '<li><a href="/news.htm">学院教学新闻<span>2026-10-06</span></a></li>'
-        '<li><a href="/teacher.htm">关于教师课程建设的通知'
-        '<span>2026-10-05</span></a></li></ul>';
-    final second = '<ul class="rightList"><li><a href="/student.htm">'
-        '研究生奖学金通知<span>2026-10-04</span></a></li></ul>';
-    final client =
-        AnnouncementApiClient(httpClient: MockClient((request) async {
-      final body =
-          request.url.toString() == source.listUrls.first ? first : second;
-      return http.Response.bytes(utf8.encode(body), 200);
-    }));
-    final items = await client.fetchAnnouncements(source: source);
-    expect(items.map((item) => item.title), [
-      '学院教学新闻',
-      '关于教师课程建设的通知',
-      '研究生奖学金通知',
-    ]);
-    expect(items.map((item) => item.column), [
-      '本科生教学',
-      '本科生教学',
-      '研究生教学',
-    ]);
-  });
-
   test('detail parser keeps text, tables and links in the article body', () {
     const html = '<div class="v_news_content">'
         '<p>评审结果如下：</p>'
@@ -311,114 +90,6 @@ void main() {
     expect(pdf.value, 'https://gs.shu.edu.cn/__local/notice.pdf');
   });
 
-  test('fetch follows next link and retains teacher-titled notices', () async {
-    final today = DateTime.now();
-    final date = '${today.year}-${today.month.toString().padLeft(2, '0')}-'
-        '${today.day.toString().padLeft(2, '0')}';
-    final first = '<div class="only-list"><ul>'
-        '<li><a href="/old.htm">旧通知</a> 2020年01月01日</li>'
-        '<li><a href="/staff.htm">关于教师教学设计竞赛的通知</a> $date</li>'
-        '</ul></div><div class="fanye"><a href="tzgg/2.htm">下页</a></div>';
-    final second = '<div class="only-list"><ul>'
-        '<li><a href="/student.htm">本科生选课通知</a> $date</li>'
-        '</ul></div>';
-    final requested = <Uri>[];
-    final client = AnnouncementApiClient(
-      httpClient: MockClient((request) async {
-        requested.add(request.url);
-        if (request.url.toString() == AnnouncementSource.byId('bksy').listUrl) {
-          return http.Response.bytes(utf8.encode(first), 200);
-        }
-        if (request.url.toString() ==
-            'https://bksy.shu.edu.cn/index/tzgg/2.htm') {
-          return http.Response.bytes(utf8.encode(second), 200);
-        }
-        return http.Response('missing', 404);
-      }),
-    );
-
-    final items = await client.fetchAnnouncements(
-      source: AnnouncementSource.byId('bksy'),
-    );
-    expect(requested, hasLength(2));
-    expect(items.map((item) => item.title), [
-      '关于教师教学设计竞赛的通知',
-      '本科生选课通知',
-    ]);
-  });
-
-  test('fetch stops after three pages and returns at most thirty items',
-      () async {
-    final today = DateTime.now();
-    final date = '${today.year}.${today.month}.${today.day}';
-    var requests = 0;
-    final client = AnnouncementApiClient(
-      httpClient: MockClient((request) async {
-        requests++;
-        final rows = List.generate(
-          15,
-          (index) => '<li><a href="/info/$requests-$index.htm">'
-              '<p class="bt">公告 $requests-$index</p>'
-              '<p class="sj">$date</p></a></li>',
-        ).join();
-        final html = '<div class="ej_main"><div class="list"><ul>'
-            '$rows</ul></div></div><span class="p_pages">'
-            '<a href="next$requests.htm">下页</a></span>';
-        return http.Response.bytes(utf8.encode(html), 200);
-      }),
-    );
-
-    final items = await client.fetchAnnouncements();
-    expect(requests, 3);
-    expect(items, hasLength(30));
-  });
-
-  test('default source and cached lists are independent', () async {
-    SharedPreferences.setMockInitialValues({
-      'announcements.list.cache': jsonEncode([
-        const AnnouncementListItem(
-          title: '官网旧缓存',
-          url: 'https://www.shu.edu.cn/old.htm',
-        ).toJson(),
-      ]),
-    });
-    final api = _FakeAnnouncementApiClient();
-    final repository = AnnouncementRepository(apiClient: api);
-    expect(
-        (await repository.loadCachedAnnouncements(
-          source: AnnouncementSource.official,
-        ))
-            .single
-            .title,
-        '官网旧缓存');
-
-    final bksy = AnnouncementSource.byId('bksy');
-    await repository.setDefaultSource(bksy);
-    await repository.fetchAnnouncements();
-    expect(api.requested, ['bksy']);
-    expect((await repository.homeSummary()).text, startsWith('本科生院 · '));
-    expect(
-        (await repository.loadCachedAnnouncements(
-          source: AnnouncementSource.official,
-        ))
-            .single
-            .title,
-        '官网旧缓存');
-  });
-
-  test('favorites persist independently and allow multiple sources', () async {
-    SharedPreferences.setMockInitialValues({});
-    final repository = AnnouncementRepository();
-    await repository.toggleFavoriteSource(AnnouncementSource.byId('bksy'));
-    await repository.toggleFavoriteSource(AnnouncementSource.byId('mat'));
-    expect(await AnnouncementRepository().favoriteSourceIds(), {'bksy', 'mat'});
-    expect(
-        (await repository.defaultSource()).id, AnnouncementSource.officialId);
-
-    await repository.toggleFavoriteSource(AnnouncementSource.byId('bksy'));
-    expect(await AnnouncementRepository().favoriteSourceIds(), {'mat'});
-  });
-
   test('menu group expansion persists across repository instances', () async {
     SharedPreferences.setMockInitialValues({});
     final first = AnnouncementRepository();
@@ -433,111 +104,247 @@ void main() {
         (favorites: false, campus: false, college: true));
   });
 
-  test('detail previews are queued three at a time and reused', () async {
-    final api = _QueuedPreviewApiClient();
-    final repository = AnnouncementRepository(apiClient: api);
-    final items = List.generate(
-      5,
-      (index) => AnnouncementListItem(
-        title: '公告 $index',
-        url: 'https://bksy.shu.edu.cn/info/$index.htm',
-        sourceId: 'bksy',
-      ),
-    );
-    final futures = items.map(repository.loadPreview).toList();
-    expect(api.requested, hasLength(3));
-    final openedDetail = repository.fetchDetail(items.first);
-    expect(api.requested, hasLength(3));
-
-    api.complete(items[0].url, '第一条正文摘要');
-    expect((await openedDetail).blocks.single.value, '第一条正文摘要');
-    await futures[0];
-    await Future<void>.delayed(Duration.zero);
-    expect(api.requested, hasLength(4));
-
-    for (final item in items.skip(1)) {
-      while (!api.requested.contains(item.url)) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      api.complete(item.url, '${item.title}正文');
-    }
-    await Future.wait(futures);
-    expect(await repository.loadPreview(items.first), '第一条正文摘要');
-    expect((await repository.fetchDetail(items.first)).blocks.single.value,
-        '第一条正文摘要');
-    expect(api.requested, hasLength(5));
+  late _StaticSite site;
+  late AnnouncementRepository repository;
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    site = _StaticSite();
+    repository = site.repository();
   });
 
-  test('image-only and PDF announcements use type labels in the list',
+  test('each campus system has its own default sources and saved selection',
       () async {
-    final api = _QueuedPreviewApiClient();
-    final repository = AnnouncementRepository(apiClient: api);
-    const pdf = AnnouncementListItem(
-      title: 'PDF 通知',
-      url: 'https://cwc.shu.edu.cn/info/pdf.htm',
-      sourceId: 'cwc',
-    );
-    const image = AnnouncementListItem(
-      title: '图片通知',
-      url: 'https://bksy.shu.edu.cn/info/image.htm',
-      sourceId: 'bksy',
-    );
-    final pdfPreview = repository.loadPreview(pdf);
-    final imagePreview = repository.loadPreview(image);
-    api.completeBlocks(pdf.url, const [
-      AnnouncementContentBlock.image('https://cwc.shu.edu.cn/page.jpg'),
-      AnnouncementContentBlock.link(
-        'https://cwc.shu.edu.cn/notice.pdf',
-        label: '查看原始 PDF',
-      ),
-    ]);
-    api.completeBlocks(image.url, const [
-      AnnouncementContentBlock.image('https://bksy.shu.edu.cn/image.jpg'),
-    ]);
-    expect(await pdfPreview, '[PDF文件]');
-    expect(await imagePreview, '[图片]');
+    SharedPreferences.setMockInitialValues({
+      'announcements.defaultSource': 'cwc',
+      'announcements.favoriteSources': ['lib', 'retired', 'lib'],
+    });
+    expect(AnnouncementSource.all, hasLength(40));
+    expect(await repository.followedSourceIds(), {'shu', 'bksy', 'xgb'});
+    await repository.toggleFollow(AnnouncementSource.byId('xgb'));
+    await repository.toggleFollow(AnnouncementSource.byId('lib'));
+
+    repository.campusSystem = CampusSystem.graduate;
+    expect(await repository.followedSourceIds(), {'shu', 'dwygb', 'gs'});
+    await repository.toggleFollow(AnnouncementSource.byId('gs'));
+    expect(
+        await site
+            .repository(system: CampusSystem.graduate)
+            .followedSourceIds(),
+        {'shu', 'dwygb'});
+    repository.campusSystem = CampusSystem.undergraduate;
+    expect(await repository.followedSourceIds(), {'shu', 'bksy', 'lib'});
+    expect(await site.repository().followedSourceIds(), {'shu', 'bksy', 'lib'});
+    expect(site.paths, isEmpty);
+  });
+
+  test(
+      'an explicitly empty feed stays empty across restarts and system switches',
+      () async {
+    for (final id in await repository.followedSourceIds()) {
+      await repository.toggleFollow(AnnouncementSource.byId(id));
+    }
+    expect(await site.repository().followedSourceIds(), isEmpty);
+    expect((await repository.fetchAnnouncements()).items, isEmpty);
+    expect((await repository.homeSummary()).text, '点击查看通知公告');
+    expect(
+        await site
+            .repository(system: CampusSystem.graduate)
+            .followedSourceIds(),
+        {'shu', 'dwygb', 'gs'});
+    expect(site.paths, isEmpty);
+  });
+
+  test('system switch reuses public data but changes the feed and title',
+      () async {
+    await repository.fetchAnnouncements();
+    expect((await repository.homeSummary()).text, '选课');
+    site.paths.clear();
+    repository.campusSystem = CampusSystem.graduate;
+    final graduate = await repository.fetchAnnouncements();
+    expect(graduate.incomplete, isFalse);
+    expect(
+        graduate.items.map((item) => item.title), ['培养方案', '评奖', '开学', '无日期']);
+    expect((await repository.homeSummary()).text, '培养方案');
+    expect(site.paths, unorderedEquals(['dwygb', 'gs']));
+    repository.campusSystem = CampusSystem.undergraduate;
+    expect((await repository.homeSummary()).text, '选课');
+  });
+
+  test(
+      'one manifest, only followed shards, sorted/deduplicated feed and home, no previews',
+      () async {
+    final feeds = await Future.wait(
+        [repository.fetchAnnouncements(), repository.fetchAnnouncements()]);
+    for (final feed in feeds) {
+      expect(feed.incomplete, isFalse);
+      expect(feed.items.map((item) => item.title), ['选课', '开学', '无日期']);
+      expect(feed.items.first.sourceId, 'bksy');
+    }
+    expect((await repository.homeSummary()).text, '选课');
+    expect(site.paths, unorderedEquals(['manifest', 'shu', 'bksy', 'xgb']));
+    final restarted = site.repository();
+    expect((await restarted.fetchAnnouncements()).items, hasLength(3));
+    expect(site.paths, hasLength(4));
+    expect(
+        (await repository.fetchAnnouncements(
+                source: AnnouncementSource.byId('lib')))
+            .items
+            .single
+            .title,
+        '闭馆');
+    expect(site.paths.last, 'lib');
+    expect(await repository.followedSourceIds(), {'shu', 'bksy', 'xgb'});
+    expect(site.hosts, {'shuyo.work'});
+  });
+
+  test('unchanged ETag, manual cooldown and selective version updates',
+      () async {
+    await repository.fetchAnnouncements();
+    site.paths.clear();
+    await repository.fetchAnnouncements(forceRefresh: true);
+    expect(site.paths, isEmpty);
+    site.now = site.now.add(const Duration(hours: 2));
+    await repository.fetchAnnouncements();
+    expect(site.conditional, '"v1"');
+    expect(site.paths, ['manifest']);
+    site.etag = '"v2"';
+    site.now = site.now.add(const Duration(minutes: 1));
+    site.rows['bksy'] = [_item('更改后', '3', '2026-12-12')];
+    final updated = await repository.fetchAnnouncements(forceRefresh: true);
+    expect(site.paths, ['manifest', 'manifest', 'bksy']);
+    expect(updated.items.first.title, '更改后');
+  });
+
+  test('offline and bad hash preserve prior source while other shards advance',
+      () async {
+    await repository.fetchAnnouncements();
+    site.now = site.now.add(const Duration(hours: 2));
+    site.etag = '"v2"';
+    site.rows['shu'] = [_item('新通知', '5', '2026-12-12')];
+    site.rows['bksy'] = [_item('不完整', '6', '2026-12-13')];
+    site.corrupt = 'bksy';
+    final partial = await repository.fetchAnnouncements();
+    expect(partial.incomplete, isTrue);
+    expect(partial.items.map((i) => i.title), ['新通知', '选课', '转发']);
+    site.offline = true;
+    site.now = site.now.add(const Duration(hours: 2));
+    site.paths.clear();
+    final cold = site.repository();
+    expect((await cold.fetchAnnouncements()).items.first.title, '新通知');
+    expect((await cold.fetchAnnouncements()).incomplete, isTrue);
+    expect(site.paths, ['manifest']);
+    expect(site.hosts, {'shuyo.work'});
+  });
+
+  test(
+      'missing source, invalid link, and rotated shard never trigger school list fallback',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'announcements.followedSources': ['shu'],
+    });
+    site.rows.remove('shu');
+    expect((await repository.fetchAnnouncements()).incomplete, isTrue);
+    expect(site.paths, ['manifest']);
+    site.etag = '"v3"';
+    site.now = site.now.add(const Duration(hours: 2));
+    site.rows['shu'] = [
+      {
+        ..._item('错误域名', 'x', ''),
+        'url': 'https://shu.edu.cn.example.com/info/1.htm'
+      }
+    ];
+    final result = await repository.fetchAnnouncements();
+    expect(result.incomplete, isTrue);
+    expect(result.items, isEmpty);
+    expect(site.hosts, {'shuyo.work'});
+    expect(site.paths, ['manifest', 'manifest', 'shu']);
+  });
+
+  test('offline upgrades keep legacy lists and details only load on demand',
+      () async {
+    const item = AnnouncementListItem(
+        title: '旧公告', url: 'https://www.shu.edu.cn/info/old.htm');
+    SharedPreferences.setMockInitialValues({
+      'announcements.list.cache': jsonEncode([item.toJson()])
+    });
+    site.offline = true;
+    expect(
+        (await repository.fetchAnnouncements()).items.single.title, item.title);
+    expect(site.paths, ['manifest']);
+    final details = await Future.wait(
+        [repository.fetchDetail(item), repository.fetchDetail(item)]);
+    expect(details.first.blocks.single.value, '正文');
+    await repository.fetchDetail(item);
+    expect(site.paths, ['manifest', 'article']);
   });
 }
 
-class _FakeAnnouncementApiClient extends AnnouncementApiClient {
-  final requested = <String>[];
+Map<String, String> _item(String title, String key, String date) => {
+      'title': title,
+      'dateText': date,
+      'url': 'https://www.shu.edu.cn/info/$key.htm',
+    };
 
-  @override
-  Future<List<AnnouncementListItem>> fetchAnnouncements({
-    AnnouncementSource source = AnnouncementSource.official,
-  }) async {
-    requested.add(source.id);
-    return [
-      AnnouncementListItem(
-        title: '${source.name}新通知',
-        url: '${source.listUrl}/new',
-        sourceId: source.id,
-      ),
-    ];
-  }
-}
+class _StaticSite {
+  DateTime now = DateTime(2026, 12, 13);
+  final paths = <String>[];
+  final hosts = <String>{};
+  String etag = '"v1"';
+  String? conditional;
+  bool offline = false;
+  String? corrupt;
+  final rows = {
+    'shu': [
+      _item('开学', '1', '2026-12-01'),
+      _item('无日期', 'x', ''),
+      _item('过期', '0', '2020-01-01')
+    ],
+    'bksy': [_item('选课', '2', '2026-12-11'), _item('转发', '1', '2026-12-01')],
+    'xgb': <Map<String, String>>[],
+    'dwygb': [_item('评奖', '7', '2026-12-07')],
+    'gs': [_item('培养方案', '8', '2026-12-10')],
+    'lib': [_item('闭馆', '4', '2026-12-08')],
+  };
+  AnnouncementRepository repository(
+          {CampusSystem system = CampusSystem.undergraduate}) =>
+      AnnouncementRepository(
+        campusSystem: system,
+        clock: () => now,
+        apiClient: AnnouncementApiClient(httpClient: MockClient(_serve)),
+      );
+  Uint8List _bytes(String id) => Uint8List.fromList(
+      utf8.encode(jsonEncode({'sourceId': id, 'items': rows[id]})));
+  String _hash(String id) => SHA256Digest()
+      .process(_bytes(id))
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
 
-class _QueuedPreviewApiClient extends AnnouncementApiClient {
-  final requested = <String>[];
-  final pending = <String, Completer<AnnouncementDetail>>{};
-
-  @override
-  Future<AnnouncementDetail> fetchDetail(AnnouncementListItem item) {
-    requested.add(item.url);
-    final completer = Completer<AnnouncementDetail>();
-    pending[item.url] = completer;
-    return completer.future;
-  }
-
-  void complete(String url, String body) {
-    completeBlocks(url, [AnnouncementContentBlock.text(body)]);
-  }
-
-  void completeBlocks(String url, List<AnnouncementContentBlock> blocks) {
-    pending.remove(url)!.complete(AnnouncementDetail(
-          title: '公告',
-          url: url,
-          blocks: blocks,
-        ));
+  Future<http.Response> _serve(http.Request request) async {
+    final uri = request.url;
+    hosts.add(uri.host);
+    if (uri.host != 'shuyo.work') {
+      paths.add('article');
+      return http.Response.bytes(
+          utf8.encode('<div class="v_news_content"><p>正文</p></div>'), 200);
+    }
+    final id = uri.pathSegments.last.split('.').first;
+    paths.add(id);
+    if (uri.path != '/announcements/v1/$id.json' || request.followRedirects) {
+      return http.Response('', 400);
+    }
+    if (offline) return http.Response('unavailable', 503);
+    if (id == 'manifest') {
+      conditional = request.headers['if-none-match'];
+      if (conditional == etag) return http.Response('', 304);
+      return http.Response(
+          jsonEncode({
+            'schema': 1,
+            'sources': {for (final key in rows.keys) key: _hash(key)}
+          }),
+          200,
+          headers: {'etag': etag});
+    }
+    if (uri.queryParameters['v'] != _hash(id)) return http.Response('', 404);
+    return http.Response.bytes(corrupt == id ? _bytes('lib') : _bytes(id), 200);
   }
 }

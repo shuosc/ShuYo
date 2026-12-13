@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,43 +20,36 @@ class _FakeAnnouncementRepository extends AnnouncementRepository {
   _FakeAnnouncementRepository({
     required this.items,
     required this.details,
-    this.previewFutures = const {},
   });
 
   final List<AnnouncementListItem> items;
   final Map<String, AnnouncementDetail> details;
-  final Map<String, Future<String?>> previewFutures;
   int detailRequestCount = 0;
-  final previewRequests = <String>[];
-  AnnouncementSource currentDefault = AnnouncementSource.official;
-  final favoriteIds = <String>{};
+  final followedIds = <String>{'shu'};
   final sectionExpansion = <AnnouncementMenuSection, bool>{};
   final requestedSources = <String>[];
 
   @override
-  Future<List<AnnouncementListItem>> fetchAnnouncements({
+  Future<List<AnnouncementListItem>> loadCachedAnnouncements(
+          {AnnouncementSource? source}) async =>
+      const [];
+
+  @override
+  Future<AnnouncementFeed> fetchAnnouncements({
     AnnouncementSource? source,
     bool forceRefresh = false,
   }) async {
-    requestedSources.add((source ?? currentDefault).id);
-    return items;
+    requestedSources.add(source?.id ?? 'following');
+    return AnnouncementFeed(items);
   }
 
   @override
-  Future<AnnouncementSource> defaultSource() async => currentDefault;
+  Future<Set<String>> followedSourceIds() async => {...followedIds};
 
   @override
-  Future<void> setDefaultSource(AnnouncementSource source) async {
-    currentDefault = source;
-  }
-
-  @override
-  Future<Set<String>> favoriteSourceIds() async => {...favoriteIds};
-
-  @override
-  Future<Set<String>> toggleFavoriteSource(AnnouncementSource source) async {
-    if (!favoriteIds.add(source.id)) favoriteIds.remove(source.id);
-    return {...favoriteIds};
+  Future<Set<String>> toggleFollow(AnnouncementSource source) async {
+    if (!followedIds.add(source.id)) followedIds.remove(source.id);
+    return {...followedIds};
   }
 
   @override
@@ -80,19 +71,6 @@ class _FakeAnnouncementRepository extends AnnouncementRepository {
   Future<AnnouncementDetail> fetchDetail(AnnouncementListItem item) async {
     detailRequestCount++;
     return details[item.title]!;
-  }
-
-  @override
-  Future<String?> loadPreview(AnnouncementListItem item) async {
-    previewRequests.add(item.url);
-    final pending = previewFutures[item.url];
-    if (pending != null) return pending;
-    final blocks =
-        details[item.title]?.blocks ?? const <AnnouncementContentBlock>[];
-    for (final block in blocks) {
-      if (block.isText) return block.value;
-    }
-    return null;
   }
 }
 
@@ -143,56 +121,65 @@ void main() {
     expect(tester.getSize(ripple).width, 320);
   });
 
-  testWidgets('favorites are independent from the current and default source',
+  testWidgets(
+      'stars batch follows, chips filter, browsing does not auto-follow',
       (tester) async {
     final repository = _repositoryWith();
     await tester.pumpWidget(
-      MaterialApp(
-        home: AnnouncementsPage(key: UniqueKey(), repository: repository),
-      ),
-    );
+        MaterialApp(home: AnnouncementsPage(repository: repository)));
     await tester.pumpAndSettle();
-    expect(repository.requestedSources, ['shu']);
-
+    expect(repository.requestedSources, ['following']);
     await tester.tap(find.byTooltip('选择公告来源'));
     await tester.pumpAndSettle();
-    expect(find.text('收藏'), findsOneWidget);
-    expect(
-        tester.getTopLeft(find.text('收藏')).dx,
-        greaterThan(
-            tester.view.physicalSize.width / tester.view.devicePixelRatio / 2));
+    expect(find.text('已关注'), findsOneWidget);
     expect(find.byType(ModalBarrier), findsWidgets);
-    expect(find.byIcon(Icons.star), findsNothing);
-    expect(find.textContaining('设为默认'), findsNothing);
-    await tester.tap(find.byTooltip('收藏本科生院'));
+    await tester.tap(find.byTooltip('关注本科生院'));
     await tester.pumpAndSettle();
-    expect(repository.favoriteIds, {'bksy'});
-    expect(repository.currentDefault.id, 'shu');
-    expect(repository.requestedSources, ['shu']);
-    expect(find.text('收藏'), findsOneWidget);
-    expect(find.byIcon(Icons.star), findsNWidgets(2));
-    expect(find.text('本科生院'), findsNWidgets(2));
-    final star = find.byIcon(Icons.star).first;
-    expect(tester.widget<Icon>(star).color,
-        Theme.of(tester.element(star)).colorScheme.primary);
-    expect(find.text(_listTitle), findsOneWidget);
-
-    await tester.tap(find.byTooltip('收藏本科生处'));
+    await tester.tap(find.byTooltip('关注本科生处'));
     await tester.pumpAndSettle();
-    expect(repository.favoriteIds, {'bksy', 'xgb'});
-    expect(find.byIcon(Icons.star), findsNWidgets(4));
-
-    await tester.tap(find.text('本科生院').first);
+    expect(repository.followedIds, {'shu', 'bksy', 'xgb'});
+    expect(repository.requestedSources, ['following']);
+    await tester.tapAt(const Offset(20, 300));
+    await tester.pumpAndSettle();
+    expect(repository.requestedSources, ['following', 'following']);
+    await tester.tap(find.text('本科生院'));
     await tester.pumpAndSettle();
     expect(repository.requestedSources.last, 'bksy');
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: AnnouncementsPage(key: UniqueKey(), repository: repository),
-      ),
-    );
+    await tester.tap(find.text('我的关注'));
     await tester.pumpAndSettle();
-    expect(repository.requestedSources.last, 'shu');
+    expect(repository.requestedSources.last, 'following');
+    await tester.tap(find.byTooltip('选择公告来源'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('已关注'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('研究生工作部'));
+    await tester.pumpAndSettle();
+    expect(repository.requestedSources.last, 'dwygb');
+    expect(repository.followedIds, {'shu', 'bksy', 'xgb'});
+  });
+
+  testWidgets('unfollowing last source allows selecting a new one',
+      (tester) async {
+    final repo = _repositoryWith();
+    await tester
+        .pumpWidget(MaterialApp(home: AnnouncementsPage(repository: repo)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('选择公告来源'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('取消关注上海大学官网').first);
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(20, 300));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有关注公告来源'), findsOneWidget);
+    expect(find.text('查看全部来源'), findsNothing);
+    await tester.tap(find.byTooltip('选择公告来源'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('关注本科生院'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(20, 300));
+    await tester.pumpAndSettle();
+    expect(repo.followedIds, {'bksy'});
+    expect(find.text(_listTitle), findsOneWidget);
   });
 
   testWidgets('source menu scrolls and college group folds', (tester) async {
@@ -224,18 +211,18 @@ void main() {
 
   testWidgets('source menu restores all group states when reopened',
       (tester) async {
-    final repository = _repositoryWith();
+    final repository = _repositoryWith()..followedIds.clear();
     await tester.pumpWidget(
       MaterialApp(home: AnnouncementsPage(repository: repository)),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('选择公告来源'));
     await tester.pumpAndSettle();
-    expect(find.text('暂无收藏'), findsOneWidget);
+    expect(find.text('暂无关注'), findsOneWidget);
     expect(find.text('上海大学官网'), findsOneWidget);
     expect(find.text('国际教育学院'), findsNothing);
 
-    await tester.tap(find.text('收藏'));
+    await tester.tap(find.text('已关注'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('校级与公共服务'));
     await tester.pumpAndSettle();
@@ -251,7 +238,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('选择公告来源'));
     await tester.pumpAndSettle();
-    expect(find.text('暂无收藏'), findsNothing);
+    expect(find.text('暂无关注'), findsNothing);
     expect(find.text('上海大学官网'), findsNothing);
     await tester.drag(find.byType(ListView).last, const Offset(0, -250));
     await tester.pumpAndSettle();
@@ -279,10 +266,10 @@ void main() {
     expect(tester.getTopLeft(menu).dx, closeTo(390 - 264 - 12, 1));
     expect(find.descendant(of: menu, matching: find.byType(Scrollbar)),
         findsOneWidget);
-    expect(tester.widget<Text>(find.text('研究生院 · 培养管理')).maxLines, 2);
+    expect(tester.widget<Text>(find.text('研究生院·培养管理')).maxLines, 2);
     final starButton = find
         .ancestor(
-          of: find.byTooltip('收藏本科生院'),
+          of: find.byTooltip('关注本科生院'),
           matching: find.byType(IconButton),
         )
         .first;
@@ -321,96 +308,35 @@ void main() {
       MaterialApp(home: AnnouncementsPage(repository: repository)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('研究生教学 · 2026-10-06'), findsOneWidget);
+    expect(find.text('环境与化学工程学院 · 研究生教学 · 2026-10-06'), findsOneWidget);
   });
 
-  testWidgets('previews for later rows start after scrolling', (tester) async {
+  testWidgets('renders list summaries and scrolls without fetching any article',
+      (tester) async {
     final items = List.generate(
-      30,
-      (index) => AnnouncementListItem(
-        title: '公告 $index',
-        url: 'https://bksy.shu.edu.cn/info/$index.htm',
-        sourceId: 'bksy',
-      ),
-    );
+        30,
+        (i) => AnnouncementListItem(
+              title: '公告 $i',
+              url: 'https://bksy.shu.edu.cn/info/$i.htm',
+              summary: i == 0 ? '列表已有摘要' : '',
+              sourceId: 'bksy',
+            ));
     final repository =
         _FakeAnnouncementRepository(items: items, details: const {});
     await tester.pumpWidget(
-      MaterialApp(home: AnnouncementsPage(repository: repository)),
-    );
+        MaterialApp(home: AnnouncementsPage(repository: repository)));
     await tester.pumpAndSettle();
-    final initiallyRequested = repository.previewRequests.length;
-    expect(initiallyRequested, greaterThan(0));
-    expect(initiallyRequested, lessThan(items.length));
-
-    await tester.drag(find.byType(ListView).first, const Offset(0, -550));
+    expect(find.text('列表已有摘要'), findsOneWidget);
+    expect(find.text('公告 1'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.scrollUntilVisible(find.text('公告 29'), 340,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView), matching: find.byType(Scrollable))
+            .first);
     await tester.pumpAndSettle();
-    expect(repository.previewRequests.length, greaterThan(initiallyRequested));
-    expect(repository.previewRequests.length, lessThan(items.length));
-  });
-
-  testWidgets('first screen waits for previews before showing any titles',
-      (tester) async {
-    final pending = Completer<String?>();
-    const item = AnnouncementListItem(
-      title: '等待正文的公告',
-      url: 'https://bksy.shu.edu.cn/info/wait.htm',
-      sourceId: 'bksy',
-    );
-    final repository = _FakeAnnouncementRepository(
-      items: const [item],
-      details: const {},
-      previewFutures: {item.url: pending.future},
-    );
-    await tester.pumpWidget(
-      MaterialApp(home: AnnouncementsPage(repository: repository)),
-    );
-    await tester.pump();
-    expect(find.text(item.title), findsNothing);
-    expect(repository.previewRequests, [item.url]);
-
-    pending.complete('完整正文摘要');
-    await tester.pumpAndSettle();
-    expect(find.text(item.title), findsOneWidget);
-    expect(find.text('完整正文摘要'), findsOneWidget);
-    expect(find.byType(SlideTransition), findsWidgets);
-  });
-
-  testWidgets('scrolled-to rows wait for their preview before sliding in',
-      (tester) async {
-    final items = List.generate(
-      20,
-      (index) => AnnouncementListItem(
-        title: '公告 $index',
-        url: 'https://bksy.shu.edu.cn/info/$index.htm',
-        sourceId: 'bksy',
-      ),
-    );
-    final pending = Completer<String?>();
-    final repository = _FakeAnnouncementRepository(
-      items: items,
-      details: const {},
-      previewFutures: {items[10].url: pending.future},
-    );
-    await tester.pumpWidget(
-      MaterialApp(home: AnnouncementsPage(repository: repository)),
-    );
-    await tester.pumpAndSettle();
-    expect(repository.previewRequests, isNot(contains(items[10].url)));
-
-    await tester.scrollUntilVisible(
-      find.byKey(ValueKey(items[10].url)),
-      350,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pump();
-    expect(repository.previewRequests, contains(items[10].url));
-    expect(find.text(items[10].title), findsNothing);
-
-    pending.complete('滚动后才加载的摘要');
-    await tester.pumpAndSettle();
-    expect(find.text(items[10].title), findsOneWidget);
-    expect(find.text('滚动后才加载的摘要'), findsOneWidget);
+    expect(repository.detailRequestCount, 0);
+    expect(repository.requestedSources, ['following']);
   });
 
   testWidgets('share button copies the article URL', (tester) async {

@@ -14,7 +14,6 @@ import '../../core/app_tab.dart';
 import '../../core/campus_system.dart';
 import '../../core/client_update_policy.dart';
 import '../../core/user_facing_exception.dart';
-import '../../data/models/announcement_source.dart';
 import '../../data/models/client_backend.dart';
 import '../../data/models/home_layout.dart';
 import '../../data/repositories/client_backend_repository.dart';
@@ -51,7 +50,6 @@ enum ClientSettingsInitialSection {
 
 enum _SettingsSection {
   theme,
-  defaultAnnouncement,
   startupDisplay,
   webVpn,
   privacy,
@@ -187,10 +185,6 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
           onFollowSystemThemeChanged: widget.onFollowSystemThemeChanged,
           customBackground: widget.customBackground,
           onCustomBackgroundChanged: widget.onCustomBackgroundChanged,
-          embedded: embedded,
-        ),
-      _SettingsSection.defaultAnnouncement => _DefaultAnnouncementPage(
-          settingsService: widget.settingsService,
           embedded: embedded,
         ),
       _SettingsSection.startupDisplay => _StartupDisplayPage(
@@ -331,12 +325,6 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
             itemKey: const ValueKey('settings-split-item-homeLayout'),
             onTap: () => _openHomeLayout(context),
           ),
-        if (!widget.isDemo)
-          row(
-            title: '默认公告',
-            icon: Icons.campaign_outlined,
-            section: _SettingsSection.defaultAnnouncement,
-          ),
         row(
           title: '启动显示',
           icon: Icons.launch_outlined,
@@ -443,99 +431,6 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
     if (confirmed) {
       await widget.onExitDemo?.call();
       if (context.mounted) Navigator.of(context).pop();
-    }
-  }
-}
-
-class _DefaultAnnouncementPage extends StatefulWidget {
-  const _DefaultAnnouncementPage({
-    required this.settingsService,
-    this.embedded = false,
-  });
-
-  final ClientSettingsService settingsService;
-  final bool embedded;
-
-  @override
-  State<_DefaultAnnouncementPage> createState() =>
-      _DefaultAnnouncementPageState();
-}
-
-class _DefaultAnnouncementPageState extends State<_DefaultAnnouncementPage> {
-  late final Future<AnnouncementSource> _initialSource =
-      widget.settingsService.loadDefaultAnnouncementSource();
-  AnnouncementSource? _selected;
-  bool _saving = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return Scaffold(
-      appBar: _settingsAppBar(title: '默认公告', embedded: widget.embedded),
-      body: FutureBuilder<AnnouncementSource>(
-        future: _initialSource,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return const Center(child: Text('默认公告设置加载失败'));
-          }
-          final selected = _selected ?? snapshot.data!;
-          return ShuYoReadablePane(
-            maxWidth: ShuYoLayout.contentMaxWidth,
-            child: ListView(
-              padding: EdgeInsets.only(bottom: 16 + bottomInset),
-              children: [
-                for (final group in AnnouncementSourceGroup.values) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                    child: Text(
-                      group == AnnouncementSourceGroup.campus
-                          ? '校级与公共服务'
-                          : '学院与培养单位',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  for (final source in AnnouncementSource.inGroup(group))
-                    ListTile(
-                      title: Text(source.name),
-                      onTap: _saving ? null : () => _save(source),
-                      trailing: Icon(
-                        source == selected
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_unchecked,
-                        color: source == selected
-                            ? Theme.of(context).colorScheme.primary
-                            : null,
-                      ),
-                    ),
-                ],
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _save(AnnouncementSource source) async {
-    if (_selected == source) return;
-    setState(() => _saving = true);
-    try {
-      await widget.settingsService.saveDefaultAnnouncementSource(source);
-      if (mounted) setState(() => _selected = source);
-    } on Object {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('默认公告保存失败，请重试')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 }

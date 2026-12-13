@@ -1,9 +1,8 @@
 import 'dart:convert';
-import 'dart:async';
-import 'dart:collection';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/campus_system.dart';
 import '../models/announcement.dart';
 import '../models/announcement_source.dart';
 import '../models/common.dart';
@@ -12,8 +11,13 @@ import '../services/client_settings_service.dart';
 
 class AnnouncementHomeSummary {
   const AnnouncementHomeSummary(this.text);
-
   final String text;
+}
+
+class AnnouncementFeed {
+  const AnnouncementFeed(this.items, {this.incomplete = false});
+  final List<AnnouncementListItem> items;
+  final bool incomplete;
 }
 
 enum AnnouncementMenuSection { favorites, campus, college }
@@ -21,129 +25,49 @@ enum AnnouncementMenuSection { favorites, campus, college }
 typedef AnnouncementMenuExpansion = ({
   bool favorites,
   bool campus,
-  bool college,
+  bool college
 });
+typedef _Snapshot = ({String? version, List<AnnouncementListItem> items});
 
 class AnnouncementRepository {
   AnnouncementRepository({
     AnnouncementApiClient? apiClient,
+    this.campusSystem = CampusSystem.undergraduate,
     Future<SharedPreferences> Function()? preferencesLoader,
+    DateTime Function()? clock,
     this.autoRefreshInterval = defaultAutoRefreshInterval,
   })  : _apiClient = apiClient ?? AnnouncementApiClient(),
+        _clock = clock ?? DateTime.now,
+        _settings = ClientSettingsService(preferencesLoader: preferencesLoader),
         _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance;
 
-  static const defaultAutoRefreshInterval = Duration(hours: 12);
-  static const _listCacheKey = 'announcements.list.cache';
-  static const _lastRefreshKey = 'announcements.lastRefreshAt';
-  static const _cacheVersionKey = 'announcements.cacheVersion';
-  static const _defaultSourceKey =
-      ClientSettingsService.defaultAnnouncementSourceKey;
-  static const _favoritesKey = 'announcements.favoriteSources';
+  static const defaultAutoRefreshInterval = Duration(hours: 1);
   static const _menuExpansionKey = 'announcements.menu.expanded';
-  static const _cacheVersion = 4;
-
+  static const _manifestKey = 'announcements.index.v1.manifest';
+  static const _snapshotKey = 'announcements.index.v1.list';
   final AnnouncementApiClient _apiClient;
+  final DateTime Function() _clock;
   final Future<SharedPreferences> Function() _preferencesLoader;
+  final ClientSettingsService _settings;
   final Duration autoRefreshInterval;
-
-  final Map<String, List<AnnouncementListItem>> _memoryLists = {};
-  final Map<String, String?> _previews = {};
-  final Map<String, Future<String?>> _pendingPreviews = {};
+  // Only the selection is system-specific. Both systems share public snapshots
+  // and in-flight downloads, including when login changes the active system.
+  CampusSystem campusSystem;
   final Map<String, AnnouncementDetail> _recentDetails = {};
   final Map<String, Future<AnnouncementDetail>> _pendingDetails = {};
-  final Queue<({AnnouncementListItem item, Completer<String?> completer})>
-      _previewQueue = Queue();
-  int _activePreviewRequests = 0;
+  final Map<String, _Snapshot> _snapshots = {};
+  final Map<String, Future<void>> _pendingLists = {};
+  final Map<String, DateTime> _failedAt = {};
+  Future<Map<String, String>>? _pendingManifest;
 
-  /// Detail requests for list previews are limited so scrolling a long list
-  /// does not open a connection for every announcement at once.
-  Future<String?> loadPreview(AnnouncementListItem item) {
-    if (item.summary.isNotEmpty) return Future.value(item.summary);
-    final key = '${item.sourceId}|${item.url}';
-    if (_previews.containsKey(key)) return Future.value(_previews[key]);
-    final pending = _pendingPreviews[key];
-    if (pending != null) return pending;
-    final completer = Completer<String?>();
-    _pendingPreviews[key] = completer.future;
-    _previewQueue.add((item: item, completer: completer));
-    _pumpPreviewQueue();
-    return completer.future;
-  }
+  Future<Set<String>> followedSourceIds() =>
+      _settings.loadAnnouncementFollows(campusSystem);
 
-  void _pumpPreviewQueue() {
-    while (_activePreviewRequests < 3 && _previewQueue.isNotEmpty) {
-      final request = _previewQueue.removeFirst();
-      _activePreviewRequests++;
-      unawaited(_loadQueuedPreview(request));
-    }
-  }
-
-  Future<void> _loadQueuedPreview(
-    ({AnnouncementListItem item, Completer<String?> completer}) request,
-  ) async {
-    final item = request.item;
-    final key = '${item.sourceId}|${item.url}';
-    try {
-      final detail = await fetchDetail(item);
-      final text = detail.blocks
-          .where((block) => block.isText)
-          .map((block) => block.value.trim())
-          .where((value) => value.isNotEmpty && value != detail.title)
-          .join(' ')
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .trim();
-      final preview = text.isEmpty
-          ? detail.blocks.any((block) =>
-                  block.isLink &&
-                  Uri.tryParse(block.value)
-                          ?.path
-                          .toLowerCase()
-                          .endsWith('.pdf') ==
-                      true)
-              ? '[PDF文件]'
-              : detail.blocks.any((block) => block.isImage)
-                  ? '[图片]'
-                  : detail.blocks.any((block) => block.isTable)
-                      ? '[表格]'
-                      : null
-          : text.length > 110
-              ? '${text.substring(0, 110)}…'
-              : text;
-      _previews[key] = preview;
-      request.completer.complete(preview);
-    } on Object {
-      // A failed detail request is retried if the item is built again later.
-      request.completer.complete(null);
-    } finally {
-      _pendingPreviews.remove(key);
-      _activePreviewRequests--;
-      _pumpPreviewQueue();
-    }
-  }
-
-  Future<AnnouncementSource> defaultSource() async {
-    final prefs = await _preferencesLoader();
-    return AnnouncementSource.byId(prefs.getString(_defaultSourceKey));
-  }
-
-  Future<void> setDefaultSource(AnnouncementSource source) async {
-    final prefs = await _preferencesLoader();
-    await prefs.setString(_defaultSourceKey, source.id);
-  }
-
-  Future<Set<String>> favoriteSourceIds() async {
-    final prefs = await _preferencesLoader();
-    final known = AnnouncementSource.all.map((source) => source.id).toSet();
-    return (prefs.getStringList(_favoritesKey) ?? const <String>[])
-        .where(known.contains)
-        .toSet();
-  }
-
-  Future<Set<String>> toggleFavoriteSource(AnnouncementSource source) async {
-    final prefs = await _preferencesLoader();
-    final ids = await favoriteSourceIds();
+  Future<Set<String>> toggleFollow(AnnouncementSource source) async {
+    final system = campusSystem;
+    final ids = await _settings.loadAnnouncementFollows(system);
     if (!ids.add(source.id)) ids.remove(source.id);
-    await prefs.setStringList(_favoritesKey, ids.toList());
+    await _settings.saveAnnouncementFollows(system, ids);
     return ids;
   }
 
@@ -157,73 +81,197 @@ class AnnouncementRepository {
   }
 
   Future<void> saveMenuExpansion(
-    AnnouncementMenuSection section,
-    bool expanded,
-  ) async {
+      AnnouncementMenuSection section, bool expanded) async {
     final prefs = await _preferencesLoader();
     await prefs.setBool('$_menuExpansionKey.${section.name}', expanded);
   }
 
-  Future<List<AnnouncementListItem>> loadCachedAnnouncements({
-    AnnouncementSource? source,
-  }) async {
-    final selected = source ?? await defaultSource();
-    if (_memoryLists.containsKey(selected.id)) {
-      return _memoryLists[selected.id]!;
-    }
-    final prefs = await _preferencesLoader();
-    final raw = prefs.getString('$_listCacheKey.${selected.id}') ??
-        (selected == AnnouncementSource.official
-            ? prefs.getString(_listCacheKey)
-            : null);
-    if (raw == null || raw.isEmpty) {
-      return const <AnnouncementListItem>[];
-    }
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) {
-      return const <AnnouncementListItem>[];
-    }
-    final today = DateTime.now();
-    final cutoff = DateTime(today.year, today.month, today.day)
-        .subtract(AnnouncementApiClient.maxAge);
-    final items = decoded
-        .whereType<JsonMap>()
-        .map(AnnouncementListItem.fromJson)
-        .where((item) =>
-            item.publishedAt == null || !item.publishedAt!.isBefore(cutoff))
-        .toList();
-    items.sort((a, b) {
-      final left = a.publishedAt;
-      final right = b.publishedAt;
-      if (left == null) return right == null ? 0 : 1;
-      if (right == null) return -1;
-      return right.compareTo(left);
-    });
-    final recent =
-        items.take(AnnouncementApiClient.maxItems).toList(growable: false);
-    _memoryLists[selected.id] = recent;
-    return recent;
+  Future<List<AnnouncementSource>> _selection(
+      AnnouncementSource? source) async {
+    if (source != null) return [source];
+    final ids = await followedSourceIds();
+    return AnnouncementSource.all.where((s) => ids.contains(s.id)).toList();
   }
 
-  Future<List<AnnouncementListItem>> fetchAnnouncements({
-    AnnouncementSource? source,
-    bool forceRefresh = false,
-  }) async {
-    final selected = source ?? await defaultSource();
-    if (!forceRefresh && !await _shouldAutoRefresh(selected)) {
-      return loadCachedAnnouncements(source: selected);
+  _Snapshot _snapshot(SharedPreferences prefs, AnnouncementSource source) {
+    final id = source.id;
+    return _snapshots.putIfAbsent(id, () {
+      // Older versions saved unversioned lists. Use them until the first
+      // verified shard arrives, never as a reason to skip downloading one.
+      final raw = prefs.getString('$_snapshotKey.$id') ??
+          prefs.getString('announcements.list.cache.$id') ??
+          (source == AnnouncementSource.official
+              ? prefs.getString('announcements.list.cache')
+              : null);
+      if (raw != null) {
+        try {
+          final data = jsonDecode(raw);
+          final rows = (data is List ? data : data['items']) as List;
+          final items =
+              rows.cast<JsonMap>().map(AnnouncementListItem.fromJson).toList();
+          if (items.every((i) =>
+              i.sourceId == id &&
+              i.title.isNotEmpty &&
+              AnnouncementApiClient.isArticleUrl(i.url))) {
+            return (
+              version: data is List ? null : data['version'] as String?,
+              items: items
+            );
+          }
+        } on Object {
+          // Isolate one invalid cache entry from all other sources.
+        }
+      }
+      return (version: null, items: <AnnouncementListItem>[]);
+    });
+  }
+
+  List<AnnouncementListItem> _merge(
+      SharedPreferences prefs, List<AnnouncementSource> sources) {
+    final now = _clock().toUtc().add(const Duration(hours: 8));
+    final cutoff = DateTime(now.year, now.month, now.day)
+        .subtract(AnnouncementApiClient.maxAge);
+    final items = <AnnouncementListItem>[];
+    for (final source in sources) {
+      for (final item in _snapshot(prefs, source).items) {
+        if (item.publishedAt?.isBefore(cutoff) != true) items.add(item);
+      }
+    }
+    // Stable ties follow catalog and original list order, not request completion.
+    final sorted = items.indexed.toList()
+      ..sort((a, b) {
+        final left = a.$2.publishedAt;
+        final right = b.$2.publishedAt;
+        if (left != right) {
+          if (left == null) return 1;
+          if (right == null) return -1;
+          return right.compareTo(left);
+        }
+        return a.$1.compareTo(b.$1);
+      });
+    final seen = <String>{};
+    return [
+      for (final (_, item) in sorted)
+        if (seen.add(item.url)) item
+    ];
+  }
+
+  Future<List<AnnouncementListItem>> loadCachedAnnouncements(
+          {AnnouncementSource? source}) async =>
+      _merge(await _preferencesLoader(), await _selection(source));
+
+  bool _coolingDown(String id) {
+    final last = _failedAt[id];
+    return last != null &&
+        _clock().difference(last) < const Duration(minutes: 2);
+  }
+
+  Future<Map<String, String>> _manifest(
+      SharedPreferences prefs, bool force) async {
+    Map<String, String>? cached;
+    String? etag;
+    try {
+      final raw = prefs.getString(_manifestKey);
+      if (raw != null) {
+        final data = jsonDecode(raw) as JsonMap;
+        final age =
+            _clock().difference(DateTime.parse(data['checkedAt'] as String));
+        etag = data['etag'] as String?;
+        cached = Map<String, String>.from(data['sources'] as Map);
+        if (!age.isNegative &&
+            age < (force ? const Duration(seconds: 30) : autoRefreshInterval)) {
+          return cached;
+        }
+      }
+    } on Object {
+      etag = null;
+      cached = null;
+    }
+    if (!force && _coolingDown(_manifestKey)) {
+      throw const AnnouncementApiException('公告暂时无法更新');
     }
     try {
-      final items = await _apiClient.fetchAnnouncements(source: selected);
-      await _saveList(selected, items);
-      return items;
+      final result = await _apiClient.fetchManifest(etag: etag);
+      final versions = result?.versions ?? cached!;
+      _failedAt.remove(_manifestKey);
+      await prefs.setString(
+          _manifestKey,
+          jsonEncode({
+            'checkedAt': _clock().toIso8601String(),
+            'sources': versions,
+            'etag': result == null ? etag : result.etag,
+          }));
+      return versions;
     } on Object {
-      final cached = await loadCachedAnnouncements(source: selected);
-      if (cached.isNotEmpty) {
-        return cached;
-      }
+      _failedAt[_manifestKey] = _clock();
       rethrow;
     }
+  }
+
+  Future<void> _updateSource(SharedPreferences prefs, AnnouncementSource source,
+      String version) async {
+    final items = await _apiClient.fetchSource(source, version);
+    _snapshots[source.id] = (version: version, items: items);
+    await prefs.setString(
+        '$_snapshotKey.${source.id}',
+        jsonEncode({
+          'version': version,
+          'items': items.map((item) => item.toJson()).toList(),
+        }));
+  }
+
+  /// No source means the personal feed. Browsing another source never follows it.
+  Future<AnnouncementFeed> fetchAnnouncements(
+      {AnnouncementSource? source, bool forceRefresh = false}) async {
+    final sources = await _selection(source);
+    if (sources.isEmpty) return const AnnouncementFeed([]);
+    final prefs = await _preferencesLoader();
+    final Map<String, String> versions;
+    try {
+      versions = await (_pendingManifest ??= _manifest(prefs, forceRefresh)
+          .whenComplete(() => _pendingManifest = null));
+    } on Object {
+      final cached = _merge(prefs, sources);
+      if (cached.isEmpty) rethrow;
+      return AnnouncementFeed(cached, incomplete: true);
+    }
+    var incomplete = false;
+    Future<void> refresh(AnnouncementSource source) async {
+      final id = source.id;
+      final version = versions[id];
+      if (version == null) {
+        incomplete = true;
+        return;
+      }
+      if (_snapshot(prefs, source).version == version) return;
+      if (!forceRefresh && _coolingDown(id)) {
+        incomplete = true;
+        return;
+      }
+      try {
+        await _pendingLists.putIfAbsent(
+            id,
+            () => _updateSource(prefs, source, version).whenComplete(() {
+                  _pendingLists.remove(id);
+                }));
+        _failedAt.remove(id);
+      } on Object {
+        _failedAt[id] = _clock();
+        incomplete = true;
+      }
+    }
+
+    // Bound cold-start fanout even when the user has followed every source.
+    for (var start = 0; start < sources.length; start += 3) {
+      await Future.wait(sources.skip(start).take(3).map(refresh));
+    }
+    return AnnouncementFeed(_merge(prefs, sources), incomplete: incomplete);
+  }
+
+  Future<AnnouncementHomeSummary> homeSummary() async {
+    final items = await loadCachedAnnouncements();
+    if (items.isEmpty) return const AnnouncementHomeSummary('点击查看通知公告');
+    return AnnouncementHomeSummary(items.first.title);
   }
 
   Future<AnnouncementDetail> fetchDetail(AnnouncementListItem item) {
@@ -249,46 +297,5 @@ class AnnouncementRepository {
     final task = load();
     _pendingDetails[key] = task;
     return task;
-  }
-
-  Future<AnnouncementHomeSummary> homeSummary() async {
-    final source = await defaultSource();
-    final cached = await loadCachedAnnouncements(source: source);
-    if (cached.isNotEmpty) {
-      return AnnouncementHomeSummary(source == AnnouncementSource.official
-          ? cached.first.title
-          : '${source.name} · ${cached.first.title}');
-    }
-    return AnnouncementHomeSummary('点击查看${source.name}公告');
-  }
-
-  Future<bool> _shouldAutoRefresh(AnnouncementSource source) async {
-    final prefs = await _preferencesLoader();
-    if (prefs.getInt('$_cacheVersionKey.${source.id}') != _cacheVersion) {
-      return true;
-    }
-    final raw = prefs.getString('$_lastRefreshKey.${source.id}');
-    final lastRefresh = raw == null ? null : DateTime.tryParse(raw);
-    if (lastRefresh == null) {
-      return true;
-    }
-    return DateTime.now().difference(lastRefresh) >= autoRefreshInterval;
-  }
-
-  Future<void> _saveList(
-    AnnouncementSource source,
-    List<AnnouncementListItem> items,
-  ) async {
-    _memoryLists[source.id] = items;
-    final prefs = await _preferencesLoader();
-    await prefs.setString(
-      '$_listCacheKey.${source.id}',
-      jsonEncode(items.map((item) => item.toJson()).toList()),
-    );
-    await prefs.setString(
-      '$_lastRefreshKey.${source.id}',
-      DateTime.now().toIso8601String(),
-    );
-    await prefs.setInt('$_cacheVersionKey.${source.id}', _cacheVersion);
   }
 }

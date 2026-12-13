@@ -8,7 +8,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/core/app_tab.dart';
-import 'package:shuyo/data/models/announcement_source.dart';
 import 'package:shuyo/data/models/home_layout.dart';
 import 'package:shuyo/data/repositories/academic_schedule_repository.dart';
 import 'package:shuyo/data/repositories/client_backend_repository.dart';
@@ -560,24 +559,13 @@ void main() {
     expect(find.text('关于 ShuYo'), findsOneWidget);
   });
 
-  testWidgets('default announcement setting saves one college source',
+  testWidgets('announcement subscriptions are not listed in settings',
       (tester) async {
-    SharedPreferences.setMockInitialValues({});
     await _pumpSettings(tester);
-    expect(tester.getTopLeft(find.text('主题切换')).dy,
-        lessThan(tester.getTopLeft(find.text('默认公告')).dy));
-    expect(tester.getTopLeft(find.text('默认公告')).dy,
-        lessThan(tester.getTopLeft(find.text('启动显示')).dy));
-    await tester.tap(find.text('默认公告'));
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('材料科学与工程学院'), 200);
-    await tester.tap(find.text('材料科学与工程学院'));
-    await tester.pumpAndSettle();
-    expect((await ClientSettingsService().loadDefaultAnnouncementSource()).id,
-        'mat');
-    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
-    expect(AnnouncementSource.byId('mat').name, '材料科学与工程学院');
+    expect(find.text('主题切换'), findsOneWidget);
+    expect(find.text('公告关注'), findsNothing);
+    expect(find.text('默认公告'), findsNothing);
+    expect(find.text('启动显示'), findsOneWidget);
   });
 
   testWidgets('WebVPN settings shares the account manager state',
@@ -943,6 +931,7 @@ void main() {
         find.byKey(const ValueKey('settings-split-item-homeLayout')),
         findsOneWidget,
       );
+      expect(find.text('公告关注'), findsNothing);
       expect(
         find.byKey(const ValueKey('settings-split-item-logout')),
         findsOneWidget,
@@ -1018,7 +1007,6 @@ void main() {
 
       // Switch across all remaining sections instantaneously without tearing down Navigator.
       for (final sectionKey in [
-        'defaultAnnouncement',
         'webVpn',
         'privacy',
         'about',

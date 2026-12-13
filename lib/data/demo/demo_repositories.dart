@@ -234,33 +234,18 @@ class DemoAnnouncementRepository extends AnnouncementRepository {
       items;
 
   @override
-  Future<AnnouncementSource> defaultSource() async =>
-      AnnouncementSource.official;
+  Future<Set<String>> followedSourceIds() async =>
+      {AnnouncementSource.officialId};
 
   @override
-  Future<void> setDefaultSource(AnnouncementSource source) async {}
-
-  @override
-  Future<List<AnnouncementListItem>> fetchAnnouncements(
+  Future<AnnouncementFeed> fetchAnnouncements(
           {AnnouncementSource? source, bool forceRefresh = false}) async =>
-      items;
+      AnnouncementFeed(items);
 
   @override
   Future<AnnouncementDetail> fetchDetail(AnnouncementListItem item) async =>
       details[item.title] ??
       AnnouncementDetail(title: item.title, url: item.url, blocks: const []);
-
-  @override
-  Future<String?> loadPreview(AnnouncementListItem item) async {
-    if (item.summary.isNotEmpty) return item.summary;
-    for (final block
-        in details[item.title]?.blocks ?? const <AnnouncementContentBlock>[]) {
-      if (block.isText && block.value.trim().isNotEmpty) {
-        return block.value.trim();
-      }
-    }
-    return null;
-  }
 
   @override
   Future<AnnouncementHomeSummary> homeSummary() async => items.isEmpty
