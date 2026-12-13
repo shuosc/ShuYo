@@ -14,6 +14,8 @@ void main() {
   final seen = <String>[];
   final requestCookies = <String, String?>{};
   final requestQueries = <String, Map<String, String>>{};
+  final requestCsrfTokens = <String, String?>{};
+  final requestContentLengths = <String, int>{};
   final mobileModes = <String>[];
   final detailAbilities = <String, List<String>>{};
   Map<String, dynamic>? createdBody;
@@ -27,6 +29,9 @@ void main() {
   String? bootstrapState = 'SERVER_STATE+/_=';
   String? mobilePageOverride;
   var rejectCookieSession = false;
+  String? expectedCsrfToken;
+  String? csrfCookieValue;
+  String? forbiddenBodyOverride;
 
   Uri callbackUri(String? state, {String code = 'ONCE', bool proxy = false}) =>
       Uri.parse(proxy
@@ -41,6 +46,8 @@ void main() {
     seen.clear();
     requestCookies.clear();
     requestQueries.clear();
+    requestCsrfTokens.clear();
+    requestContentLengths.clear();
     mobileModes.clear();
     detailAbilities.clear();
     createdBody = null;
@@ -54,6 +61,9 @@ void main() {
     bootstrapState = 'SERVER_STATE+/_=';
     mobilePageOverride = null;
     rejectCookieSession = false;
+    expectedCsrfToken = null;
+    csrfCookieValue = null;
+    forbiddenBodyOverride = null;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     requests = server.listen((request) async {
       final path = request.uri.path;
@@ -63,6 +73,21 @@ void main() {
           '${request.headers.value('x-hys-session') ?? '-'}');
       requestCookies[path] = request.headers.value(HttpHeaders.cookieHeader);
       requestQueries[path] = request.uri.queryParameters;
+      requestCsrfTokens['$method $path'] =
+          request.headers.value('x-authenticity-token');
+      requestContentLengths['$method $path'] = request.headers.contentLength;
+      if (path.startsWith('/api/v3/') &&
+          method != 'GET' &&
+          expectedCsrfToken != null &&
+          request.headers.value('x-authenticity-token') != expectedCsrfToken) {
+        request.response.statusCode = 403;
+        request.response.write(
+          forbiddenBodyOverride ??
+              jsonEncode({'code': 403, 'message': '请求校验失败，请刷新页面后重试'}),
+        );
+        await request.response.close();
+        return;
+      }
       if (path.startsWith('/api/v3/') &&
           mobilePageOverride != null &&
           (rejectCookieSession ||
@@ -133,6 +158,12 @@ void main() {
         if (mobilePageOverride != null) {
           request.response.headers.add(HttpHeaders.setCookieHeader,
               'SPHYS_SESSION=COOKIE_SESSION_SECRET; Path=/');
+        }
+        if (csrfCookieValue != null) {
+          request.response.headers.add(
+            HttpHeaders.setCookieHeader,
+            'authenticityToken=$csrfCookieValue; Path=/',
+          );
         }
         response = mobilePageOverride ??
             (path == '/mobile/libseat'
@@ -807,5 +838,115 @@ void main() {
       throwsA(isA<ThereBookingException>()),
     );
     expect(logs.join('\n'), isNot(contains('SHORT_SECRET')));
+  });
+
+  for (final useWebVpn in [false, true]) {
+    test(
+      'write APIs send decoded x-authenticity-token and fixed Content-Length (useWebVpn=$useWebVpn)',
+      () async {
+        mobilePageOverride = 'var sessionId = "";';
+        csrfCookieValue = 'CSRF_SECRET%2B1%2F2%3D';
+        expectedCsrfToken = 'CSRF_SECRET+1/2=';
+        detailAbilities[BookingVenue.studySpace.roomType] = ['cancel', 'close'];
+        final csrfClient = ThereBookingClient(
+          serviceUri: Uri.parse('http://127.0.0.1:${server.port}'),
+          useWebVpn: useWebVpn,
+          cookieLoader: (_) async => [
+            if (useWebVpn)
+              const SessionCookie(
+                name: 'webvpn-token',
+                value: 'WEBVPN_SECRET',
+                domain: 'webvpn.shu.edu.cn',
+              ),
+          ],
+          cookieSetter: (_) async {},
+        );
+        addTearDown(csrfClient.dispose);
+
+        await csrfClient.selectVenue(BookingVenue.studySpace);
+        final id = await csrfClient.create(
+          areaId: 'AREA_1',
+          roomId: 'ROOM_1',
+          day: '2026-12-14',
+          start: '10:00',
+          end: '10:30',
+        );
+        expect(id, 'BOOKING_1');
+        expect(requestCsrfTokens['GET /api/v3/my/profile'], isNull);
+        expect(
+          requestCsrfTokens['GET /api/v3/booking-status/areas/AREA_1'],
+          isNull,
+        );
+        expect(
+          requestCsrfTokens['POST /api/v3/bookings'],
+          'CSRF_SECRET+1/2=',
+        );
+        expect(
+          requestContentLengths['POST /api/v3/bookings'],
+          greaterThan(0),
+        );
+
+        await csrfClient.cancel(id);
+        expect(
+          requestCsrfTokens['DELETE /api/v3/bookings/BOOKING_1/cancel'],
+          'CSRF_SECRET+1/2=',
+        );
+
+        await csrfClient.finish(id);
+        expect(
+          requestCsrfTokens['PUT /api/v3/bookings/BOOKING_1/finish'],
+          'CSRF_SECRET+1/2=',
+        );
+      },
+    );
+  }
+
+  test('403 JSON rejection surfaces server message as business failure',
+      () async {
+    expectedCsrfToken = 'REQUIRED_BY_SERVER';
+    await client.selectVenue(BookingVenue.studySpace);
+    await expectLater(
+      client.create(
+        areaId: 'AREA_1',
+        roomId: 'ROOM_1',
+        day: '2026-12-14',
+        start: '10:00',
+        end: '10:30',
+      ),
+      throwsA(
+        isA<ThereBookingException>()
+            .having((error) => error.kind, 'kind', ThereFailureKind.business)
+            .having(
+              (error) => error.message,
+              'message',
+              '请求校验失败，请刷新页面后重试',
+            ),
+      ),
+    );
+  });
+
+  test('403 non-JSON response falls back to uncertain service outage message',
+      () async {
+    expectedCsrfToken = 'REQUIRED_BY_SERVER';
+    forbiddenBodyOverride = '<html>403 Forbidden</html>';
+    await client.selectVenue(BookingVenue.studySpace);
+    await expectLater(
+      client.create(
+        areaId: 'AREA_1',
+        roomId: 'ROOM_1',
+        day: '2026-12-14',
+        start: '10:00',
+        end: '10:30',
+      ),
+      throwsA(
+        isA<ThereBookingException>()
+            .having((error) => error.kind, 'kind', ThereFailureKind.uncertain)
+            .having(
+              (error) => error.message,
+              'message',
+              '图书馆预约服务暂时不可用，请稍后重试',
+            ),
+      ),
+    );
   });
 }

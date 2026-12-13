@@ -3734,7 +3734,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         false;
     if (!confirmed || !mounted) return;
     final venue = _venue;
-    final client = _clientForVenue(venue);
+    var client = _clientForVenue(venue);
     setState(() {
       _busy = true;
       _slideForward = false;
@@ -3747,6 +3747,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       if (!mounted) return;
       _bookingsUpdatedAt.remove(venue);
       _homeAreasUpdatedAt.remove(venue);
+      client = _clientForVenue(venue);
       await _selectBookingVenue(venue, refresh: true);
       createdId = await client.create(
         areaId: areaId,

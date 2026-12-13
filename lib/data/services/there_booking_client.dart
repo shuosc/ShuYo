@@ -682,6 +682,12 @@ class ThereBookingClient implements LibraryBookingVenueData {
         request.headers.set(entry.key, entry.value);
       }
       final cookieHeader = _cookies.headerFor(uri);
+      if (_isWriteApi(method, path)) {
+        final csrfToken = _extractAuthenticityToken(cookieHeader);
+        if (csrfToken != null) {
+          request.headers.set('x-authenticity-token', csrfToken);
+        }
+      }
       final hasTargetWebVpnToken = cookieHeader.split(';').any(
             (part) => part.trimLeft().startsWith('webvpn-token='),
           );
@@ -698,8 +704,10 @@ class ThereBookingClient implements LibraryBookingVenueData {
         request.headers.set(HttpHeaders.cookieHeader, combinedCookies);
       }
       if (body != null) {
+        final encoded = utf8.encode(jsonEncode(body));
         request.headers.contentType = ContentType.json;
-        request.write(jsonEncode(body));
+        request.contentLength = encoded.length;
+        request.add(encoded);
       }
       final response = await request.close().timeout(HttpTimeout.normal);
       final responseCookies = <Cookie>[];
@@ -933,12 +941,55 @@ class ThereBookingClient implements LibraryBookingVenueData {
     }
   }
 
+  static bool _isWriteApi(String method, String path) {
+    final upper = method.toUpperCase();
+    if (upper == 'GET' || upper == 'HEAD' || upper == 'OPTIONS') {
+      return false;
+    }
+    return path.startsWith('/api/');
+  }
+
+  static String? _extractAuthenticityToken(String cookieHeader) {
+    if (cookieHeader.isEmpty) return null;
+    for (final part in cookieHeader.split(';')) {
+      final trimmed = part.trim();
+      if (!trimmed.startsWith('authenticityToken=')) continue;
+      final raw = trimmed.substring('authenticityToken='.length);
+      if (raw.isEmpty) return null;
+      final String decoded;
+      try {
+        decoded = Uri.decodeComponent(raw);
+      } on ArgumentError {
+        return null;
+      }
+      if (decoded.isEmpty || decoded.contains('\r') || decoded.contains('\n')) {
+        return null;
+      }
+      return decoded;
+    }
+    return null;
+  }
+
   void _requireBusinessResponse(_ThereResponse response) {
     if (_requiresLogin(response)) {
       throw const ThereBookingException(
         ThereFailureKind.loginRequired,
         '图书馆预约需要登录',
       );
+    }
+    if (response.status == 403) {
+      String? message;
+      try {
+        final decoded = object(jsonDecode(response.body));
+        message = string(decoded?['warnMessage']) ??
+            string(decoded?['message']) ??
+            string(decoded?['noticeMessage']);
+      } on Object {
+        message = null;
+      }
+      if (message != null) {
+        throw ThereBookingException(ThereFailureKind.business, message);
+      }
     }
     if (response.status != 200) {
       throw const ThereBookingException(
