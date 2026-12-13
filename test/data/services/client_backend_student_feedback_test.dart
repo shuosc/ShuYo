@@ -89,7 +89,18 @@ void main() {
     expect((await client.submitStudentFeedback(token, draft)).id, 'sf_one');
     expect(
         (await client.closeStudentFeedback(token, 'sf_one')).status, 'closed');
-    await client.reportStudentPresence(token);
+    await client.reportStudentPresence(
+      token,
+      appVersion: '1.1.0',
+      appBuild: 28,
+      platform: 'android',
+    );
+    final heartbeatReq = requests
+        .singleWhere((item) => item.url.path == '/api/v1/student/presence/heartbeat');
+    expect(
+      jsonDecode(heartbeatReq.body),
+      {'appVersion': '1.1.0', 'appBuild': 28, 'platform': 'android'},
+    );
     expect(
         (await client.fetchFeedback('fb_old', 'old-lookup-token')).lookupToken,
         'old-lookup-token');

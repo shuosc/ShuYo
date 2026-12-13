@@ -100,10 +100,26 @@ class ClientBackendApiClient {
     return ClientFeedbackTicket.fromServerJson(data);
   }
 
-  Future<void> reportStudentPresence(String token) async {
+  Future<void> reportStudentPresence(
+    String token, {
+    String? appVersion,
+    int? appBuild,
+    String? platform,
+  }) async {
+    final resolvedVersion = (appVersion ?? ClientAppInfo.version).trim();
+    final resolvedBuild = appBuild ?? ClientAppInfo.buildNumber;
+    final resolvedPlatform = platform ?? _currentPlatformName();
+    final payload = <String, Object>{
+      if (resolvedVersion.isNotEmpty) 'appVersion': resolvedVersion,
+      if (resolvedBuild > 0) 'appBuild': resolvedBuild,
+      if (resolvedPlatform != null) 'platform': resolvedPlatform,
+    };
     final response = await HttpTimeout.request(
-      _httpClient.post(_uri('/api/v1/student/presence/heartbeat'),
-          headers: _studentHeaders(token)),
+      _httpClient.post(
+        _uri('/api/v1/student/presence/heartbeat'),
+        headers: _studentHeaders(token, json: payload.isNotEmpty),
+        body: payload.isNotEmpty ? jsonEncode(payload) : null,
+      ),
       message: '活跃统计请求超时',
     );
     _decode(response);
