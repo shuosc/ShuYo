@@ -51,7 +51,7 @@ enum ClientSettingsInitialSection {
 
 enum _SettingsSection {
   theme,
-  defaultAnnouncement,
+  announcementFollows,
   startupDisplay,
   webVpn,
   privacy,
@@ -189,7 +189,7 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
           onCustomBackgroundChanged: widget.onCustomBackgroundChanged,
           embedded: embedded,
         ),
-      _SettingsSection.defaultAnnouncement => _DefaultAnnouncementPage(
+      _SettingsSection.announcementFollows => _AnnouncementFollowsPage(
           settingsService: widget.settingsService,
           embedded: embedded,
         ),
@@ -333,9 +333,9 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
           ),
         if (!widget.isDemo)
           row(
-            title: '默认公告',
+            title: '公告关注',
             icon: Icons.campaign_outlined,
-            section: _SettingsSection.defaultAnnouncement,
+            section: _SettingsSection.announcementFollows,
           ),
         row(
           title: '启动显示',
@@ -447,8 +447,8 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
   }
 }
 
-class _DefaultAnnouncementPage extends StatefulWidget {
-  const _DefaultAnnouncementPage({
+class _AnnouncementFollowsPage extends StatefulWidget {
+  const _AnnouncementFollowsPage({
     required this.settingsService,
     this.embedded = false,
   });
@@ -457,36 +457,53 @@ class _DefaultAnnouncementPage extends StatefulWidget {
   final bool embedded;
 
   @override
-  State<_DefaultAnnouncementPage> createState() =>
-      _DefaultAnnouncementPageState();
+  State<_AnnouncementFollowsPage> createState() =>
+      _AnnouncementFollowsPageState();
 }
 
-class _DefaultAnnouncementPageState extends State<_DefaultAnnouncementPage> {
-  late final Future<AnnouncementSource> _initialSource =
-      widget.settingsService.loadDefaultAnnouncementSource();
-  AnnouncementSource? _selected;
+class _AnnouncementFollowsPageState extends State<_AnnouncementFollowsPage> {
+  late final _initial = Future.wait([
+    widget.settingsService.loadAnnouncementFollows(),
+    widget.settingsService.legacyAnnouncementFavorites(),
+  ]);
+  Set<String>? _selected;
   bool _saving = false;
 
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      appBar: _settingsAppBar(title: '默认公告', embedded: widget.embedded),
-      body: FutureBuilder<AnnouncementSource>(
-        future: _initialSource,
+      appBar: _settingsAppBar(title: '公告关注', embedded: widget.embedded),
+      body: FutureBuilder<List<Set<String>>>(
+        future: _initial,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return const Center(child: Text('默认公告设置加载失败'));
+            return const Center(child: Text('公告关注设置加载失败'));
           }
-          final selected = _selected ?? snapshot.data!;
+          final selected = _selected ?? snapshot.data!.first;
+          final legacy = snapshot.data!.last.difference(selected);
           return ShuYoReadablePane(
             maxWidth: ShuYoLayout.contentMaxWidth,
             child: ListView(
               padding: EdgeInsets.only(bottom: 16 + bottomInset),
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Text(
+                      '已关注 ${selected.length} 个来源。首页显示最近的公告，关注列表仅保存在本机。',
+                      style:
+                          TextStyle(color: context.shuyoColors.textSecondary)),
+                ),
+                if (legacy.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.star_border),
+                    title: Text('导入原有收藏（${legacy.length}）'),
+                    onTap:
+                        _saving ? null : () => _save({...selected, ...legacy}),
+                  ),
                 for (final group in AnnouncementSourceGroup.values) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
@@ -501,17 +518,20 @@ class _DefaultAnnouncementPageState extends State<_DefaultAnnouncementPage> {
                     ),
                   ),
                   for (final source in AnnouncementSource.inGroup(group))
-                    ListTile(
+                    CheckboxListTile(
                       title: Text(source.name),
-                      onTap: _saving ? null : () => _save(source),
-                      trailing: Icon(
-                        source == selected
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_unchecked,
-                        color: source == selected
-                            ? Theme.of(context).colorScheme.primary
-                            : null,
-                      ),
+                      value: selected.contains(source.id),
+                      onChanged: _saving
+                          ? null
+                          : (follow) {
+                              final next = {...selected};
+                              if (follow == true) {
+                                next.add(source.id);
+                              } else {
+                                next.remove(source.id);
+                              }
+                              _save(next);
+                            },
                     ),
                 ],
               ],
@@ -522,16 +542,15 @@ class _DefaultAnnouncementPageState extends State<_DefaultAnnouncementPage> {
     );
   }
 
-  Future<void> _save(AnnouncementSource source) async {
-    if (_selected == source) return;
+  Future<void> _save(Set<String> ids) async {
     setState(() => _saving = true);
     try {
-      await widget.settingsService.saveDefaultAnnouncementSource(source);
-      if (mounted) setState(() => _selected = source);
+      await widget.settingsService.saveAnnouncementFollows(ids);
+      if (mounted) setState(() => _selected = ids);
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('默认公告保存失败，请重试')),
+          const SnackBar(content: Text('公告关注保存失败，请重试')),
         );
       }
     } finally {

@@ -1575,7 +1575,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshAnnouncementSummaryQuietly() async {
-    if (_loadingAnnouncementSummary) return;
+    if (_loadingAnnouncementSummary || widget.isDemo) return;
+    await _homeLayoutReady;
+    if (!mounted ||
+        _loadingAnnouncementSummary ||
+        _homeLayout?.hiddenModules.contains(HomeModule.announcements) == true ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) {
+      return;
+    }
     _loadingAnnouncementSummary = true;
     try {
       await _announcementRepository.fetchAnnouncements();

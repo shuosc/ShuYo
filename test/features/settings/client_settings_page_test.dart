@@ -560,23 +560,29 @@ void main() {
     expect(find.text('关于 ShuYo'), findsOneWidget);
   });
 
-  testWidgets('default announcement setting saves one college source',
+  testWidgets(
+      'announcement follows persist across groups and optionally import favorites',
       (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'announcements.defaultSource': 'bksy',
+      'announcements.favoriteSources': ['lib', 'removed']
+    });
     await _pumpSettings(tester);
     expect(tester.getTopLeft(find.text('主题切换')).dy,
-        lessThan(tester.getTopLeft(find.text('默认公告')).dy));
-    expect(tester.getTopLeft(find.text('默认公告')).dy,
+        lessThan(tester.getTopLeft(find.text('公告关注')).dy));
+    expect(tester.getTopLeft(find.text('公告关注')).dy,
         lessThan(tester.getTopLeft(find.text('启动显示')).dy));
-    await tester.tap(find.text('默认公告'));
+    await tester.tap(find.text('公告关注'));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+    final settings = ClientSettingsService();
+    expect(await settings.loadAnnouncementFollows(), {'bksy'});
+    await tester.tap(find.text('导入原有收藏（1）'));
+    await tester.pumpAndSettle();
+    expect(await settings.loadAnnouncementFollows(), {'bksy', 'lib'});
     await tester.scrollUntilVisible(find.text('材料科学与工程学院'), 200);
     await tester.tap(find.text('材料科学与工程学院'));
     await tester.pumpAndSettle();
-    expect((await ClientSettingsService().loadDefaultAnnouncementSource()).id,
-        'mat');
-    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+    expect(await settings.loadAnnouncementFollows(), {'bksy', 'lib', 'mat'});
     expect(AnnouncementSource.byId('mat').name, '材料科学与工程学院');
   });
 
@@ -1018,7 +1024,7 @@ void main() {
 
       // Switch across all remaining sections instantaneously without tearing down Navigator.
       for (final sectionKey in [
-        'defaultAnnouncement',
+        'announcementFollows',
         'webVpn',
         'privacy',
         'about',

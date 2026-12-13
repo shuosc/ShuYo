@@ -62,7 +62,7 @@ class ClientSettingsService {
   static const customBackgroundKey = 'client.theme.custom_background';
   static const startupTabKey = 'client.startup.tab';
   static const demoStartupTabKey = 'demo.startup.tab';
-  static const defaultAnnouncementSourceKey = 'announcements.defaultSource';
+  static const _announcementFollowsKey = 'announcements.followedSources';
   static const homeLayoutKey = 'client.home.layout.v1';
   static const demoHomeLayoutKey = 'demo.home.layout.v1';
   static final _backgroundImageName =
@@ -144,16 +144,38 @@ class ClientSettingsService {
     }
   }
 
-  Future<AnnouncementSource> loadDefaultAnnouncementSource() async {
+  Set<String> _knownSources(Iterable<String> ids) => {
+        for (final source in AnnouncementSource.all)
+          if (ids.contains(source.id)) source.id,
+      };
+
+  Future<Set<String>> loadAnnouncementFollows() async {
     final prefs = await _preferencesLoader();
-    return AnnouncementSource.byId(
-      prefs.getString(defaultAnnouncementSourceKey),
-    );
+    final ids = prefs.getStringList(_announcementFollowsKey);
+    // An explicitly empty selection is different from a pre-upgrade install.
+    if (ids != null) return _knownSources(ids);
+    return {
+      AnnouncementSource.byId(prefs.getString('announcements.defaultSource')).id
+    };
   }
 
-  Future<void> saveDefaultAnnouncementSource(AnnouncementSource source) async {
+  Future<Set<String>> legacyAnnouncementFavorites() async {
     final prefs = await _preferencesLoader();
-    await prefs.setString(defaultAnnouncementSourceKey, source.id);
+    return _knownSources(
+        prefs.getStringList('announcements.favoriteSources') ?? const []);
+  }
+
+  Future<void> saveAnnouncementFollows(Set<String> ids) async {
+    final prefs = await _preferencesLoader();
+    try {
+      if (!await prefs.setStringList(
+          _announcementFollowsKey, _knownSources(ids).toList())) {
+        throw StateError('公告关注保存失败');
+      }
+    } on Object {
+      await prefs.reload();
+      rethrow;
+    }
   }
 
   Future<ClientNotificationSettings> loadNotificationSettings() async {

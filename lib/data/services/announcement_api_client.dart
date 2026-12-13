@@ -5,6 +5,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+import 'package:pointycastle/digests/sha256.dart';
 
 import '../../core/client_user_agent.dart';
 import '../../core/user_facing_exception.dart';
@@ -27,100 +28,100 @@ class AnnouncementApiClient {
   AnnouncementApiClient({http.Client? httpClient})
       : _httpClient = httpClient ?? IOClient(HttpClient());
 
-  static const maxPages = 3;
   static const maxItems = 30;
   static const maxAge = Duration(days: 180);
-
+  static final _digest = RegExp(r'^[a-f0-9]{64}$');
   final http.Client _httpClient;
 
-  Future<List<AnnouncementListItem>> fetchAnnouncements({
-    AnnouncementSource source = AnnouncementSource.official,
-  }) async {
-    final columns =
-        await Future.wait(List.generate(source.listUrls.length, (index) async {
-      final startUrl = source.listUrls[index];
-      final column =
-          index < source.columnNames.length ? source.columnNames[index] : '';
-      try {
-        return (
-          items: await _fetchColumn(startUrl, source, column),
-          error: null as Object?
-        );
-      } on Object catch (error) {
-        return (items: <AnnouncementListItem>[], error: error);
-      }
-    }));
-    if (columns.every((column) => column.error != null)) {
-      throw columns.first.error!;
-    }
-    final found = columns.expand((column) => column.items);
-
-    final today = DateTime.now();
-    final cutoff =
-        DateTime(today.year, today.month, today.day).subtract(maxAge);
-    final unique = <String, AnnouncementListItem>{};
-    for (final item in found) {
-      if (item.publishedAt != null && item.publishedAt!.isBefore(cutoff)) {
-        continue;
-      }
-      unique.putIfAbsent(item.url, () => item);
-    }
-    final items = unique.values.toList();
-    final sourceOrder = {
-      for (var index = 0; index < items.length; index++)
-        items[index].url: index,
-    };
-    items.sort((a, b) {
-      final left = a.publishedAt;
-      final right = b.publishedAt;
-      if (left == null) {
-        return right == null
-            ? sourceOrder[a.url]!.compareTo(sourceOrder[b.url]!)
-            : 1;
-      }
-      if (right == null) return -1;
-      final dateOrder = right.compareTo(left);
-      return dateOrder != 0
-          ? dateOrder
-          : sourceOrder[a.url]!.compareTo(sourceOrder[b.url]!);
-    });
-    return items.take(maxItems).toList(growable: false);
+  // Direct school requests are restricted to an explicitly opened article.
+  // Neither a stale index nor an HTTP redirect may turn into a list crawl.
+  Future<http.Response> _index(String name,
+      {String? version, String? etag}) async {
+    final uri = Uri.https('shuyo.work', '/announcements/v1/$name.json',
+        version == null ? null : {'v': version});
+    final request = http.Request('GET', uri)
+      ..followRedirects = false
+      ..headers['accept'] = 'application/json'
+      ..headers['cache-control'] = 'no-cache';
+    if (etag != null) request.headers['if-none-match'] = etag;
+    final response = await HttpTimeout.request(
+      _httpClient.send(request).then(http.Response.fromStream),
+      message: '公告更新超时，请稍后重试',
+    );
+    if (etag != null && response.statusCode == 304) return response;
+    _ensureSuccess(response);
+    if (response.bodyBytes.length > 256 * 1024) throw const FormatException();
+    return response;
   }
 
-  Future<List<AnnouncementListItem>> _fetchColumn(
-    String startUrl,
-    AnnouncementSource source,
-    String column,
-  ) async {
-    final found = <AnnouncementListItem>[];
-    final visited = <String>{};
-    String? pageUrl = startUrl;
-    final pageLimit = source.listUrls.length > 1 ? 2 : maxPages;
-    for (var page = 0; page < pageLimit && pageUrl != null; page++) {
-      if (!visited.add(pageUrl)) break;
-      http.Response response;
-      try {
-        response = await _getHtml(pageUrl);
-      } on Object {
-        if (found.isEmpty) rethrow;
-        break;
-      }
-      final html = _decodeHtml(response);
-      final pageItems = parseAnnouncementList(html,
-          baseUrl: pageUrl, source: source, column: column);
-      if (pageItems.isEmpty) {
-        if (found.isEmpty) {
-          throw const AnnouncementApiException('公告页面内容异常，请稍后重试');
-        }
-        break;
-      }
-      found.addAll(pageItems);
-      pageUrl = _nextPageUrl(html, baseUrl: pageUrl, source: source);
+  Future<({Map<String, String> versions, String? etag})?> fetchManifest(
+      {String? etag}) async {
+    final response = await _index('manifest', etag: etag);
+    if (response.statusCode == 304) return null;
+    final data = jsonDecode(utf8.decode(response.bodyBytes));
+    if (data is! Map || data['schema'] != 1 || data['sources'] is! Map) {
+      throw const FormatException();
     }
-    return found;
+    final versions = Map<String, String>.from(data['sources'] as Map);
+    if (!versions.values.every(_digest.hasMatch)) throw const FormatException();
+    return (versions: versions, etag: response.headers['etag']);
+  }
+
+  Future<List<AnnouncementListItem>> fetchSource(
+      AnnouncementSource source, String version) async {
+    if (!AnnouncementSource.all.contains(source) ||
+        !_digest.hasMatch(version)) {
+      throw const FormatException();
+    }
+    final response = await _index(source.id, version: version);
+    final hash = SHA256Digest()
+        .process(response.bodyBytes)
+        .map((n) => n.toRadixString(16).padLeft(2, '0'))
+        .join();
+    if (hash != version) throw const FormatException();
+    final data = jsonDecode(utf8.decode(response.bodyBytes));
+    if (data is! Map ||
+        data['sourceId'] != source.id ||
+        data['items'] is! List) {
+      throw const FormatException();
+    }
+    final rows = data['items'] as List;
+    if (rows.length > maxItems) throw const FormatException();
+    return rows.map((row) {
+      final date = row['dateText'] as String;
+      final publishedAt = date.isEmpty ? null : DateTime.parse(date);
+      final url = row['url'] as String;
+      final title = (row['title'] as String).trim();
+      if (title.isEmpty ||
+          !isArticleUrl(url) ||
+          (publishedAt != null &&
+              publishedAt.toIso8601String().split('T').first != date)) {
+        throw const FormatException();
+      }
+      return AnnouncementListItem(
+          title: title,
+          url: url,
+          sourceId: source.id,
+          column: row['column'] as String? ?? '',
+          summary: row['summary'] as String? ?? '',
+          dateText: date,
+          publishedAt: publishedAt);
+    }).toList(growable: false);
+  }
+
+  static bool isArticleUrl(String value) {
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.userInfo.isEmpty &&
+        !uri.hasPort &&
+        (uri.host.endsWith('.shu.edu.cn') ||
+            uri.host == 'shu.edu.cn' ||
+            uri.host == 'mp.weixin.qq.com');
   }
 
   Future<AnnouncementDetail> fetchDetail(AnnouncementListItem item) async {
+    if (!isArticleUrl(item.url)) throw const AnnouncementApiException('公告链接无效');
     final response = await _getHtml(item.url);
     return parseAnnouncementDetail(
       _decodeHtml(response),
@@ -129,242 +130,6 @@ class AnnouncementApiClient {
       fallbackDateText: item.dateText,
       fallbackPublishedAt: item.publishedAt,
     );
-  }
-
-  static List<AnnouncementListItem> parseAnnouncementList(
-    String html, {
-    required String baseUrl,
-    AnnouncementSource source = AnnouncementSource.official,
-    String column = '',
-  }) {
-    final document = html_parser.parse(html);
-    final rows = switch (source.format) {
-      AnnouncementListFormat.shuHome => document
-              .querySelector('.ej_main .list')
-              ?.querySelectorAll('ul > li > a') ??
-          const <dom.Element>[],
-      AnnouncementListFormat.onlyList => document
-              .querySelector('div.only-list, div.only-list1')
-              ?.querySelectorAll('li') ??
-          const <dom.Element>[],
-      AnnouncementListFormat.artList =>
-        document.querySelectorAll('table.ArtList'),
-      AnnouncementListFormat.vsbTable =>
-        document.querySelectorAll('tr[id^="line_u"]'),
-      AnnouncementListFormat.centreList => document
-              .querySelector('div.list-centre-right-down')
-              ?.querySelectorAll('li.clearfix') ??
-          const <dom.Element>[],
-      AnnouncementListFormat.rightList =>
-        document.querySelector('div.right-list')?.querySelectorAll('li') ??
-            const <dom.Element>[],
-      AnnouncementListFormat.rightListUl =>
-        document.querySelector('ul.rightList')?.querySelectorAll('li') ??
-            const <dom.Element>[],
-      AnnouncementListFormat.vsbNewList =>
-        document.querySelectorAll('li[id^="line_u"]'),
-      AnnouncementListFormat.listPage =>
-        document.querySelector('ul.listPage')?.querySelectorAll('li') ??
-            const <dom.Element>[],
-      AnnouncementListFormat.sjList => document
-              .querySelector('ul.sj-list-ul')
-              ?.querySelectorAll('li[id^="line_u"]') ??
-          const <dom.Element>[],
-      AnnouncementListFormat.bareSpanList =>
-        document.querySelectorAll('li[id^="line_u"]'),
-      AnnouncementListFormat.mbaList => document
-              .querySelector('ul.news-list')
-              ?.querySelectorAll('li.news-item') ??
-          const <dom.Element>[],
-      AnnouncementListFormat.sjcList => document
-              .querySelector('div.jjyRight.fr')
-              ?.querySelectorAll('li.clearfix') ??
-          const <dom.Element>[],
-      AnnouncementListFormat.nestedListUl =>
-        document.querySelector('ul.listUL ul.listUL')?.querySelectorAll('li') ??
-            const <dom.Element>[],
-      AnnouncementListFormat.xwLt =>
-        document.querySelector('div.xw-lt, div.tzgg')?.querySelectorAll('li') ??
-            const <dom.Element>[],
-      AnnouncementListFormat.listPageList =>
-        document.querySelector('ul.listPageList')?.querySelectorAll('li') ??
-            const <dom.Element>[],
-      AnnouncementListFormat.listRLb =>
-        document.querySelector('div.listR-lb')?.querySelectorAll('li') ??
-            const <dom.Element>[],
-      AnnouncementListFormat.filmNotice =>
-        document.querySelectorAll('div.right li.notice-item'),
-      AnnouncementListFormat.contentBoxList => document
-              .querySelector('div.content-box.fr.zsxx')
-              ?.querySelectorAll('li[id^="line_u"]') ??
-          const <dom.Element>[],
-    };
-    final items = <AnnouncementListItem>[];
-    for (final row in rows) {
-      final anchor = switch (source.format) {
-        AnnouncementListFormat.artList => row.querySelector('a.linkfont1'),
-        AnnouncementListFormat.filmNotice =>
-          row.querySelector('a.notice-title'),
-        _ => row.localName == 'a' ? row : row.querySelector('a'),
-      };
-      if (anchor == null && source.format != AnnouncementListFormat.mbaList) {
-        continue;
-      }
-      final titleNode = switch (source.format) {
-        AnnouncementListFormat.shuHome => row.querySelector('.bt'),
-        AnnouncementListFormat.artList => row.querySelector('a.linkfont1'),
-        AnnouncementListFormat.mbaList => row.querySelector('div.news-title'),
-        AnnouncementListFormat.nestedListUl => row.querySelector('.whitespace'),
-        AnnouncementListFormat.xwLt => row.querySelector('h3'),
-        AnnouncementListFormat.listPageList => anchor?.querySelector('p'),
-        _ => anchor,
-      };
-      final dateNode = switch (source.format) {
-        AnnouncementListFormat.shuHome => row.querySelector('.sj'),
-        AnnouncementListFormat.artList => row.querySelector('span.linkfont1'),
-        AnnouncementListFormat.vsbTable => _secondTableCell(row),
-        AnnouncementListFormat.centreList =>
-          row.querySelector('p.list-centre-right-down-p'),
-        AnnouncementListFormat.rightList ||
-        AnnouncementListFormat.rightListUl ||
-        AnnouncementListFormat.listPage ||
-        AnnouncementListFormat.bareSpanList =>
-          row.querySelector('span'),
-        AnnouncementListFormat.vsbNewList => row.querySelector('i'),
-        AnnouncementListFormat.sjList => row.querySelector('p'),
-        AnnouncementListFormat.mbaList => row.querySelector('div.date-box'),
-        AnnouncementListFormat.sjcList => row.querySelector('span.fr'),
-        AnnouncementListFormat.nestedListUl => row.querySelector('.day'),
-        AnnouncementListFormat.xwLt => row.querySelector('.xw-date, .tz-d'),
-        AnnouncementListFormat.listPageList => row.querySelector('div'),
-        AnnouncementListFormat.listRLb => row.querySelector('i'),
-        AnnouncementListFormat.filmNotice ||
-        AnnouncementListFormat.contentBoxList =>
-          null,
-        AnnouncementListFormat.onlyList => null,
-      };
-      final rawDate = switch (source.format) {
-        AnnouncementListFormat.mbaList => _mbaDate(row),
-        AnnouncementListFormat.xwLt => _xwLtDate(row),
-        _ => _cleanText(dateNode?.text),
-      };
-      var title = _cleanText(titleNode?.text);
-      if (rawDate.isNotEmpty &&
-          title.endsWith(rawDate) &&
-          (source.format == AnnouncementListFormat.sjList ||
-              source.format == AnnouncementListFormat.rightListUl ||
-              source.format == AnnouncementListFormat.vsbNewList ||
-              source.format == AnnouncementListFormat.bareSpanList)) {
-        title = title.substring(0, title.length - rawDate.length).trim();
-      }
-      final href = source.format == AnnouncementListFormat.mbaList
-          ? RegExp(r'''window\.open\(["']([^"']+)["']''')
-                  .firstMatch(row.attributes['onclick'] ?? '')
-                  ?.group(1) ??
-              ''
-          : anchor?.attributes['href'] ?? '';
-      final url = _resolveUrl(baseUrl, href);
-      if (title.isEmpty || url.isEmpty) continue;
-      final dateInput = rawDate.isNotEmpty
-          ? rawDate
-          : source.format == AnnouncementListFormat.filmNotice ||
-                  source.format == AnnouncementListFormat.contentBoxList
-              ? ''
-              : row.text;
-      final publishedAt = _parseDate(dateInput);
-      items.add(AnnouncementListItem(
-        title: title,
-        url: url,
-        summary: switch (source.format) {
-          AnnouncementListFormat.shuHome =>
-            _cleanText(row.querySelector('.zy')?.text),
-          AnnouncementListFormat.xwLt =>
-            _cleanText(row.querySelector('.xw-tx p, .tz-tx p')?.text),
-          AnnouncementListFormat.listPageList =>
-            _cleanText(anchor?.querySelector('span')?.text),
-          AnnouncementListFormat.filmNotice =>
-            _cleanText(row.querySelector('.notice-content')?.text),
-          _ => '',
-        },
-        dateText: publishedAt == null
-            ? rawDate
-            : '${publishedAt.year.toString().padLeft(4, '0')}-'
-                '${publishedAt.month.toString().padLeft(2, '0')}-'
-                '${publishedAt.day.toString().padLeft(2, '0')}',
-        publishedAt: publishedAt,
-        sourceId: source.id,
-        column: column,
-      ));
-    }
-    return items;
-  }
-
-  static String? _nextPageUrl(
-    String html, {
-    required String baseUrl,
-    required AnnouncementSource source,
-  }) {
-    final document = html_parser.parse(html);
-    final selector = switch (source.format) {
-      AnnouncementListFormat.shuHome => 'span.p_pages a',
-      AnnouncementListFormat.onlyList => 'div.fanye a',
-      AnnouncementListFormat.artList => 'a.Next',
-      AnnouncementListFormat.vsbTable => 'span.p_next a',
-      AnnouncementListFormat.centreList => 'a.Next',
-      AnnouncementListFormat.rightList => 'div.right-list a',
-      AnnouncementListFormat.rightListUl ||
-      AnnouncementListFormat.listPage =>
-        'span.p_pages a',
-      AnnouncementListFormat.vsbNewList ||
-      AnnouncementListFormat.sjList ||
-      AnnouncementListFormat.bareSpanList ||
-      AnnouncementListFormat.mbaList ||
-      AnnouncementListFormat.sjcList =>
-        'a.Next',
-      AnnouncementListFormat.nestedListUl ||
-      AnnouncementListFormat.listPageList ||
-      AnnouncementListFormat.listRLb ||
-      AnnouncementListFormat.contentBoxList =>
-        'a.Next',
-      AnnouncementListFormat.xwLt => 'span.p_pages a',
-      AnnouncementListFormat.filmNotice => 'span.p_next a',
-    };
-    final links = document.querySelectorAll(selector);
-    for (final link in links) {
-      if (_cleanText(link.text) != '下页' && _cleanText(link.text) != '下一页') {
-        continue;
-      }
-      final next = _resolveUrl(baseUrl, link.attributes['href'] ?? '');
-      if (next.isNotEmpty &&
-          next != baseUrl &&
-          Uri.parse(next).host == Uri.parse(source.listUrl).host) {
-        return next;
-      }
-    }
-    return null;
-  }
-
-  static dom.Element? _secondTableCell(dom.Element row) {
-    final cells = row.querySelectorAll('td');
-    return cells.length > 1 ? cells[1] : null;
-  }
-
-  static String _mbaDate(dom.Element row) {
-    final day = _cleanText(row.querySelector('.date-day')?.text);
-    final yearMonth = _cleanText(row.querySelector('.date-ym')?.text);
-    if (day.isNotEmpty && yearMonth.isNotEmpty) {
-      return '$yearMonth-$day';
-    }
-    return _cleanText(row.querySelector('div.date-box')?.text);
-  }
-
-  static String _xwLtDate(dom.Element row) {
-    final box = row.querySelector('.xw-date, .tz-d');
-    final day = _cleanText(box?.querySelector('b')?.text);
-    final yearMonth = _cleanText(box?.querySelector('span')?.text);
-    return day.isNotEmpty && yearMonth.isNotEmpty
-        ? '$yearMonth-$day'
-        : _cleanText(box?.text);
   }
 
   Future<http.Response> _getHtml(String url) async {

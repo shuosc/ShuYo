@@ -52,64 +52,61 @@ class AnnouncementsPage extends StatefulWidget {
 }
 
 class _AnnouncementsPageState extends State<AnnouncementsPage> {
-  Future<_LoadedAnnouncementList>? _future;
   AnnouncementSource? _source;
   AnnouncementListItem? _selectedItem;
+  Set<String> _follows = {};
+  AnnouncementFeed? _feed;
+  Object? _error;
+  int _generation = 0;
 
   @override
   void initState() {
     super.initState();
-    _initialize();
+    unawaited(_load());
   }
 
-  Future<void> _initialize() async {
-    AnnouncementSource source;
+  Future<void> _load({bool force = false}) async {
+    final generation = ++_generation;
+    final source = _source;
+    bool current() => mounted && _generation == generation;
     try {
-      source = await widget.repository.defaultSource();
-    } on Object {
-      source = AnnouncementSource.official;
+      final ids = await widget.repository.followedSourceIds();
+      if (!current()) return;
+      setState(() => _follows = ids);
+      if (_feed == null) {
+        final cached =
+            await widget.repository.loadCachedAnnouncements(source: source);
+        if (!current()) return;
+        if (cached.isNotEmpty) setState(() => _feed = AnnouncementFeed(cached));
+      }
+      final feed = await widget.repository
+          .fetchAnnouncements(source: source, forceRefresh: force);
+      if (!current()) return;
+      setState(() {
+        _feed = feed;
+        _error = null;
+      });
+    } on Object catch (error) {
+      if (current()) setState(() => _error = error);
     }
-    if (!mounted) return;
+  }
+
+  void _select(AnnouncementSource? source) {
     setState(() {
       _source = source;
-      _future = _loadList(source);
+      _selectedItem = null;
+      _feed = null;
+      _error = null;
     });
+    unawaited(_load());
   }
 
-  Future<_LoadedAnnouncementList> _loadList(
-    AnnouncementSource source, {
-    bool forceRefresh = false,
-  }) async {
-    final media = MediaQuery.maybeOf(context);
-    final firstScreenHeight = media == null
-        ? 740.0
-        : media.size.height -
-            media.padding.top -
-            media.padding.bottom -
-            kToolbarHeight -
-            8;
-    final items = await widget.repository.fetchAnnouncements(
-      source: source,
-      forceRefresh: forceRefresh,
-    );
-    final firstScreenCount =
-        (firstScreenHeight / 148).ceil().clamp(0, items.length);
-    final firstItems = items.take(firstScreenCount).toList();
-    final previews = await Future.wait(
-      firstItems.map(widget.repository.loadPreview),
-    );
-    return _LoadedAnnouncementList(items, {
-      for (var index = 0; index < firstItems.length; index++)
-        firstItems[index].url: previews[index],
-    });
-  }
+  Future<void> _refresh() => _load(force: true);
 
   @override
   Widget build(BuildContext context) {
     final split = ShuYoMasterDetailLayout.canSplit(context, breakpoint: 820);
-    final title = _source == null || _source == AnnouncementSource.official
-        ? '通知公告'
-        : _source!.name;
+    final title = _source?.name ?? '通知公告';
     return Scaffold(
       appBar: split
           ? null
@@ -119,50 +116,46 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
                 if (!widget.isDemo)
                   IconButton(
                     tooltip: '选择公告来源',
-                    onPressed: _source == null ? null : _chooseSource,
+                    onPressed: _chooseSource,
                     icon: const Icon(Icons.format_list_bulleted),
                   ),
               ],
             ),
-      body: !split && _future == null
-          ? const _AnnouncementLoadingState()
-          : ShuYoMasterDetailLayout(
-              key: const ValueKey('announcements-split-layout'),
-              breakpoint: 820,
-              masterMinWidth: 320,
-              masterMaxWidth: 380,
-              master: split
-                  ? SafeArea(
-                      bottom: false,
-                      right: false,
-                      child: Column(
-                        children: [
-                          _buildSplitMasterHeader(context, title),
-                          Expanded(
-                            child: _future == null
-                                ? const _AnnouncementLoadingState()
-                                : _buildList(split: true),
-                          ),
-                        ],
-                      ),
-                    )
-                  : _buildList(split: false),
-              detail: _selectedItem == null
-                  ? const SafeArea(
-                      bottom: false,
-                      left: false,
-                      child: ShuYoSplitEmptyState(
-                        icon: Icons.campaign_outlined,
-                        title: '选择一条公告阅读',
-                        subtitle: '在左侧列表点选通知即可在此处查看正文与附件',
-                      ),
-                    )
-                  : AnnouncementDetailPage(
-                      repository: widget.repository,
-                      item: _selectedItem!,
-                      embedded: true,
+      body: ShuYoMasterDetailLayout(
+        key: const ValueKey('announcements-split-layout'),
+        breakpoint: 820,
+        masterMinWidth: 320,
+        masterMaxWidth: 380,
+        master: split
+            ? SafeArea(
+                bottom: false,
+                right: false,
+                child: Column(
+                  children: [
+                    _buildSplitMasterHeader(context, title),
+                    Expanded(
+                      child: _buildList(split: true),
                     ),
-            ),
+                  ],
+                ),
+              )
+            : _buildList(split: false),
+        detail: _selectedItem == null
+            ? const SafeArea(
+                bottom: false,
+                left: false,
+                child: ShuYoSplitEmptyState(
+                  icon: Icons.campaign_outlined,
+                  title: '选择一条公告阅读',
+                  subtitle: '在左侧列表点选通知即可在此处查看正文与附件',
+                ),
+              )
+            : AnnouncementDetailPage(
+                repository: widget.repository,
+                item: _selectedItem!,
+                embedded: true,
+              ),
+      ),
     );
   }
 
@@ -192,7 +185,7 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
           if (!widget.isDemo)
             IconButton(
               tooltip: '选择公告来源',
-              onPressed: _source == null ? null : _chooseSource,
+              onPressed: _chooseSource,
               icon: const Icon(Icons.format_list_bulleted),
             ),
           const SizedBox(width: 4),
@@ -202,92 +195,110 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
   }
 
   Widget _buildList({required bool split}) {
+    final feed = _feed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!widget.isDemo && (_follows.isNotEmpty || _source != null))
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Row(children: [
+              _filter(null),
+              for (final source in AnnouncementSource.all)
+                if (_follows.contains(source.id) || source == _source)
+                  Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: _filter(source)),
+            ]),
+          ),
+        if (feed != null &&
+            feed.items.isNotEmpty &&
+            (feed.incomplete || _error != null))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+            child: Text('部分公告暂未更新，下拉重试',
+                style: TextStyle(
+                    color: context.shuyoColors.textTertiary, fontSize: 13)),
+          ),
+        Expanded(child: _content(feed, split)),
+      ],
+    );
+  }
+
+  Widget _filter(AnnouncementSource? source) => ChoiceChip(
+        label: Text(source?.name ?? '我的关注'),
+        showCheckmark: false,
+        selected: source == _source,
+        onSelected: (_) {
+          if (source != _source) _select(source);
+        },
+      );
+
+  Widget _content(AnnouncementFeed? feed, bool split) {
+    if (feed == null) {
+      if (_error == null) return const _AnnouncementLoadingState();
+      return _AnnouncementErrorState(
+          message: _friendlyError(_error!), onRetry: _refresh);
+    }
+    if (_source == null && _follows.isEmpty && !widget.isDemo) {
+      return EmptyState(
+          icon: Icons.star_border,
+          title: '还没有关注公告来源',
+          message: '点击来源旁的星标，关注学校或学院的公告',
+          action: TextButton(
+              onPressed: _chooseSource, child: const Text('查看全部来源')));
+    }
+    final items = feed.items;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return FutureBuilder<_LoadedAnnouncementList>(
-      future: _future,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const _AnnouncementLoadingState();
-        }
-        if (snapshot.hasError) {
-          return _AnnouncementErrorState(
-            message: _friendlyError(snapshot.error!),
-            onRetry: _refresh,
-          );
-        }
-        final loaded = snapshot.data!;
-        final items = loaded.items;
-        if (items.isEmpty) {
-          return RefreshIndicator(
-            onRefresh: _refresh,
-            child: ListView(
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: items.isEmpty
+          ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.only(bottom: bottomInset),
-              children: const [
-                SizedBox(height: 96),
+              children: [
+                const SizedBox(height: 72),
                 EmptyState(
                   icon: Icons.campaign_outlined,
-                  title: '暂无公告',
-                  message: '该来源近半年暂无通知公告',
-                ),
+                  title: feed.incomplete ? '公告暂未更新' : '暂无公告',
+                  message: feed.incomplete ? '请稍后下拉刷新' : '近半年暂无通知公告',
+                )
               ],
+            )
+          : ListView.separated(
+              key: ValueKey(_source?.id ?? 'following'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(0, 4, 0, 24 + bottomInset),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return _AnnouncementTile(
+                  key: ValueKey(item.url),
+                  index: index,
+                  item: item,
+                  showSource: !widget.isDemo && _source == null,
+                  split: split,
+                  selected: split && _selectedItem?.url == item.url,
+                  onTap: () => _openDetail(item),
+                );
+              },
+              separatorBuilder: (context, index) =>
+                  CustomBackgroundScope.maybeOf(context) != null
+                      ? const SizedBox.shrink()
+                      : Divider(height: 1, color: context.shuyoColors.border),
+              itemCount: items.length,
             ),
-          );
-        }
-        return RefreshIndicator(
-          onRefresh: _refresh,
-          child: ListView.separated(
-            physics: const AlwaysScrollableScrollPhysics(),
-            scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-            padding: EdgeInsets.fromLTRB(0, 8, 0, 24 + bottomInset),
-            itemBuilder: (context, index) {
-              final item = items[index];
-              final selected = _selectedItem?.url == item.url && split;
-              return _AnnouncementTile(
-                key: ValueKey(item.url),
-                index: index,
-                item: item,
-                repository: widget.repository,
-                initialPreviewReady:
-                    loaded.initialPreviews.containsKey(item.url),
-                initialPreview: loaded.initialPreviews[item.url],
-                split: split,
-                selected: selected,
-                onTap: () => _openDetail(item),
-              );
-            },
-            separatorBuilder: (context, index) {
-              if (CustomBackgroundScope.maybeOf(context) != null) {
-                return const SizedBox.shrink();
-              }
-              return Divider(height: 1, color: context.shuyoColors.border);
-            },
-            itemCount: items.length,
-          ),
-        );
-      },
     );
   }
 
   Future<void> _chooseSource() async {
-    Set<String> favorites;
     AnnouncementMenuExpansion expansion;
     try {
-      final settings = await Future.wait<Object>([
-        widget.repository.favoriteSourceIds(),
-        widget.repository.menuExpansion(),
-      ]);
-      favorites = settings[0] as Set<String>;
-      expansion = settings[1] as AnnouncementMenuExpansion;
+      expansion = await widget.repository.menuExpansion();
     } on Object {
-      favorites = <String>{};
-      expansion = (
-        favorites: true,
-        campus: true,
-        college: false,
-      );
+      expansion = (favorites: true, campus: true, college: false);
     }
-    if (!mounted || _source == null) return;
+    if (!mounted) return;
+    Future<Set<String>>? change;
     final split = ShuYoMasterDetailLayout.canSplit(context, breakpoint: 820);
     final choice = await showGeneralDialog<AnnouncementSource>(
       context: context,
@@ -324,10 +335,11 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
                   ? EdgeInsets.only(top: kToolbarHeight + 8, left: splitLeft)
                   : const EdgeInsets.only(top: kToolbarHeight + 8, right: 12),
               child: _AnnouncementSourceMenu(
-                selected: _source!,
-                initialFavorites: favorites,
+                selected: _source,
+                initialFavorites: _follows,
                 initialExpansion: expansion,
-                onToggleFavorite: widget.repository.toggleFavoriteSource,
+                onToggleFavorite: (source) =>
+                    change = widget.repository.toggleFollow(source),
                 onExpansionChanged: widget.repository.saveMenuExpansion,
                 onSelect: (source) => Navigator.of(menuContext).pop(source),
               ),
@@ -336,22 +348,14 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
         );
       },
     );
-    if (!mounted || choice == null) return;
-    setState(() {
-      _source = choice;
-      _selectedItem = null;
-      _future = _loadList(choice);
-    });
-  }
-
-  Future<void> _refresh() async {
-    final source = _source;
-    if (source == null) return;
-    final future = _loadList(source, forceRefresh: true);
-    setState(() {
-      _future = future;
-    });
-    await future;
+    // Commit stars immediately but synchronize only once when the menu closes.
+    if (change != null) {
+      try {
+        await change;
+      } on Object {/* Reported by the menu. */}
+    }
+    if (!mounted || (choice == null && change == null)) return;
+    _select(choice ?? _source);
   }
 
   void _openDetail(AnnouncementListItem item) {
@@ -377,13 +381,6 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
   }
 }
 
-class _LoadedAnnouncementList {
-  const _LoadedAnnouncementList(this.items, this.initialPreviews);
-
-  final List<AnnouncementListItem> items;
-  final Map<String, String?> initialPreviews;
-}
-
 class _AnnouncementSourceMenu extends StatefulWidget {
   const _AnnouncementSourceMenu({
     required this.selected,
@@ -394,7 +391,7 @@ class _AnnouncementSourceMenu extends StatefulWidget {
     required this.onSelect,
   });
 
-  final AnnouncementSource selected;
+  final AnnouncementSource? selected;
   final Set<String> initialFavorites;
   final AnnouncementMenuExpansion initialExpansion;
   final Future<Set<String>> Function(AnnouncementSource) onToggleFavorite;
@@ -450,13 +447,13 @@ class _AnnouncementSourceMenuState extends State<_AnnouncementSourceMenu> {
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(vertical: 8),
               children: [
-                _sectionHeader('收藏', _favoritesExpanded,
+                _sectionHeader('已关注', _favoritesExpanded,
                     () => _toggleSection(AnnouncementMenuSection.favorites)),
                 if (_favoritesExpanded)
                   if (favoriteSources.isEmpty)
                     const ListTile(
                       contentPadding: EdgeInsets.only(left: 16, right: 12),
-                      title: Text('暂无收藏'),
+                      title: Text('暂无关注'),
                     )
                   else
                     for (final source in favoriteSources) _sourceRow(source),
@@ -517,7 +514,7 @@ class _AnnouncementSourceMenuState extends State<_AnnouncementSourceMenu> {
         overflow: TextOverflow.ellipsis,
       ),
       selected: widget.selected == source,
-      onTap: () => widget.onSelect(source),
+      onTap: _saving ? null : () => widget.onSelect(source),
       trailing: IconButton(
         iconSize: 22,
         padding: EdgeInsets.zero,
@@ -528,7 +525,7 @@ class _AnnouncementSourceMenuState extends State<_AnnouncementSourceMenu> {
           shape: const CircleBorder(),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        tooltip: favorite ? '取消收藏${source.name}' : '收藏${source.name}',
+        tooltip: favorite ? '取消关注${source.name}' : '关注${source.name}',
         icon: Icon(
           favorite ? Icons.star : Icons.star_border,
           color: favorite ? Theme.of(context).colorScheme.primary : null,
@@ -546,7 +543,7 @@ class _AnnouncementSourceMenuState extends State<_AnnouncementSourceMenu> {
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('收藏保存失败，请重试')),
+          const SnackBar(content: Text('关注保存失败，请重试')),
         );
       }
     } finally {
@@ -974,9 +971,7 @@ class _AnnouncementTile extends StatefulWidget {
     super.key,
     required this.index,
     required this.item,
-    required this.repository,
-    required this.initialPreviewReady,
-    required this.initialPreview,
+    required this.showSource,
     required this.onTap,
     this.split = false,
     this.selected = false,
@@ -984,9 +979,7 @@ class _AnnouncementTile extends StatefulWidget {
 
   final int index;
   final AnnouncementListItem item;
-  final AnnouncementRepository repository;
-  final bool initialPreviewReady;
-  final String? initialPreview;
+  final bool showSource;
   final VoidCallback onTap;
   final bool split;
   final bool selected;
@@ -999,10 +992,6 @@ class _AnnouncementTileState extends State<_AnnouncementTile>
     with SingleTickerProviderStateMixin {
   late final AnimationController _entrance;
   Timer? _entranceTimer;
-  int _previewGeneration = 0;
-  late bool _previewReady;
-  String? _resolvedPreview;
-
   @override
   void initState() {
     super.initState();
@@ -1010,53 +999,6 @@ class _AnnouncementTileState extends State<_AnnouncementTile>
       vsync: this,
       duration: const Duration(milliseconds: 280),
     );
-    _loadPreview();
-  }
-
-  @override
-  void didUpdateWidget(covariant _AnnouncementTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.url != widget.item.url ||
-        oldWidget.item.sourceId != widget.item.sourceId ||
-        oldWidget.item.summary != widget.item.summary ||
-        oldWidget.initialPreviewReady != widget.initialPreviewReady ||
-        oldWidget.initialPreview != widget.initialPreview ||
-        oldWidget.repository != widget.repository) {
-      _loadPreview();
-    }
-  }
-
-  void _loadPreview() {
-    final generation = ++_previewGeneration;
-    _entranceTimer?.cancel();
-    _entrance.reset();
-    _previewReady =
-        widget.initialPreviewReady || widget.item.summary.isNotEmpty;
-    _resolvedPreview = widget.item.summary.isNotEmpty
-        ? widget.item.summary
-        : widget.initialPreview;
-    if (_previewReady) {
-      _startEntrance();
-      return;
-    }
-    widget.repository.loadPreview(widget.item).then(
-      (preview) {
-        if (!mounted || generation != _previewGeneration) return;
-        setState(() {
-          _previewReady = true;
-          _resolvedPreview = preview;
-        });
-        _startEntrance();
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        if (!mounted || generation != _previewGeneration) return;
-        setState(() => _previewReady = true);
-        _startEntrance();
-      },
-    );
-  }
-
-  void _startEntrance() {
     _entranceTimer = Timer(
       Duration(milliseconds: (widget.index % 6) * 55),
       () {
@@ -1074,18 +1016,6 @@ class _AnnouncementTileState extends State<_AnnouncementTile>
 
   @override
   Widget build(BuildContext context) {
-    if (!_previewReady) {
-      return const SizedBox(
-        height: 148,
-        child: Center(
-          child: SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
     return SlideTransition(
       position: Tween<Offset>(
         begin: const Offset(0.12, 0),
@@ -1096,15 +1026,16 @@ class _AnnouncementTileState extends State<_AnnouncementTile>
       )),
       child: FadeTransition(
         opacity: _entrance,
-        child: _tile(_resolvedPreview),
+        child: _tile(widget.item.summary),
       ),
     );
   }
 
-  Widget _tile(String? preview) {
+  Widget _tile(String preview) {
     final item = widget.item;
     final colors = context.shuyoColors;
     final metadata = [
+      if (widget.showSource) AnnouncementSource.byId(item.sourceId).name,
       if (item.column.isNotEmpty) item.column,
       if (item.dateText.isNotEmpty) item.dateText,
     ].join(' · ');
@@ -1127,7 +1058,7 @@ class _AnnouncementTileState extends State<_AnnouncementTile>
         focusColor: widget.split ? Colors.transparent : null,
         onTap: widget.onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 148),
+          constraints: const BoxConstraints(minHeight: 84),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
             child: Row(
@@ -1148,7 +1079,7 @@ class _AnnouncementTileState extends State<_AnnouncementTile>
                           weight: FontWeight.w500,
                         ),
                       ),
-                      if (preview != null && preview.isNotEmpty)
+                      if (preview.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 7),
                           child: Text(
