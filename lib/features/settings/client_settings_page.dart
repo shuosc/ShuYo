@@ -14,7 +14,6 @@ import '../../core/app_tab.dart';
 import '../../core/campus_system.dart';
 import '../../core/client_update_policy.dart';
 import '../../core/user_facing_exception.dart';
-import '../../data/models/announcement_source.dart';
 import '../../data/models/client_backend.dart';
 import '../../data/models/home_layout.dart';
 import '../../data/repositories/client_backend_repository.dart';
@@ -51,7 +50,6 @@ enum ClientSettingsInitialSection {
 
 enum _SettingsSection {
   theme,
-  announcementFollows,
   startupDisplay,
   webVpn,
   privacy,
@@ -187,10 +185,6 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
           onFollowSystemThemeChanged: widget.onFollowSystemThemeChanged,
           customBackground: widget.customBackground,
           onCustomBackgroundChanged: widget.onCustomBackgroundChanged,
-          embedded: embedded,
-        ),
-      _SettingsSection.announcementFollows => _AnnouncementFollowsPage(
-          settingsService: widget.settingsService,
           embedded: embedded,
         ),
       _SettingsSection.startupDisplay => _StartupDisplayPage(
@@ -331,12 +325,6 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
             itemKey: const ValueKey('settings-split-item-homeLayout'),
             onTap: () => _openHomeLayout(context),
           ),
-        if (!widget.isDemo)
-          row(
-            title: '公告关注',
-            icon: Icons.campaign_outlined,
-            section: _SettingsSection.announcementFollows,
-          ),
         row(
           title: '启动显示',
           icon: Icons.launch_outlined,
@@ -443,118 +431,6 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
     if (confirmed) {
       await widget.onExitDemo?.call();
       if (context.mounted) Navigator.of(context).pop();
-    }
-  }
-}
-
-class _AnnouncementFollowsPage extends StatefulWidget {
-  const _AnnouncementFollowsPage({
-    required this.settingsService,
-    this.embedded = false,
-  });
-
-  final ClientSettingsService settingsService;
-  final bool embedded;
-
-  @override
-  State<_AnnouncementFollowsPage> createState() =>
-      _AnnouncementFollowsPageState();
-}
-
-class _AnnouncementFollowsPageState extends State<_AnnouncementFollowsPage> {
-  late final _initial = Future.wait([
-    widget.settingsService.loadAnnouncementFollows(),
-    widget.settingsService.legacyAnnouncementFavorites(),
-  ]);
-  Set<String>? _selected;
-  bool _saving = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return Scaffold(
-      appBar: _settingsAppBar(title: '公告关注', embedded: widget.embedded),
-      body: FutureBuilder<List<Set<String>>>(
-        future: _initial,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return const Center(child: Text('公告关注设置加载失败'));
-          }
-          final selected = _selected ?? snapshot.data!.first;
-          final legacy = snapshot.data!.last.difference(selected);
-          return ShuYoReadablePane(
-            maxWidth: ShuYoLayout.contentMaxWidth,
-            child: ListView(
-              padding: EdgeInsets.only(bottom: 16 + bottomInset),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Text(
-                      '已关注 ${selected.length} 个来源。首页显示最近的公告，关注列表仅保存在本机。',
-                      style:
-                          TextStyle(color: context.shuyoColors.textSecondary)),
-                ),
-                if (legacy.isNotEmpty)
-                  ListTile(
-                    leading: const Icon(Icons.star_border),
-                    title: Text('导入原有收藏（${legacy.length}）'),
-                    onTap:
-                        _saving ? null : () => _save({...selected, ...legacy}),
-                  ),
-                for (final group in AnnouncementSourceGroup.values) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                    child: Text(
-                      group == AnnouncementSourceGroup.campus
-                          ? '校级与公共服务'
-                          : '学院与培养单位',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  for (final source in AnnouncementSource.inGroup(group))
-                    CheckboxListTile(
-                      title: Text(source.name),
-                      value: selected.contains(source.id),
-                      onChanged: _saving
-                          ? null
-                          : (follow) {
-                              final next = {...selected};
-                              if (follow == true) {
-                                next.add(source.id);
-                              } else {
-                                next.remove(source.id);
-                              }
-                              _save(next);
-                            },
-                    ),
-                ],
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _save(Set<String> ids) async {
-    setState(() => _saving = true);
-    try {
-      await widget.settingsService.saveAnnouncementFollows(ids);
-      if (mounted) setState(() => _selected = ids);
-    } on Object {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('公告关注保存失败，请重试')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 }

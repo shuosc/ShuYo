@@ -206,7 +206,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final ValueNotifier<bool> _scheduleBackgroundSyncing = ValueNotifier(false);
   final ValueNotifier<bool> _progressBackgroundSyncing = ValueNotifier(false);
   bool _loadingScheduleSummary = false;
-  bool _loadingAnnouncementSummary = false;
+  CampusSystem? _refreshingAnnouncementSystem;
   bool _checkingClientBackendPrompts = false;
   bool _hasPendingStartupModalPrompts = false;
   bool _refreshingWebVpnStatus = false;
@@ -368,7 +368,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             items: demo.announcements,
             details: demo.announcementDetails,
           )
-        : AnnouncementRepository();
+        : AnnouncementRepository(campusSystem: widget.campusSystem);
     _classroomRepository = widget.classroomRepository ??
         (widget.isDemo && demo != null
             ? DemoClassroomRepository(
@@ -466,6 +466,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _academicStudentId = null;
       _nickname = null;
       _scheduleSummaryText = '正在读取课表…';
+      _announcementRepository.campusSystem = widget.campusSystem;
+      _announcementSummaryText = '正在读取通知公告…';
+      unawaited(_loadAnnouncementSummaryFromCache());
+      unawaited(_refreshAnnouncementSummaryQuietly());
     }
     if (widget.academicLoginSignal != oldWidget.academicLoginSignal) {
       if (_isGraduate) {
@@ -873,10 +877,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _updateHomeLayout(HomeLayout layout) async {
     await _clientSettingsService.saveHomeLayout(layout, isDemo: widget.isDemo);
     if (mounted) {
+      final wasHidden =
+          _homeLayout?.hiddenModules.contains(HomeModule.announcements) == true;
       setState(() {
         _homeLayout = layout;
         _homeLayoutLoaded = true;
       });
+      if (wasHidden &&
+          !layout.hiddenModules.contains(HomeModule.announcements)) {
+        unawaited(_refreshAnnouncementSummaryQuietly());
+      }
     }
   }
 
@@ -1555,11 +1565,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _loadAnnouncementSummaryFromCache() async {
+    final system = widget.campusSystem;
+    String text;
     try {
-      final summary = await _announcementRepository.homeSummary();
-      if (mounted) setState(() => _announcementSummaryText = summary.text);
+      text = (await _announcementRepository.homeSummary()).text;
     } on Object {
-      if (mounted) setState(() => _announcementSummaryText = '点击查看通知公告');
+      text = '点击查看通知公告';
+    }
+    if (mounted &&
+        system == widget.campusSystem &&
+        text != _announcementSummaryText) {
+      setState(() => _announcementSummaryText = text);
     }
   }
 
@@ -1575,27 +1591,32 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshAnnouncementSummaryQuietly() async {
-    if (_loadingAnnouncementSummary || widget.isDemo) return;
+    if (widget.isDemo) return;
+    final system = widget.campusSystem;
     await _homeLayoutReady;
     if (!mounted ||
-        _loadingAnnouncementSummary ||
+        widget.campusSystem != system ||
+        _refreshingAnnouncementSystem == system ||
         _homeLayout?.hiddenModules.contains(HomeModule.announcements) == true ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) {
       return;
     }
-    _loadingAnnouncementSummary = true;
+    _refreshingAnnouncementSystem = system;
     try {
       await _announcementRepository.fetchAnnouncements();
-      if (mounted) {
-        final summary = await _announcementRepository.homeSummary();
-        if (mounted) setState(() => _announcementSummaryText = summary.text);
+      if (mounted && system == widget.campusSystem) {
+        await _loadAnnouncementSummaryFromCache();
       }
     } on Object {
-      if (mounted && _announcementSummaryText == '正在读取通知公告…') {
+      if (mounted &&
+          system == widget.campusSystem &&
+          _announcementSummaryText == '正在读取通知公告…') {
         setState(() => _announcementSummaryText = '点击查看通知公告');
       }
     } finally {
-      _loadingAnnouncementSummary = false;
+      if (_refreshingAnnouncementSystem == system) {
+        _refreshingAnnouncementSystem = null;
+      }
     }
   }
 
@@ -2449,10 +2470,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (mounted) {
-      unawaited(_loadAnnouncementSummaryFromCache());
-      unawaited(_refreshAnnouncementSummaryQuietly());
-    }
   }
 
   Future<void> _changeStartupTab(AppTab tab) async {

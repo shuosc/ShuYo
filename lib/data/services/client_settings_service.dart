@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_tab.dart';
+import '../../core/campus_system.dart';
 import '../models/announcement_source.dart';
 import '../models/home_layout.dart';
 import '../../shared/theme/custom_background.dart';
@@ -62,7 +63,6 @@ class ClientSettingsService {
   static const customBackgroundKey = 'client.theme.custom_background';
   static const startupTabKey = 'client.startup.tab';
   static const demoStartupTabKey = 'demo.startup.tab';
-  static const _announcementFollowsKey = 'announcements.followedSources';
   static const homeLayoutKey = 'client.home.layout.v1';
   static const demoHomeLayoutKey = 'demo.home.layout.v1';
   static final _backgroundImageName =
@@ -149,27 +149,33 @@ class ClientSettingsService {
           if (ids.contains(source.id)) source.id,
       };
 
-  Future<Set<String>> loadAnnouncementFollows() async {
+  String _announcementFollowsKey(CampusSystem system) => switch (system) {
+        CampusSystem.undergraduate => 'announcements.followedSources',
+        CampusSystem.graduate => 'announcements.followedSources.graduate',
+      };
+
+  Future<Set<String>> loadAnnouncementFollows(CampusSystem system) async {
     final prefs = await _preferencesLoader();
-    final ids = prefs.getStringList(_announcementFollowsKey);
-    // An explicitly empty selection is different from a pre-upgrade install.
+    final ids = prefs.getStringList(_announcementFollowsKey(system));
+    // Defaults are virtual: a login must never overwrite a user's selection,
+    // including when they have explicitly unfollowed every source.
     if (ids != null) return _knownSources(ids);
-    return {
-      AnnouncementSource.byId(prefs.getString('announcements.defaultSource')).id
+    return switch (system) {
+      CampusSystem.undergraduate => {
+          AnnouncementSource.officialId,
+          'bksy',
+          'xgb'
+        },
+      CampusSystem.graduate => {AnnouncementSource.officialId, 'dwygb', 'gs'},
     };
   }
 
-  Future<Set<String>> legacyAnnouncementFavorites() async {
-    final prefs = await _preferencesLoader();
-    return _knownSources(
-        prefs.getStringList('announcements.favoriteSources') ?? const []);
-  }
-
-  Future<void> saveAnnouncementFollows(Set<String> ids) async {
+  Future<void> saveAnnouncementFollows(
+      CampusSystem system, Set<String> ids) async {
     final prefs = await _preferencesLoader();
     try {
       if (!await prefs.setStringList(
-          _announcementFollowsKey, _knownSources(ids).toList())) {
+          _announcementFollowsKey(system), _knownSources(ids).toList())) {
         throw StateError('公告关注保存失败');
       }
     } on Object {

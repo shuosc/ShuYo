@@ -34,7 +34,7 @@ class AnnouncementSource {
     ),
     AnnouncementSource(
       id: 'gs',
-      name: '研究生院 · 培养管理',
+      name: '研究生院·培养管理',
     ),
     AnnouncementSource(
       id: 'cwc',

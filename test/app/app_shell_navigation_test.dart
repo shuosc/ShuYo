@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/app/app_shell.dart';
 import 'package:shuyo/core/app_tab.dart';
+import 'package:shuyo/core/campus_system.dart';
 import 'package:shuyo/data/demo/demo_data_bundle.dart';
 import 'package:shuyo/data/services/academic_profile_preferences.dart';
 import 'package:shuyo/data/services/client_settings_service.dart';
@@ -17,6 +20,56 @@ import '../support/academic_schedule_actions.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('switching systems updates the home title and announcement chips',
+      (tester) async {
+    final controller = StartupOnboardingController();
+    addTearDown(controller.dispose);
+    SharedPreferences.setMockInitialValues({
+      for (final source in ['bksy', 'gs'])
+        'announcements.list.cache.$source': jsonEncode([
+          {
+            'sourceId': source,
+            'title': source == 'bksy' ? '本科选课安排' : '研究生培养方案',
+            'url': 'https://$source.shu.edu.cn/info/1.htm',
+          }
+        ]),
+    });
+
+    Future<void> showSystem(CampusSystem system) async {
+      await tester.pumpWidget(MaterialApp(
+        home: AppShell(
+          initialWebVpnEnabled: false,
+          selectedThemeId: 'default',
+          followSystemTheme: false,
+          onThemeChanged: (_) async {},
+          onFollowSystemThemeChanged: (_) async {},
+          academicLoginSignal: system.index,
+          campusSystem: system,
+          initialHasAcademicSession: false,
+          initialAcademicStudentId: null,
+          onboardingController: controller,
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    await showSystem(CampusSystem.undergraduate);
+    expect(find.text('本科选课安排'), findsOneWidget);
+    await showSystem(CampusSystem.graduate);
+    expect(find.text('本科选课安排'), findsNothing);
+    expect(find.text('研究生培养方案'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-module:announcements')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+          .map((chip) => (chip.label as Text).data),
+      ['我的关注', '上海大学官网', '研究生工作部', '研究生院·培养管理'],
+    );
+    expect(find.byTooltip('选择公告来源'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('demo campus card refreshes and opens offline history',
       (tester) async {

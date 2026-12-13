@@ -170,8 +170,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tapAt(const Offset(20, 300));
     await tester.pumpAndSettle();
-    expect(find.text('查看全部来源'), findsOneWidget);
-    await tester.tap(find.text('查看全部来源'));
+    expect(find.text('还没有关注公告来源'), findsOneWidget);
+    expect(find.text('查看全部来源'), findsNothing);
+    await tester.tap(find.byTooltip('选择公告来源'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('关注本科生院'));
     await tester.pumpAndSettle();
@@ -265,7 +266,7 @@ void main() {
     expect(tester.getTopLeft(menu).dx, closeTo(390 - 264 - 12, 1));
     expect(find.descendant(of: menu, matching: find.byType(Scrollbar)),
         findsOneWidget);
-    expect(tester.widget<Text>(find.text('研究生院 · 培养管理')).maxLines, 2);
+    expect(tester.widget<Text>(find.text('研究生院·培养管理')).maxLines, 2);
     final starButton = find
         .ancestor(
           of: find.byTooltip('关注本科生院'),

@@ -242,12 +242,10 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
           message: _friendlyError(_error!), onRetry: _refresh);
     }
     if (_source == null && _follows.isEmpty && !widget.isDemo) {
-      return EmptyState(
+      return const EmptyState(
           icon: Icons.star_border,
           title: '还没有关注公告来源',
-          message: '点击来源旁的星标，关注学校或学院的公告',
-          action: TextButton(
-              onPressed: _chooseSource, child: const Text('查看全部来源')));
+          message: '打开右上角菜单，点击来源旁的星标即可关注');
     }
     final items = feed.items;
     final bottomInset = MediaQuery.paddingOf(context).bottom;

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/campus_system.dart';
 import '../models/announcement.dart';
 import '../models/announcement_source.dart';
 import '../models/common.dart';
@@ -31,6 +32,7 @@ typedef _Snapshot = ({String? version, List<AnnouncementListItem> items});
 class AnnouncementRepository {
   AnnouncementRepository({
     AnnouncementApiClient? apiClient,
+    this.campusSystem = CampusSystem.undergraduate,
     Future<SharedPreferences> Function()? preferencesLoader,
     DateTime Function()? clock,
     this.autoRefreshInterval = defaultAutoRefreshInterval,
@@ -48,6 +50,9 @@ class AnnouncementRepository {
   final Future<SharedPreferences> Function() _preferencesLoader;
   final ClientSettingsService _settings;
   final Duration autoRefreshInterval;
+  // Only the selection is system-specific. Both systems share public snapshots
+  // and in-flight downloads, including when login changes the active system.
+  CampusSystem campusSystem;
   final Map<String, AnnouncementDetail> _recentDetails = {};
   final Map<String, Future<AnnouncementDetail>> _pendingDetails = {};
   final Map<String, _Snapshot> _snapshots = {};
@@ -56,12 +61,13 @@ class AnnouncementRepository {
   Future<Map<String, String>>? _pendingManifest;
 
   Future<Set<String>> followedSourceIds() =>
-      _settings.loadAnnouncementFollows();
+      _settings.loadAnnouncementFollows(campusSystem);
 
   Future<Set<String>> toggleFollow(AnnouncementSource source) async {
-    final ids = await followedSourceIds();
+    final system = campusSystem;
+    final ids = await _settings.loadAnnouncementFollows(system);
     if (!ids.add(source.id)) ids.remove(source.id);
-    await _settings.saveAnnouncementFollows(ids);
+    await _settings.saveAnnouncementFollows(system, ids);
     return ids;
   }
 
@@ -265,9 +271,7 @@ class AnnouncementRepository {
   Future<AnnouncementHomeSummary> homeSummary() async {
     final items = await loadCachedAnnouncements();
     if (items.isEmpty) return const AnnouncementHomeSummary('点击查看通知公告');
-    final first = items.first;
-    return AnnouncementHomeSummary(
-        '${AnnouncementSource.byId(first.sourceId).name} · ${first.title}');
+    return AnnouncementHomeSummary(items.first.title);
   }
 
   Future<AnnouncementDetail> fetchDetail(AnnouncementListItem item) {

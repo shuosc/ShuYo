@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pointycastle/digests/sha256.dart';
-import 'package:shuyo/data/services/client_settings_service.dart';
+import 'package:shuyo/core/campus_system.dart';
 import 'package:shuyo/data/models/announcement.dart';
 import 'package:shuyo/data/models/announcement_source.dart';
 import 'package:shuyo/data/repositories/announcement_repository.dart';
@@ -112,26 +112,67 @@ void main() {
     repository = site.repository();
   });
 
-  test('default migrates, old favorites remain optional, empty follows persist',
+  test('each campus system has its own default sources and saved selection',
       () async {
     SharedPreferences.setMockInitialValues({
-      'announcements.defaultSource': 'bksy',
+      'announcements.defaultSource': 'cwc',
       'announcements.favoriteSources': ['lib', 'retired', 'lib'],
     });
     expect(AnnouncementSource.all, hasLength(40));
-    expect(await repository.followedSourceIds(), {'bksy'});
+    expect(await repository.followedSourceIds(), {'shu', 'bksy', 'xgb'});
+    await repository.toggleFollow(AnnouncementSource.byId('xgb'));
+    await repository.toggleFollow(AnnouncementSource.byId('lib'));
+
+    repository.campusSystem = CampusSystem.graduate;
+    expect(await repository.followedSourceIds(), {'shu', 'dwygb', 'gs'});
+    await repository.toggleFollow(AnnouncementSource.byId('gs'));
     expect(
-        await ClientSettingsService().legacyAnnouncementFavorites(), {'lib'});
-    await repository.toggleFollow(AnnouncementSource.byId('bksy'));
+        await site
+            .repository(system: CampusSystem.graduate)
+            .followedSourceIds(),
+        {'shu', 'dwygb'});
+    repository.campusSystem = CampusSystem.undergraduate;
+    expect(await repository.followedSourceIds(), {'shu', 'bksy', 'lib'});
+    expect(await site.repository().followedSourceIds(), {'shu', 'bksy', 'lib'});
+    expect(site.paths, isEmpty);
+  });
+
+  test(
+      'an explicitly empty feed stays empty across restarts and system switches',
+      () async {
+    for (final id in await repository.followedSourceIds()) {
+      await repository.toggleFollow(AnnouncementSource.byId(id));
+    }
     expect(await site.repository().followedSourceIds(), isEmpty);
     expect((await repository.fetchAnnouncements()).items, isEmpty);
+    expect((await repository.homeSummary()).text, '点击查看通知公告');
+    expect(
+        await site
+            .repository(system: CampusSystem.graduate)
+            .followedSourceIds(),
+        {'shu', 'dwygb', 'gs'});
     expect(site.paths, isEmpty);
+  });
+
+  test('system switch reuses public data but changes the feed and title',
+      () async {
+    await repository.fetchAnnouncements();
+    expect((await repository.homeSummary()).text, '选课');
+    site.paths.clear();
+    repository.campusSystem = CampusSystem.graduate;
+    final graduate = await repository.fetchAnnouncements();
+    expect(graduate.incomplete, isFalse);
+    expect(
+        graduate.items.map((item) => item.title), ['培养方案', '评奖', '开学', '无日期']);
+    expect((await repository.homeSummary()).text, '培养方案');
+    expect(site.paths, unorderedEquals(['dwygb', 'gs']));
+    repository.campusSystem = CampusSystem.undergraduate;
+    expect((await repository.homeSummary()).text, '选课');
   });
 
   test(
       'one manifest, only followed shards, sorted/deduplicated feed and home, no previews',
       () async {
-    await repository.toggleFollow(AnnouncementSource.byId('bksy'));
     final feeds = await Future.wait(
         [repository.fetchAnnouncements(), repository.fetchAnnouncements()]);
     for (final feed in feeds) {
@@ -139,11 +180,11 @@ void main() {
       expect(feed.items.map((item) => item.title), ['选课', '开学', '无日期']);
       expect(feed.items.first.sourceId, 'bksy');
     }
-    expect((await repository.homeSummary()).text, '本科生院 · 选课');
-    expect(site.paths, unorderedEquals(['manifest', 'shu', 'bksy']));
+    expect((await repository.homeSummary()).text, '选课');
+    expect(site.paths, unorderedEquals(['manifest', 'shu', 'bksy', 'xgb']));
     final restarted = site.repository();
     expect((await restarted.fetchAnnouncements()).items, hasLength(3));
-    expect(site.paths, hasLength(3));
+    expect(site.paths, hasLength(4));
     expect(
         (await repository.fetchAnnouncements(
                 source: AnnouncementSource.byId('lib')))
@@ -152,13 +193,12 @@ void main() {
             .title,
         '闭馆');
     expect(site.paths.last, 'lib');
-    expect(await repository.followedSourceIds(), {'shu', 'bksy'});
+    expect(await repository.followedSourceIds(), {'shu', 'bksy', 'xgb'});
     expect(site.hosts, {'shuyo.work'});
   });
 
   test('unchanged ETag, manual cooldown and selective version updates',
       () async {
-    await repository.toggleFollow(AnnouncementSource.byId('bksy'));
     await repository.fetchAnnouncements();
     site.paths.clear();
     await repository.fetchAnnouncements(forceRefresh: true);
@@ -177,7 +217,6 @@ void main() {
 
   test('offline and bad hash preserve prior source while other shards advance',
       () async {
-    await repository.toggleFollow(AnnouncementSource.byId('bksy'));
     await repository.fetchAnnouncements();
     site.now = site.now.add(const Duration(hours: 2));
     site.etag = '"v2"';
@@ -200,6 +239,9 @@ void main() {
   test(
       'missing source, invalid link, and rotated shard never trigger school list fallback',
       () async {
+    SharedPreferences.setMockInitialValues({
+      'announcements.followedSources': ['shu'],
+    });
     site.rows.remove('shu');
     expect((await repository.fetchAnnouncements()).incomplete, isTrue);
     expect(site.paths, ['manifest']);
@@ -258,9 +300,15 @@ class _StaticSite {
       _item('过期', '0', '2020-01-01')
     ],
     'bksy': [_item('选课', '2', '2026-12-11'), _item('转发', '1', '2026-12-01')],
+    'xgb': <Map<String, String>>[],
+    'dwygb': [_item('评奖', '7', '2026-12-07')],
+    'gs': [_item('培养方案', '8', '2026-12-10')],
     'lib': [_item('闭馆', '4', '2026-12-08')],
   };
-  AnnouncementRepository repository() => AnnouncementRepository(
+  AnnouncementRepository repository(
+          {CampusSystem system = CampusSystem.undergraduate}) =>
+      AnnouncementRepository(
+        campusSystem: system,
         clock: () => now,
         apiClient: AnnouncementApiClient(httpClient: MockClient(_serve)),
       );
