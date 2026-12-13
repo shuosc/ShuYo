@@ -37,6 +37,7 @@ class StartupOnboardingController extends ChangeNotifier {
       const WebVpnServiceStatus.unknown();
   int _openRequest = 0;
   bool _accountManagerOpen = false;
+  bool _overlayVisible = false;
   bool _notificationScheduled = false;
   bool _disposed = false;
 
@@ -48,6 +49,7 @@ class StartupOnboardingController extends ChangeNotifier {
   String get preferredCampus => _preferredCampus;
   int get openRequest => _openRequest;
   bool get accountManagerOpen => _accountManagerOpen;
+  bool get isOverlayVisible => _overlayVisible;
   bool get webVpnEnabled => _webVpnEnabled;
   bool get webVpnPendingRecovery => _webVpnPendingRecovery;
   bool get webVpnSessionReady => _webVpnSessionReady;
@@ -84,6 +86,16 @@ class StartupOnboardingController extends ChangeNotifier {
   }
 
   void markAccountManagerClosed() => _accountManagerOpen = false;
+
+  void syncInitialOverlayVisible(bool visible) {
+    _overlayVisible = visible;
+  }
+
+  void setOverlayVisible(bool visible) {
+    if (_overlayVisible == visible) return;
+    _overlayVisible = visible;
+    _notifyListenersSafely();
+  }
 
   void updateAccountStatus({
     required bool academicLoggedIn,
@@ -289,6 +301,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
       curve: const Interval(0, .72, curve: Curves.easeOut),
       reverseCurve: Curves.easeIn,
     );
+    widget.controller.syncInitialOverlayVisible(_visible);
     widget.controller.addListener(_handleControllerChange);
     widget.controller.setAccountManagerDismissHandler(_dismissFromSystemBack);
     if (_visible) {
@@ -303,6 +316,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
       oldWidget.controller.removeListener(_handleControllerChange);
+      widget.controller.syncInitialOverlayVisible(_visible);
       widget.controller.addListener(_handleControllerChange);
       _handledOpenRequest = widget.controller.openRequest;
     }
@@ -329,6 +343,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
       return;
     }
     _handledOpenRequest = widget.controller.openRequest;
+    widget.controller.syncInitialOverlayVisible(true);
     setState(() {
       _visible = true;
       _accountManagerMode = true;
@@ -639,6 +654,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
     await _panelAnimationController.reverse();
     if (mounted) setState(() => _visible = false);
     if (_accountManagerMode) widget.controller.markAccountManagerClosed();
+    widget.controller.setOverlayVisible(false);
   }
 
   void _dismissFromSystemBack() {
@@ -647,6 +663,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
 
   @override
   void dispose() {
+    widget.controller.syncInitialOverlayVisible(false);
     widget.controller.setAccountManagerDismissHandler(null);
     widget.controller.removeListener(_handleControllerChange);
     _panelAnimationController.dispose();

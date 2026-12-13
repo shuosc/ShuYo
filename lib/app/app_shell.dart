@@ -11,6 +11,7 @@ import '../core/classroom_url_resolver.dart';
 import '../core/app_tab.dart';
 import '../core/campus_system.dart';
 import '../core/client_app_info.dart';
+import '../core/client_backend_constants.dart';
 import '../core/client_update_policy.dart';
 import '../core/otp_url_resolver.dart';
 import '../data/demo/demo_campus_card_repository.dart';
@@ -42,6 +43,8 @@ import '../data/services/academic_session_recovery.dart';
 import '../data/services/academic_schedule_display_settings_service.dart';
 import '../data/services/academic_schedule_notification_service.dart';
 import '../data/services/academic_schedule_widget_service.dart';
+import '../data/services/android_app_updater.dart';
+import '../data/services/app_store_version_service.dart';
 import '../data/services/client_settings_service.dart';
 import '../data/services/campus_card_service.dart';
 import '../data/services/campus_card_balance_store.dart';
@@ -65,6 +68,8 @@ import '../features/home/shuyo_content_page.dart';
 import '../features/library_booking/library_booking_page.dart';
 import '../features/onboarding/startup_onboarding.dart';
 import '../features/rate/rate_home_page.dart';
+import '../features/settings/changelog_page.dart';
+import '../features/settings/client_feedback_page.dart';
 import '../features/settings/client_settings_page.dart';
 import '../shared/layout/adaptive_layout.dart';
 import '../shared/layout/adaptive_navigation.dart';
@@ -73,7 +78,8 @@ import '../shared/theme/custom_background.dart';
 import '../shared/theme/shuyo_theme.dart';
 import '../shared/widgets/app_header.dart';
 import '../shared/widgets/client_update_prompt.dart';
-import '../shared/widgets/info_confirm_dialog.dart';
+import '../shared/widgets/shuyo_rich_dialog.dart';
+import '../shared/widgets/urgent_notice_banner.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -154,6 +160,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   static const _exitBackPressInterval = Duration(seconds: 2);
   static const _webVpnStatusRefreshInterval = Duration(minutes: 5);
+  static const _noticeResumeRefreshInterval = Duration(minutes: 10);
 
   final GlobalKey _tabStackKey = GlobalKey(debugLabel: 'app-tab-stack');
   AppTab _tab = AppTab.home;
@@ -189,6 +196,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   bool _loadingScheduleSummary = false;
   bool _loadingAnnouncementSummary = false;
   bool _checkingClientBackendPrompts = false;
+  bool _hasPendingStartupModalPrompts = false;
   bool _refreshingWebVpnStatus = false;
   bool _openingLibraryBooking = false;
   late final _demoLibraryBookingSession = DemoLibraryBookingSession();
@@ -221,9 +229,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   String _scheduleSummaryText = '正在读取课表…';
   String _announcementSummaryText = '正在读取通知公告…';
   DateTime? _lastWebVpnStatusFetchAttempt;
+  DateTime? _lastNoticeRefreshAt;
   DateTime? _lastExitBackAt;
   WebVpnServiceStatus _webVpnServiceStatus =
       const WebVpnServiceStatus.unknown();
+  ClientNoticeLocalState _noticeLocalState = const ClientNoticeLocalState();
+  ClientNoticesSummary? _latestNotices;
+  List<ClientAnnouncement> _visibleBanners = const [];
+  int _unreadNoticeCount = 0;
+  final AndroidAppUpdater _androidUpdater = AndroidAppUpdater();
   Timer? _scheduleSummaryTimer;
   Timer? _announcementSummaryTimer;
   StreamSubscription<Uri?>? _widgetClickSubscription;
@@ -370,6 +384,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       });
     }
     if (!widget.isDemo) {
+      widget.onboardingController
+          .addListener(_handleOnboardingOverlayChanged);
+      _androidUpdater.addListener(_onAndroidUpdaterChanged);
+      unawaited(_androidUpdater.cleanupCachedApks());
       if (_isGraduate) {
         unawaited(_restoreGraduateSession());
       } else {
@@ -388,7 +406,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         unawaited(_refreshAnnouncementSummaryQuietly());
-        unawaited(_checkClientBackendPrompts());
+        final overlayVisible = widget.onboardingController.isOverlayVisible;
+        if (overlayVisible) {
+          _hasPendingStartupModalPrompts = true;
+        }
+        unawaited(_checkClientBackendPrompts(allowModal: !overlayVisible));
         unawaited(_studentIdentityService.retryPendingRevocations());
         unawaited(_studentIdentityService.refreshLocalStatus());
         if (!_isGraduate) unawaited(_clientBackendRepository.reportPresence());
@@ -399,6 +421,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(covariant AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.onboardingController != oldWidget.onboardingController &&
+        !widget.isDemo) {
+      oldWidget.onboardingController
+          .removeListener(_handleOnboardingOverlayChanged);
+      widget.onboardingController
+          .addListener(_handleOnboardingOverlayChanged);
+    }
     if (widget.initialStartupTab != oldWidget.initialStartupTab) {
       _preferredStartupTab = widget.initialStartupTab;
     }
@@ -448,10 +477,51 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         DateTime.now().difference(last) >= _webVpnStatusRefreshInterval) {
       unawaited(_refreshWebVpnStatus());
     }
+    final lastNotice = _lastNoticeRefreshAt;
+    if (lastNotice == null ||
+        DateTime.now().difference(lastNotice) >= _noticeResumeRefreshInterval) {
+      unawaited(_checkClientBackendPrompts(allowModal: false));
+    }
+  }
+
+  void _handleOnboardingOverlayChanged() {
+    if (!mounted || widget.isDemo) return;
+    if (!_hasPendingStartupModalPrompts) return;
+    if (widget.onboardingController.isOverlayVisible) return;
+    _flushDeferredStartupModalPrompts();
+  }
+
+  void _flushDeferredStartupModalPrompts() {
+    if (!mounted ||
+        widget.isDemo ||
+        !_hasPendingStartupModalPrompts ||
+        widget.onboardingController.isOverlayVisible ||
+        _checkingClientBackendPrompts) {
+      return;
+    }
+    _hasPendingStartupModalPrompts = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.isDemo) return;
+      if (widget.onboardingController.isOverlayVisible) {
+        _hasPendingStartupModalPrompts = true;
+        return;
+      }
+      unawaited(_checkClientBackendPrompts(allowModal: true));
+    });
+  }
+
+  void _onAndroidUpdaterChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    if (!widget.isDemo) {
+      widget.onboardingController
+          .removeListener(_handleOnboardingOverlayChanged);
+    }
+    _androidUpdater.removeListener(_onAndroidUpdaterChanged);
+    _androidUpdater.dispose();
     _scheduleRepository.pauseDiscovery();
     WidgetsBinding.instance.removeObserver(this);
     _scheduleSummaryTimer?.cancel();
@@ -479,6 +549,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       key: _tabStackKey,
       child: _buildTabStack(),
     );
+    final shellBody = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildTopNoticesColumn(),
+        Expanded(child: tabStack),
+      ],
+    );
     final content = regular
         ? ShuYoAdaptiveShellFrame(
             tabs: [
@@ -493,8 +570,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             selectedIndex: _tabs.indexOf(_tab),
             onTabSelected: (index) => _selectTab(_tabs[index]),
             onNotificationTap: _openNotifications,
+            hasUnreadNotification: _unreadNoticeCount > 0,
             onSettingsTap: _openClientSettings,
-            child: tabStack,
+            child: shellBody,
           )
         : Column(
             children: [
@@ -504,8 +582,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   showSettings: true,
                   onSettings: _openClientSettings,
                   onNotification: _openNotifications,
+                  hasUnreadNotification: _unreadNoticeCount > 0,
                 ),
-              Expanded(child: tabStack),
+              Expanded(child: shellBody),
             ],
           );
 
@@ -771,15 +850,183 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  void _openNotifications() {
+  Widget _buildTopNoticesColumn() {
+    if (widget.isDemo) return const SizedBox.shrink();
+    final banner = _visibleBanners.isNotEmpty ? _visibleBanners.first : null;
+    final downloadState = _androidUpdater.state;
+    final showDownloadBar =
+        downloadState.minimized && downloadState.release != null;
+    if (banner == null && !showDownloadBar) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (banner != null)
+          UrgentNoticeBanner(
+            announcement: banner,
+            onTap: () => unawaited(_openAnnouncementDetail(banner)),
+            onDismiss: banner.bannerDismissible
+                ? () => unawaited(_dismissUrgentBanner(banner))
+                : null,
+          ),
+        if (showDownloadBar)
+          AndroidUpdateMiniBar(
+            state: downloadState,
+            onTap: () => unawaited(_reopenMinimizedUpdateDialog()),
+            onCancel: () => unawaited(_androidUpdater.cancel()),
+          ),
+      ],
+    );
+  }
+
+  void _openNotifications({
+    ShuyoContentKind initialKind = ShuyoContentKind.announcements,
+  }) {
     Navigator.of(context).push<void>(
       shuyoRoute(
         builder: (_) => ShuyoContentPage(
           repository: ShuyoContentRepository(),
+          initialKind: initialKind,
+          backendRepository: _clientBackendRepository,
+          onInternalRoute: _handleInternalRoute,
+          onReadStateChanged: () => unawaited(_reloadLocalNoticeUi()),
           isDemo: widget.isDemo,
         ),
       ),
     );
+  }
+
+  Future<void> _openAnnouncementDetail(ClientAnnouncement announcement) async {
+    final updated = await _clientBackendRepository.markAnnouncementRead(
+      announcement.id,
+      announcement.reminderRevision,
+    );
+    _applyNoticeLocalState(updated);
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      shuyoRoute(
+        builder: (_) => ShuyoContentDetailPage(
+          item: ShuyoContentItem.fromAnnouncement(announcement),
+          kind: ShuyoContentKind.announcements,
+          baseUri: Uri.parse(ClientBackendConstants.baseUrl),
+          onInternalRoute: _handleInternalRoute,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _dismissUrgentBanner(ClientAnnouncement banner) async {
+    final updated = await _clientBackendRepository.markBannerDismissed(
+      banner.id,
+      banner.reminderRevision,
+    );
+    _applyNoticeLocalState(updated);
+  }
+
+  Future<void> _reloadLocalNoticeUi() async {
+    final state = await _clientBackendRepository.loadNoticeState();
+    _applyNoticeLocalState(state);
+  }
+
+  void _applyNoticeLocalState(ClientNoticeLocalState state) {
+    if (!mounted) return;
+    final notices = _latestNotices;
+    setState(() {
+      _noticeLocalState = state;
+      if (notices != null) {
+        _visibleBanners =
+            _clientBackendRepository.selectVisibleBanners(notices, state);
+        _unreadNoticeCount =
+            _clientBackendRepository.countUnreadNotices(notices, state);
+      }
+    });
+  }
+
+  Future<bool> _handleInternalRoute(String route) async {
+    if (!mounted) return false;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((r) => r.isFirst);
+    switch (route) {
+      case 'schedule':
+        _selectTab(AppTab.schedule);
+        return true;
+      case 'progress':
+        if (_tabs.contains(AppTab.progress)) {
+          _selectTab(AppTab.progress);
+          return true;
+        }
+        return false;
+      case 'rate':
+        if (_tabs.contains(AppTab.rate)) {
+          _selectTab(AppTab.rate);
+          return true;
+        }
+        return false;
+      case 'campus-card':
+        unawaited(_openCampusCard());
+        return true;
+      case 'classroom':
+        unawaited(_openEmptyClassroom());
+        return true;
+      case 'library':
+        unawaited(_openLibraryBooking());
+        return true;
+      case 'campus-map':
+        unawaited(_openCampusMap());
+        return true;
+      case 'otp':
+        unawaited(_openOtp());
+        return true;
+      case 'notifications/announcements':
+        _openNotifications(initialKind: ShuyoContentKind.announcements);
+        return true;
+      case 'notifications/tips':
+        _openNotifications(initialKind: ShuyoContentKind.tips);
+        return true;
+      case 'settings/webvpn':
+        unawaited(
+          _openClientSettings(
+            initialSection: ClientSettingsInitialSection.webVpn,
+          ),
+        );
+        return true;
+      case 'settings/about':
+        unawaited(
+          _openClientSettings(
+            initialSection: ClientSettingsInitialSection.about,
+          ),
+        );
+        return true;
+      case 'settings/feedback':
+        if (widget.isDemo) return false;
+        unawaited(
+          navigator.push<void>(
+            shuyoRoute(
+              builder: (_) => ClientFeedbackPage(
+                repository: _clientBackendRepository,
+              ),
+            ),
+          ),
+        );
+        return true;
+      case 'settings/changelog':
+        if (widget.isDemo) return false;
+        unawaited(
+          navigator.push<void>(
+            shuyoRoute(
+              builder: (_) => ChangelogPage(
+                repository: _clientBackendRepository,
+                onInternalRoute: _handleInternalRoute,
+              ),
+            ),
+          ),
+        );
+        return true;
+      default:
+        return false;
+    }
   }
 
   void _openAccountManager() {
@@ -1806,7 +2053,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openClientSettings() async {
+  Future<void> _openClientSettings({
+    ClientSettingsInitialSection? initialSection,
+  }) async {
     await _homeLayoutReady;
     final hasWebVpnSession = !widget.isDemo &&
         (_webVpnEnabled || await WebVpnSessionStore().hasStoredSession());
@@ -1821,6 +2070,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           onHomeLayoutChanged: _updateHomeLayout,
           scheduleNotificationService: _scheduleNotificationService,
           backendRepository: _clientBackendRepository,
+          androidUpdater: _androidUpdater,
+          onInternalRoute: _handleInternalRoute,
+          initialSection: initialSection,
           selectedThemeId: widget.selectedThemeId,
           followSystemTheme: widget.followSystemTheme,
           onThemeChanged: widget.onThemeChanged,
@@ -2175,58 +2427,224 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _checkClientBackendPrompts() async {
+  Future<void> _reopenMinimizedUpdateDialog() async {
+    final dlState = _androidUpdater.state;
+    final release = dlState.release;
+    final policy = dlState.policy;
+    if (!mounted || release == null || policy == null) return;
+    _androidUpdater.restoreFromBackground();
+    await showReleaseUpdatePrompt(
+      context,
+      release: release,
+      policy: policy,
+      isForced: dlState.isForced,
+      manual: true,
+      androidUpdater: _androidUpdater,
+      onInternalRoute: _handleInternalRoute,
+      onOpenExternalUrl: _openUpdateDownload,
+    );
+  }
+
+  Future<void> _checkClientBackendPrompts({bool allowModal = true}) async {
     if (widget.isDemo || _checkingClientBackendPrompts) return;
     _checkingClientBackendPrompts = true;
-    _lastWebVpnStatusFetchAttempt = DateTime.now();
+    final now = DateTime.now();
+    _lastWebVpnStatusFetchAttempt = now;
+    _lastNoticeRefreshAt = now;
     try {
-      final bootstrap =
-          await _clientBackendRepository.fetchBootstrap(forceRefresh: true);
+      final platform = ClientUpdatePolicy.source == ClientUpdateSource.appStore
+          ? 'ios'
+          : 'android';
+      final bootstrap = await _clientBackendRepository.fetchBootstrap(
+        forceRefresh: true,
+        platform: platform,
+        buildNumber: ClientAppInfo.buildNumber,
+      );
       if (!mounted) return;
       setState(() => _webVpnServiceStatus = bootstrap.webVpnStatus);
       _syncOnboardingAccountStatus();
-      if (ClientUpdatePolicy.source == ClientUpdateSource.backend) {
-        final version = bootstrap.version;
-        if (version.isNewerThan(ClientAppInfo.buildNumber)) {
-          final prompt = await _clientBackendRepository
-              .shouldPromptUpdate(version.latestBuild);
-          if (mounted && prompt) {
-            final open = await showClientUpdatePrompt(context, update: version);
-            await _clientBackendRepository
-                .markUpdatePrompted(version.latestBuild);
-            if (open == true && version.hasDownloadUrl && mounted) {
-              await _openUpdateDownload(version.downloadUrl);
-            }
+
+      if (bootstrap.isV2 && bootstrap.notices != null) {
+        final notices = bootstrap.notices!;
+        final state = await _clientBackendRepository
+            .initializeWatermarkIfNeeded(notices);
+        if (!mounted) return;
+        _latestNotices = notices;
+        _applyNoticeLocalState(state);
+
+        if (!allowModal || widget.onboardingController.isOverlayVisible) {
+          if (allowModal && widget.onboardingController.isOverlayVisible) {
+            _hasPendingStartupModalPrompts = true;
+          }
+          return;
+        }
+
+        // Priority 1: Forced update (both Android and iOS when currentBuild < minSupportedBuild)
+        final updatePolicy = bootstrap.update;
+        UpdateEvaluation? updateEval;
+        if (updatePolicy != null) {
+          updateEval = _clientBackendRepository.evaluateUpdate(
+            policy: updatePolicy,
+            currentBuild: ClientAppInfo.buildNumber,
+            state: state,
+            manual: false,
+          );
+          if (updateEval.isForced && updateEval.release != null) {
+            await _presentReleaseUpdate(
+              eval: updateEval,
+              policy: updatePolicy,
+            );
             return;
           }
-        } else {
-          await _clientBackendRepository
-              .ensureUpdateBaselineInitialized(version.latestBuild);
         }
-      }
-      final announcement = bootstrap.latestAnnouncement;
-      if (announcement == null) {
-        await _clientBackendRepository.ensureAnnouncementBaselineInitialized();
+
+        // Priority 2: Active popup announcement (urgent popup or important)
+        final popup =
+            _clientBackendRepository.selectNextPopup(notices, _noticeLocalState);
+        if (popup != null && mounted) {
+          final action = await showAnnouncementNoticeDialog(
+            context,
+            announcement: popup,
+            baseUri: Uri.parse(ClientBackendConstants.baseUrl),
+            onInternalRoute: _handleInternalRoute,
+          );
+          if (action == AnnouncementDialogAction.readLater) {
+            final next = await _clientBackendRepository.markPopupReadLater(
+              popup.id,
+              popup.reminderRevision,
+            );
+            _applyNoticeLocalState(next);
+          } else {
+            final next = await _clientBackendRepository.markPopupAcknowledged(
+              popup.id,
+              popup.reminderRevision,
+            );
+            _applyNoticeLocalState(next);
+            if (action == AnnouncementDialogAction.viewDetail && mounted) {
+              await _openAnnouncementDetail(popup);
+            }
+          }
+          return;
+        }
+
+        // Priority 3: Optional update (Android or iOS when store-confirmed / direct)
+        if (updatePolicy != null &&
+            updateEval != null &&
+            updateEval.shouldPrompt &&
+            updateEval.release != null &&
+            mounted) {
+          await _presentReleaseUpdate(
+            eval: updateEval,
+            policy: updatePolicy,
+          );
+        }
         return;
       }
-      final prompt = await _clientBackendRepository
-          .shouldPromptAnnouncement(announcement.id);
-      if (!mounted || !prompt) return;
-      final acknowledged = await showInfoConfirmDialog(
+
+      // Legacy v1 backend fallback: never resurrect old announcements.
+      if (!allowModal || widget.onboardingController.isOverlayVisible) {
+        if (allowModal && widget.onboardingController.isOverlayVisible) {
+          _hasPendingStartupModalPrompts = true;
+        }
+        return;
+      }
+      if (ClientUpdatePolicy.source == ClientUpdateSource.backend) {
+        final version = bootstrap.version;
+        final state = await _clientBackendRepository.loadNoticeState();
+        if (version.isNewerThan(ClientAppInfo.buildNumber) &&
+            !state.skippedBuilds.contains(version.latestBuild) &&
+            mounted) {
+          final open = await showClientUpdatePrompt(context, update: version);
+          if (!open) {
+            await _clientBackendRepository.markUpdateSnoozed(
+              version.latestBuild,
+              snoozeDays: 3,
+            );
+          } else if (version.hasDownloadUrl && mounted) {
+            await _openUpdateDownload(version.downloadUrl);
+          }
+          return;
+        }
+      }
+      final legacyAnnouncement = bootstrap.latestAnnouncement;
+      if (legacyAnnouncement == null) return;
+      final state = await _clientBackendRepository.loadNoticeState();
+      if ((state.dismissedPopups[legacyAnnouncement.id] ?? 0) >= 1) return;
+      if (!mounted) return;
+      final action = await showAnnouncementNoticeDialog(
         context,
-        title: announcement.title,
-        message: announcement.content,
-        confirmText: '知道了',
-        secondaryText: '不再提示',
+        announcement: legacyAnnouncement,
+        baseUri: Uri.parse(ClientBackendConstants.baseUrl),
+        onInternalRoute: _handleInternalRoute,
+        showDetailAction: false,
       );
-      if (!acknowledged) {
-        await _clientBackendRepository
-            .markAnnouncementPrompted(announcement.id);
+      if (action == AnnouncementDialogAction.readLater) {
+        await _clientBackendRepository.markPopupReadLater(
+          legacyAnnouncement.id,
+          1,
+        );
+      } else {
+        await _clientBackendRepository.markPopupAcknowledged(
+          legacyAnnouncement.id,
+          1,
+        );
       }
     } on Object {
       // A backend outage must not block the app.
     } finally {
       _checkingClientBackendPrompts = false;
+      if (_hasPendingStartupModalPrompts &&
+          mounted &&
+          !widget.onboardingController.isOverlayVisible) {
+        _flushDeferredStartupModalPrompts();
+      }
+    }
+  }
+
+  Future<void> _presentReleaseUpdate({
+    required UpdateEvaluation eval,
+    required ClientUpdatePolicyInfo policy,
+  }) async {
+    final release = eval.release;
+    if (release == null || !mounted) return;
+    String? resolvedAppStoreUrl;
+    if (policy.platform == 'ios' && eval.requiresAppStoreConfirmation) {
+      try {
+        final storeUpdate =
+            await AppStoreVersionService(detectStorefront: true)
+                .checkForUpdate();
+        if (storeUpdate == null) return;
+        resolvedAppStoreUrl =
+            release.ios.noDownloadLink ? '' : storeUpdate.productUrl;
+      } on Object {
+        // Store lookup unavailable: skip optional auto-prompt rather than sending
+        // users to an App Store page that may not yet show an update button.
+        return;
+      }
+    }
+    if (!mounted) return;
+    final outcome = await showReleaseUpdatePrompt(
+      context,
+      release: release,
+      policy: policy,
+      isForced: eval.isForced,
+      manual: false,
+      androidUpdater: _androidUpdater,
+      resolvedAppStoreUrl: resolvedAppStoreUrl,
+      onInternalRoute: _handleInternalRoute,
+      onOpenExternalUrl: _openUpdateDownload,
+    );
+    if (eval.isForced) return;
+    final targetBuild = release.buildForPlatform(policy.platform);
+    if (outcome == UpdateDialogOutcome.skipped) {
+      final next = await _clientBackendRepository.markUpdateSkipped(targetBuild);
+      _applyNoticeLocalState(next);
+    } else if (outcome == UpdateDialogOutcome.snoozed) {
+      final next = await _clientBackendRepository.markUpdateSnoozed(
+        targetBuild,
+        snoozeDays: policy.snoozeDays,
+      );
+      _applyNoticeLocalState(next);
     }
   }
 

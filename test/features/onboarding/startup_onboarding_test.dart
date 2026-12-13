@@ -723,4 +723,39 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+      'onboarding controller exposes overlay visibility while first-launch guide is open and notifies when dismissed',
+      (tester) async {
+    final controller = StartupOnboardingController();
+    addTearDown(controller.dispose);
+    var notifiedWhenHidden = false;
+    controller.addListener(() {
+      if (!controller.isOverlayVisible) notifiedWhenHidden = true;
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      home: StartupOnboarding(
+        initiallyCompleted: false,
+        initialAcademicLoggedIn: true,
+        onAcademicLoginCompleted: (_) {},
+        notificationPermissionRequester: () async => true,
+        controller: controller,
+        child: const Scaffold(body: Text('主页')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(controller.isOverlayVisible, isTrue);
+
+    await tester.tap(find.widgetWithText(FilledButton, '继续'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '继续'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '开始使用'));
+    await tester.pumpAndSettle();
+
+    expect(controller.isOverlayVisible, isFalse);
+    expect(notifiedWhenHidden, isTrue);
+  });
 }
