@@ -103,8 +103,8 @@ class AppShell extends StatefulWidget {
     this.customBackground,
     this.sky,
     this.campusTime,
-    this.expandedHomeHeader = true,
-    this.onExpandedHomeHeaderChanged,
+    this.homeAppearance = defaultHomeAppearance,
+    this.onHomeAppearanceChanged,
     this.onCustomBackgroundChanged,
     required this.academicLoginSignal,
     this.campusSystem = CampusSystem.undergraduate,
@@ -143,8 +143,8 @@ class AppShell extends StatefulWidget {
   final CustomBackground? customBackground;
   final CampusSky? sky;
   final DateTime? campusTime;
-  final bool expandedHomeHeader;
-  final ValueChanged<bool>? onExpandedHomeHeaderChanged;
+  final HomeAppearance homeAppearance;
+  final ValueChanged<HomeAppearance>? onHomeAppearanceChanged;
   DateTime? get _campusTime => sky?.campusTime ?? campusTime;
   final Future<void> Function(CustomBackground)? onCustomBackgroundChanged;
   final int academicLoginSignal;
@@ -808,7 +808,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final syncingSchedule = !_isGraduate && _syncingAcademicSchedule;
     return HomeDashboardPage(
       campusTime: isEditingLayout ? null : widget._campusTime,
-      expandedHomeHeader: widget.expandedHomeHeader,
+      expandedHomeHeader: widget.homeAppearance.expandedHeader,
       showSky: !isEditingLayout && widget.sky != null,
       layout: layout,
       hasAcademicAccount: _hasAcademicSession,
@@ -2493,7 +2493,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       shuyoRoute(
         builder: (settingsContext) => ClientSettingsPage(
           settingsService: _clientSettingsService,
-          onExpandedHomeHeaderChanged: widget.onExpandedHomeHeaderChanged,
+          homeAppearance: widget.homeAppearance,
+          onHomeAppearanceChanged: widget.onHomeAppearanceChanged,
           onOpenHomeLayout: () =>
               unawaited(_openHomeLayoutFromSettings(settingsContext)),
           homeLayout: _effectiveHomeLayout(settingsContext),

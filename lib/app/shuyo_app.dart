@@ -59,7 +59,7 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
   String _manualThemeId = ShuYoThemes.defaultId;
   CustomBackground? _customBackground;
   bool _followSystemTheme = false;
-  bool _expandedHomeHeader = false;
+  HomeAppearance _homeAppearance = defaultHomeAppearance;
   late final ValueNotifier<CampusSky> _sky;
   Timer? _skyTimer;
   bool _demoMode = false;
@@ -196,10 +196,13 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
             child: ValueListenableBuilder<CampusSky>(
               valueListenable: _sky,
               builder: (context, sky, _) => AppShell(
-                sky: background?.hasVisiblePhoto == true ? null : sky,
+                sky: _homeAppearance.skyEnabled &&
+                        background?.hasVisiblePhoto != true
+                    ? sky
+                    : null,
                 campusTime: sky.campusTime,
-                expandedHomeHeader: _expandedHomeHeader,
-                onExpandedHomeHeaderChanged: _changeHomeHeader,
+                homeAppearance: _homeAppearance,
+                onHomeAppearanceChanged: _changeHomeAppearance,
                 key: ValueKey('app-shell-${demo ? 'demo' : 'normal'}'),
                 initialWebVpnEnabled: demo ? false : data.webVpnEnabled,
                 initialWebVpnPendingRecovery:
@@ -257,16 +260,21 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
 
   Future<_StartupData> _loadStartup() async {
     final data = await _loadStartupData();
-    final expanded = await _settingsService.loadExpandedHomeHeader();
-    final themeId = await _settingsService.loadThemeId();
-    final followSystemTheme = await _settingsService.loadFollowSystemTheme();
-    final customBackground = await _settingsService.loadCustomBackground();
-    if (mounted) {
-      setState(() {
-        _expandedHomeHeader = expanded;
-        _customBackground = customBackground;
-        _applyTheme(themeId, followSystemTheme);
-      });
+    try {
+      final appearance = await _settingsService.loadHomeAppearance();
+      final themeId = await _settingsService.loadThemeId();
+      final followSystemTheme = await _settingsService.loadFollowSystemTheme();
+      final customBackground = await _settingsService.loadCustomBackground();
+      if (mounted) {
+        setState(() {
+          _homeAppearance = appearance;
+          _customBackground = customBackground;
+          _applyTheme(themeId, followSystemTheme);
+        });
+      }
+    } on Object {
+      // A failed appearance migration must not prevent opening the app.
+      if (mounted) setState(() => _homeAppearance = defaultHomeAppearance);
     }
     return data;
   }
@@ -419,9 +427,9 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
     });
   }
 
-  void _changeHomeHeader(bool expanded) {
+  void _changeHomeAppearance(HomeAppearance appearance) {
     if (!mounted) return;
-    setState(() => _expandedHomeHeader = expanded);
+    setState(() => _homeAppearance = appearance);
   }
 
   Future<void> _changeTheme(String themeId) async {

@@ -75,11 +75,11 @@ void main() {
   testWidgets('home style cards sit side by side above the color schemes',
       (tester) async {
     await _pumpSettings(tester);
-    await tester.tap(find.text('主题切换'));
+    await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
     expect(find.text('首页样式'), findsOneWidget);
-    final classic = tester.getRect(find.text('经典样式'));
-    final expanded = tester.getRect(find.text('舒展样式'));
+    final classic = tester.getRect(find.text('默认样式'));
+    final expanded = tester.getRect(find.text('标题样式'));
     final colors = tester.getRect(find.text('主题配色'));
     expect(tester.getBottomLeft(find.text('首页样式')).dy, lessThan(classic.top));
     expect(classic.right, lessThan(expanded.left));
@@ -92,6 +92,56 @@ void main() {
     expect(find.text('浅色'), findsOneWidget);
   });
 
+  testWidgets('sky information opens independently with the switch off or on',
+      (tester) async {
+    await _pumpSettings(tester);
+    await tester.tap(find.text('外观设置'));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('campus-sky-switch'));
+    for (final enabled in [false, true]) {
+      await tester.tap(find.byTooltip('昼夜星图说明'));
+      await tester.pumpAndSettle();
+      expect(
+          find.text('依据上海大学宝山校区的经纬度与当前时间，实时演算太阳起落与天色光影；'
+              '入夜后，亮星随星时在星盘中缓缓流转，还原此刻宝山的真实天穹。'),
+          findsOneWidget);
+      await tester.tap(find.text('知道了'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, enabled);
+      expect(await ClientSettingsService().loadHomeAppearance(),
+          (expandedHeader: false, skyEnabled: enabled));
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('demo keeps home appearance only for the session',
+      (tester) async {
+    await _pumpSettings(tester, isDemo: true);
+    await tester.tap(find.text('外观设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('标题样式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('昼夜星图'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观设置'));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<Switch>(find.byKey(const ValueKey('campus-sky-switch')))
+            .value,
+        isTrue);
+    expect(
+        find.descendant(
+            of: find.widgetWithText(InkWell, '标题样式'),
+            matching: find.byIcon(Icons.check_circle)),
+        findsOneWidget);
+    expect(await ClientSettingsService().loadHomeAppearance(),
+        defaultHomeAppearance);
+  });
+
   testWidgets('custom theme opens without a photo and disables opacity',
       (tester) async {
     CustomBackground? saved;
@@ -99,7 +149,7 @@ void main() {
       tester,
       onCustomBackgroundChanged: (settings) async => saved = settings,
     );
-    await tester.tap(find.text('主题切换'));
+    await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('自定义主题'), 180);
     await tester.tap(find.text('自定义主题'));
@@ -138,7 +188,7 @@ void main() {
       onThemeChanged: (id) async => selected.add(id),
       onCustomBackgroundChanged: (settings) async => saved = settings,
     );
-    await tester.tap(find.text('主题切换'));
+    await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
     expect(find.byType(Divider), findsNothing);
     await tester.scrollUntilVisible(find.text('自定义主题'), 180);
@@ -235,7 +285,7 @@ void main() {
       customBackground: background,
       onCustomBackgroundChanged: (settings) async => saved.add(settings),
     );
-    await tester.tap(find.text('主题切换'));
+    await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('自定义主题'), 180);
     await tester.tap(find.text('自定义主题'));
@@ -309,7 +359,7 @@ void main() {
       customBackground: background,
       onCustomBackgroundChanged: (_) => saving.future,
     );
-    await tester.tap(find.text('主题切换'));
+    await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('自定义主题'), 180);
     await tester.tap(find.text('自定义主题'));
@@ -350,7 +400,7 @@ void main() {
       customBackground: background,
       onCustomBackgroundChanged: (settings) async => saved = settings,
     );
-    await tester.tap(find.text('主题切换'));
+    await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('自定义主题'), 180);
     await tester.tap(find.text('自定义主题'));
@@ -438,16 +488,20 @@ void main() {
         );
       },
     ));
-    await tester.tap(find.text('主题切换'));
+    await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('自定义主题'), 180);
 
-    await tester.ensureVisible(find.byType(Switch));
+    final followSwitch = find.descendant(
+      of: find.widgetWithText(SwitchListTile, '跟随系统'),
+      matching: find.byType(Switch),
+    );
+    await tester.ensureVisible(followSwitch);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(Switch));
+    await tester.tap(followSwitch);
     await tester.pumpAndSettle();
     expect(find.text('跟随系统'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(tester.widget<Switch>(followSwitch).value, isTrue);
     expect(
       find.descendant(
         of: find.widgetWithText(ListTile, '自定义主题'),
@@ -459,14 +513,14 @@ void main() {
     await tester.scrollUntilVisible(find.text('自定义主题'), 180);
     await tester.tap(find.text('自定义主题'));
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(tester.widget<Switch>(followSwitch).value, isFalse);
     expect(find.text('背景不透明度'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('纸白'), -180);
     await tester.tap(find.text('纸白'));
     await tester.pumpAndSettle();
     expect(find.text('跟随系统'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(tester.widget<Switch>(followSwitch).value, isFalse);
     expect(
       find.descendant(
         of: find.widgetWithText(ListTile, '纸白'),
@@ -499,7 +553,7 @@ void main() {
       customBackground: background,
       onCustomBackgroundChanged: (settings) async => saved = settings,
     );
-    await tester.tap(find.text('主题切换'));
+    await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('自定义主题'), 180);
     await tester.tap(find.text('自定义主题'));
@@ -582,7 +636,7 @@ void main() {
   testWidgets('announcement subscriptions are not listed in settings',
       (tester) async {
     await _pumpSettings(tester);
-    expect(find.text('主题切换'), findsOneWidget);
+    expect(find.text('外观设置'), findsOneWidget);
     expect(find.text('公告关注'), findsNothing);
     expect(find.text('默认公告'), findsNothing);
     expect(find.text('启动显示'), findsOneWidget);
@@ -601,7 +655,7 @@ void main() {
     });
     await _pumpSettings(tester, webVpnController: controller);
 
-    expect(tester.getTopLeft(find.text('主题切换')).dy,
+    expect(tester.getTopLeft(find.text('外观设置')).dy,
         lessThan(tester.getTopLeft(find.text('WebVPN 连接')).dy));
     await tester.tap(find.text('WebVPN 连接'));
     await tester.pumpAndSettle();
@@ -629,7 +683,7 @@ void main() {
       onStartupTabChanged: service.saveStartupTab,
     );
 
-    expect(tester.getTopLeft(find.text('主题切换')).dy,
+    expect(tester.getTopLeft(find.text('外观设置')).dy,
         lessThan(tester.getTopLeft(find.text('启动显示')).dy));
     expect(tester.getTopLeft(find.text('启动显示')).dy,
         lessThan(tester.getTopLeft(find.text('WebVPN 连接')).dy));

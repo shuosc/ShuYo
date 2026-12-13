@@ -13,17 +13,28 @@ import 'package:shuyo/shared/theme/custom_background.dart';
 import 'package:shuyo/shared/theme/shuyo_theme.dart';
 
 void main() {
-  test('new users start expanded and follow the system until they opt out',
-      () async {
+  test('the default home and system palette need no initial writes', () async {
     SharedPreferences.setMockInitialValues({});
     final service = ClientSettingsService();
     expect(await service.loadThemeId(), isNull);
     expect(await service.loadFollowSystemTheme(), isTrue);
-    expect(await service.loadExpandedHomeHeader(), isTrue);
+    expect(await service.loadHomeAppearance(), defaultHomeAppearance);
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
     await service.saveFollowSystemTheme(false);
     await (await SharedPreferences.getInstance()).reload();
     expect(await ClientSettingsService().loadFollowSystemTheme(), isFalse);
-    expect(await ClientSettingsService().loadExpandedHomeHeader(), isTrue);
+    expect(await ClientSettingsService().loadHomeAppearance(),
+        defaultHomeAppearance);
+  });
+
+  test('home appearance is readable even if preferences reject writes',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = _RejectingPreferences(await SharedPreferences.getInstance());
+    final service = ClientSettingsService(preferencesLoader: () async => prefs);
+    expect(await service.loadHomeAppearance(), defaultHomeAppearance);
+    await expectLater(service.saveCampusSkyEnabled(true), throwsStateError);
+    expect(await service.loadHomeAppearance(), defaultHomeAppearance);
   });
 
   for (final (saved, followed, expected) in [
@@ -42,13 +53,16 @@ void main() {
       final service = ClientSettingsService();
       expect(await service.loadThemeId(), isNull);
       expect(await service.loadFollowSystemTheme(), isTrue);
-      expect(await service.loadExpandedHomeHeader(), expected);
+      expect(await service.loadHomeAppearance(),
+          (expandedHeader: expected, skyEnabled: !followed));
       await service.saveFollowSystemTheme(false);
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       expect(prefs.containsKey(ClientSettingsService.themeIdKey), isFalse);
       expect(await ClientSettingsService().loadFollowSystemTheme(), isFalse);
-      expect(await ClientSettingsService().loadExpandedHomeHeader(), expected);
+      expect(
+          (await ClientSettingsService().loadHomeAppearance()).expandedHeader,
+          expected);
     });
   }
 
@@ -59,7 +73,7 @@ void main() {
       ClientSettingsService.themeIdKey: 'campus_daylight',
     });
     final service = ClientSettingsService();
-    expect(await service.loadExpandedHomeHeader(), isTrue);
+    expect((await service.loadHomeAppearance()).expandedHeader, isTrue);
     expect(await service.loadFollowSystemTheme(), isTrue);
     expect(await service.loadThemeId(), isNull);
   });
@@ -74,7 +88,7 @@ void main() {
     await (await SharedPreferences.getInstance()).reload();
     expect(await service.loadFollowSystemTheme(), isFalse);
     expect(await service.loadThemeId(), isNull);
-    expect(await service.loadExpandedHomeHeader(), isTrue);
+    expect((await service.loadHomeAppearance()).expandedHeader, isTrue);
   });
 
   for (final (theme, followSystem, expanded) in [
@@ -89,7 +103,7 @@ void main() {
         if (followSystem) ClientSettingsService.followSystemThemeKey: true,
       });
       final service = ClientSettingsService();
-      expect(await service.loadExpandedHomeHeader(), expanded);
+      expect((await service.loadHomeAppearance()).expandedHeader, expanded);
       expect(await service.loadThemeId(), theme);
       expect(await service.loadFollowSystemTheme(), followSystem);
       await service.saveFollowSystemTheme(false);
@@ -97,7 +111,9 @@ void main() {
       await service.saveThemeId(nextTheme);
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      expect(await ClientSettingsService().loadExpandedHomeHeader(), expanded);
+      expect(
+          (await ClientSettingsService().loadHomeAppearance()).expandedHeader,
+          expanded);
 
       await service.saveExpandedHomeHeader(!expanded);
       expect(await service.loadThemeId(), nextTheme);
@@ -105,7 +121,9 @@ void main() {
       await service.saveThemeId(theme);
       await service.saveFollowSystemTheme(followSystem);
       await prefs.reload();
-      expect(await ClientSettingsService().loadExpandedHomeHeader(), !expanded);
+      expect(
+          (await ClientSettingsService().loadHomeAppearance()).expandedHeader,
+          !expanded);
     });
   }
 
@@ -117,7 +135,7 @@ void main() {
         ClientSettingsService(preferencesLoader: () async => rejecting);
     await ClientSettingsService().saveExpandedHomeHeader(true);
     await expectLater(service.saveExpandedHomeHeader(false), throwsStateError);
-    expect(await service.loadExpandedHomeHeader(), isTrue);
+    expect((await service.loadHomeAppearance()).expandedHeader, isTrue);
   });
 
   test('a rejected Home layout write restores the preferences cache', () async {

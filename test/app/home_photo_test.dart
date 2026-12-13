@@ -27,6 +27,7 @@ void main() {
       AppDataMigrationService.schemaVersionKey:
           AppDataMigrationService.currentSchemaVersion,
       ClientSettingsService.startupOnboardingCompletedKey: true,
+      ClientSettingsService.campusSkyEnabledKey: true,
     });
     final directory = Directory('build').createTempSync('home_photo_');
     addTearDown(() => directory.deleteSync(recursive: true));
@@ -73,8 +74,14 @@ void main() {
 
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('主题切换'));
+    await tester.tap(find.text('外观设置'));
     await tester.pumpAndSettle();
+    expect(find.text('使用背景图片时暂停显示'), findsOneWidget);
+    expect(
+        tester
+            .widget<Switch>(find.byKey(const ValueKey('campus-sky-switch')))
+            .value,
+        isTrue);
     await tester.ensureVisible(find.text('纸白'));
     await tester.tap(find.text('纸白'));
     await tester.pumpAndSettle();

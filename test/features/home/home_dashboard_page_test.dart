@@ -121,6 +121,7 @@ void main() {
           {required bool loggedIn,
           bool syncing = false,
           bool expired = false,
+          bool titleHeader = false,
           String? displayName,
           ShuYoThemeSpec? theme,
           HomeLayout? layout,
@@ -140,6 +141,8 @@ void main() {
         home: Scaffold(
           body: HomeDashboardPage(
             layout: layout,
+            expandedHomeHeader: titleHeader,
+            campusTime: titleHeader ? DateTime(2026, 9, 4, 9) : null,
             hasAcademicAccount: loggedIn,
             academicSessionExpired: expired,
             academicDisplayName: loggedIn ? displayName ?? '25120000' : null,
@@ -157,6 +160,51 @@ void main() {
           ),
         ),
       );
+
+  testWidgets('title header is the only account entry in all login states',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 810);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var taps = 0;
+    final overview = find.byKey(const ValueKey('home-card:overview'));
+    double? cardTop;
+    for (final (loggedIn, expired, syncing) in [
+      (true, false, false),
+      (false, true, false),
+      (false, false, false),
+      (true, false, true),
+    ]) {
+      await tester.pumpWidget(page(
+        loggedIn: loggedIn,
+        expired: expired,
+        syncing: syncing,
+        titleHeader: true,
+        onLogin: () => taps++,
+      ));
+      expect(loginEntry, findsOneWidget);
+      expect(find.descendant(of: overview, matching: loginEntry), findsNothing);
+      cardTop ??= tester.getTopLeft(overview).dy;
+      expect(tester.getTopLeft(overview).dy, cardTop);
+      final action = syncing
+          ? find.byType(CircularProgressIndicator)
+          : loggedIn
+              ? find.byIcon(Icons.account_circle_outlined)
+              : find.text(expired ? '重新登录' : '立即登录');
+      expect(find.descendant(of: loginEntry, matching: action), findsOneWidget);
+      for (final target in [
+        find.text('早安，有个好心情'),
+        find.text('9 月 4 日　星期五'),
+        action
+      ]) {
+        final before = taps;
+        await tester.tap(target);
+        await tester.pump();
+        expect(taps, before + (syncing ? 0 : 1));
+      }
+    }
+  });
 
   testWidgets('campus card shares the row ripple but refresh stays separate',
       (tester) async {

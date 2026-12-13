@@ -18,7 +18,7 @@ class HomeStyleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    final label = expanded ? '舒展样式' : '经典样式';
+    final label = expanded ? '标题样式' : '默认样式';
     final radius = BorderRadius.circular(14);
     return Semantics(
       button: true,

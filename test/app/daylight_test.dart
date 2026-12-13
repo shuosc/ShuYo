@@ -91,8 +91,8 @@ void main() {
 
     await tester.pumpWidget(ShuYoApp(now: now));
     await tester.pumpAndSettle();
-    expectSky(tester, instant, Brightness.light);
-    expect(find.text('3 月 20 日　星期五'), findsOneWidget);
+    expect(_sky, findsNothing);
+    expect(find.text('3 月 20 日　星期五'), findsNothing);
     Future<void> tap(Finder target) async {
       await tester.tap(target);
       await tester.pumpAndSettle();
@@ -100,7 +100,7 @@ void main() {
 
     Future<void> select(String title) async {
       await tap(find.byTooltip('设置'));
-      await tap(find.text('主题切换'));
+      await tap(find.text('外观设置'));
       await tester.ensureVisible(find.text(title));
       await tester.pumpAndSettle();
       await tap(find.text(title));
@@ -130,14 +130,20 @@ void main() {
       expect(find.textContaining('　星期'), findsNothing);
     }
 
-    expect(await settings.loadExpandedHomeHeader(), isTrue);
+    expectClassic();
+    expect(await settings.loadHomeAppearance(), defaultHomeAppearance);
+    await select('标题样式');
+    expect(find.text('3 月 20 日　星期五'), findsOneWidget);
+    expect(_sky, findsNothing);
+    await select('昼夜星图');
+    expectSky(tester, instant, Brightness.light);
     expect(await settings.loadFollowSystemTheme(), isTrue);
-    await select('经典样式');
+    await select('默认样式');
     expect(await settings.loadFollowSystemTheme(), isTrue);
     expectClassic();
     expect(_sky, findsOneWidget);
-    await select('舒展样式');
-    expect(await settings.loadExpandedHomeHeader(), isTrue);
+    await select('标题样式');
+    expect((await settings.loadHomeAppearance()).expandedHeader, isTrue);
     expect(await settings.loadFollowSystemTheme(), isTrue);
     expectSky(tester, instant, Brightness.light);
     await restart();
@@ -228,8 +234,8 @@ void main() {
     expectSky(tester, instant, Brightness.dark);
     await select('浅色');
     expectSky(tester, instant, Brightness.light);
-    await select('经典样式');
-    expect(await settings.loadExpandedHomeHeader(), isFalse);
+    await select('默认样式');
+    expect((await settings.loadHomeAppearance()).expandedHeader, isFalse);
     expect(await settings.loadThemeId(), ShuYoThemes.systemLightId);
     expect(await settings.loadFollowSystemTheme(), isFalse);
     expectClassic();
@@ -248,7 +254,14 @@ void main() {
     await select('深色');
     expectSky(tester, instant, Brightness.dark);
     expect(_stars(tester), isNotEmpty);
+    await select('昼夜星图');
+    expect(_sky, findsNothing);
+    expectClassic();
     await select('纸白');
+    await restart();
+    expect(_sky, findsNothing);
+    expect((await settings.loadHomeAppearance()).skyEnabled, isFalse);
+    await select('昼夜星图');
     expectSky(tester, instant, Brightness.light);
     expect(_stars(tester), isEmpty);
     expectClassic();
@@ -266,11 +279,11 @@ void main() {
       instant = DateTime.utc(2026, 9, 1, 16, 30);
       await tester.pump(const Duration(minutes: 1));
       await tester.pumpAndSettle();
-      await select(followSystem ? '跟随系统' : '舒展样式');
+      await select(followSystem ? '跟随系统' : '标题样式');
       expectSky(tester, instant, brightness);
       expect(find.text('9 月 2 日　星期三'), findsOneWidget);
       expect(find.text('10:00 · 大学生心理健康 AJ103'), findsOneWidget);
-      expect(await settings.loadExpandedHomeHeader(), isTrue);
+      expect((await settings.loadHomeAppearance()).expandedHeader, isTrue);
       expect(await settings.loadFollowSystemTheme(), followSystem);
       expect(await settings.loadThemeId(), 'paper_light');
       await restart();
@@ -305,11 +318,11 @@ void main() {
     await checkCampusSchedule(followSystem: false);
     await checkCampusSchedule(followSystem: true);
     await select('纸白');
-    await select('经典样式');
+    await select('默认样式');
     expect(find.text('08:00 · 数字逻辑 BJ303'), findsOneWidget);
     await select('跟随系统');
     expectClassic();
-    await select('舒展样式');
+    await select('标题样式');
     await tap(account);
     expect(find.text('账号管理'), findsOneWidget);
     await AcademicAccountStore().clear();
@@ -339,7 +352,7 @@ void main() {
           theme: ShuYoThemes.byId(ShuYoThemes.systemLightId).themeData(),
           home: AppShell(
             sky: CampusSky.at(time),
-            expandedHomeHeader: expanded,
+            homeAppearance: (expandedHeader: expanded, skyEnabled: true),
             initialWebVpnEnabled: false,
             selectedThemeId: ShuYoThemes.systemLightId,
             followSystemTheme: false,
@@ -374,14 +387,16 @@ void main() {
       final notice = find.text('请在设置中退出演示模式');
       expect(notice, findsNothing);
       for (final label in [greeting, date]) {
-        await tester.tapAt(tester.getCenter(label));
+        expect(
+            tester.getRect(account).contains(tester.getCenter(label)), isTrue);
+        await tester.tap(label);
         await tester.pumpAndSettle();
-        expect(notice, findsNothing);
+        expect(notice, findsOneWidget);
+        ScaffoldMessenger.of(tester.element(_home)).removeCurrentSnackBar();
+        await tester.pumpAndSettle();
       }
       final icon = find.byIcon(Icons.account_circle_outlined);
       expect(tester.getRect(account).contains(tester.getCenter(icon)), isTrue);
-      expect(tester.getRect(account).left,
-          greaterThanOrEqualTo(tester.getRect(greeting).right));
       expect(tester.getSize(account).shortestSide,
           greaterThanOrEqualTo(kMinInteractiveDimension));
       expect(
