@@ -64,6 +64,7 @@ class ClientSettingsService {
   static const startupTabKey = 'client.startup.tab';
   static const demoStartupTabKey = 'demo.startup.tab';
   static const homeLayoutKey = 'client.home.layout.v1';
+  static const expandedHomeHeaderKey = 'client.home.expanded_header';
   static const demoHomeLayoutKey = 'demo.home.layout.v1';
   static final _backgroundImageName =
       RegExp(r'^custom_background_[0-9]+\.png$');
@@ -258,8 +259,55 @@ class ClientSettingsService {
     return prefs.getBool(webVpnEnabledKey) ?? false;
   }
 
-  Future<String?> loadThemeId() async {
+  Future<SharedPreferences> _themePreferences() async {
     final prefs = await _preferencesLoader();
+    if (prefs.getString(themeIdKey) != 'campus_daylight') return prefs;
+
+    // Preserve the old effective header before retiring the daylight palette.
+    final followed = prefs.getBool(followSystemThemeKey) == true;
+    if (!prefs.containsKey(expandedHomeHeaderKey)) {
+      await _writeBoolPreference(prefs, expandedHomeHeaderKey, !followed);
+    }
+    if (!followed) {
+      await _writeBoolPreference(prefs, followSystemThemeKey, true);
+    }
+    if (!await prefs.remove(themeIdKey)) {
+      await prefs.reload();
+      throw StateError(themeIdKey);
+    }
+    return prefs;
+  }
+
+  Future<bool> loadExpandedHomeHeader() async {
+    final prefs = await _themePreferences();
+    final saved = prefs.getBool(expandedHomeHeaderKey);
+    if (saved != null) return saved;
+
+    final expanded = !prefs.containsKey(themeIdKey) &&
+        !prefs.containsKey(followSystemThemeKey);
+    await _writeBoolPreference(prefs, expandedHomeHeaderKey, expanded);
+    return expanded;
+  }
+
+  Future<void> saveExpandedHomeHeader(bool expanded) async {
+    await _writeBoolPreference(
+        await _preferencesLoader(), expandedHomeHeaderKey, expanded);
+  }
+
+  Future<void> _writeBoolPreference(
+      SharedPreferences prefs, String key, bool value) async {
+    try {
+      if (!await prefs.setBool(key, value)) {
+        throw StateError(key);
+      }
+    } on Object {
+      await prefs.reload();
+      rethrow;
+    }
+  }
+
+  Future<String?> loadThemeId() async {
+    final prefs = await _themePreferences();
     return prefs.getString(themeIdKey);
   }
 
@@ -269,13 +317,14 @@ class ClientSettingsService {
   }
 
   Future<bool> loadFollowSystemTheme() async {
-    final prefs = await _preferencesLoader();
-    return prefs.getBool(followSystemThemeKey) ?? false;
+    final prefs = await _themePreferences();
+    return prefs.getBool(followSystemThemeKey) ??
+        !prefs.containsKey(themeIdKey);
   }
 
   Future<void> saveFollowSystemTheme(bool enabled) async {
-    final prefs = await _preferencesLoader();
-    await prefs.setBool(followSystemThemeKey, enabled);
+    final prefs = await _themePreferences();
+    await _writeBoolPreference(prefs, followSystemThemeKey, enabled);
   }
 
   Future<CustomBackground?> loadCustomBackground() async {

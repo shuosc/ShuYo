@@ -72,6 +72,26 @@ void main() {
     expect(login.studentIdentityService, same(identity));
   });
 
+  testWidgets('home style cards sit side by side above the color schemes',
+      (tester) async {
+    await _pumpSettings(tester);
+    await tester.tap(find.text('主题切换'));
+    await tester.pumpAndSettle();
+    expect(find.text('首页样式'), findsOneWidget);
+    final classic = tester.getRect(find.text('经典样式'));
+    final expanded = tester.getRect(find.text('舒展样式'));
+    final colors = tester.getRect(find.text('主题配色'));
+    expect(tester.getBottomLeft(find.text('首页样式')).dy, lessThan(classic.top));
+    expect(classic.right, lessThan(expanded.left));
+    expect(classic.center.dy, closeTo(expanded.center.dy, 1));
+    expect(expanded.bottom, lessThan(colors.top));
+    expect(colors.bottom, lessThan(tester.getTopLeft(find.text('跟随系统')).dy));
+    expect(find.text('随日光'), findsNothing);
+    expect(ShuYoThemes.all.map((theme) => theme.name), isNot(contains('随日光')));
+    expect(find.text('深色'), findsOneWidget);
+    expect(find.text('浅色'), findsOneWidget);
+  });
+
   testWidgets('custom theme opens without a photo and disables opacity',
       (tester) async {
     CustomBackground? saved;

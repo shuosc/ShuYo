@@ -34,6 +34,9 @@ class HomeDashboardPage extends StatefulWidget {
     required this.onOpenOtp,
     required this.todayCourseContent,
     this.coursePreviewDate,
+    this.campusTime,
+    this.expandedHomeHeader = true,
+    this.showSky = false,
     required this.announcementContent,
     this.academicCalendarContent,
     this.layout,
@@ -61,6 +64,9 @@ class HomeDashboardPage extends StatefulWidget {
   final VoidCallback onOpenOtp;
   final String todayCourseContent;
   final DateTime? coursePreviewDate;
+  final DateTime? campusTime;
+  final bool expandedHomeHeader;
+  final bool showSky;
   final String announcementContent;
   final String? academicCalendarContent;
   final HomeLayout? layout;
@@ -75,6 +81,8 @@ class HomeDashboardPage extends StatefulWidget {
 
 class _HomeDashboardPageState extends State<HomeDashboardPage> {
   static String? _sessionGreetingText;
+  DateTime? _festivalDate;
+  String? _festivalGreeting;
   int _customIdCounter = 0;
 
   late final TactileReorderController _reorderController;
@@ -586,8 +594,13 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
     final customBackground = CustomBackgroundScope.maybeOf(context) != null;
-    final background =
-        customBackground ? Colors.transparent : colors.background;
+    final time = widget.expandedHomeHeader ? widget.campusTime : null;
+    final background = customBackground || widget.showSky
+        ? Colors.transparent
+        : colors.background;
+    final headerOpensAccount = time != null &&
+        widget.hasAcademicAccount &&
+        !widget.isAcademicLoginCompleting;
     final layout = _effectiveLayout;
     final isEditing = widget.isEditingLayout;
     final pinnedGroupId = layout.pinnedGroupId;
@@ -602,7 +615,9 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
           !visible.any((g) => g.id == pinnedGroupId)) {
         final pinned =
             allGroups.where((g) => g.id == pinnedGroupId).firstOrNull;
-        groups = pinned == null ? visible : [pinned, ...visible];
+        groups = pinned == null || headerOpensAccount
+            ? visible
+            : [pinned, ...visible];
       } else {
         groups = visible;
       }
@@ -617,42 +632,98 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     ];
     final orderedGroups = groups;
 
-    final accountRow = _HomeRow(
-      key: const ValueKey('home-login-entry'),
-      title: widget.isAcademicLoginCompleting
-          ? '正在完成校园登录'
-          : widget.hasAcademicAccount
-              ? widget.academicDisplayName?.isNotEmpty == true
-                  ? '你好，${widget.academicDisplayName}！'
-                  : '你好！'
-              : widget.academicSessionExpired
-                  ? '重新登录'
-                  : '立即登录',
-      content: widget.isAcademicLoginCompleting
-          ? '正在获取课表…'
-          : widget.hasAcademicAccount
-              ? _greeting()
-              : widget.academicSessionExpired
-                  ? '登录已失效，请重新登录'
-                  : '登录后同步个人数据',
-      trailing: SizedBox(
-        width: kMinInteractiveDimension,
-        height: kMinInteractiveDimension,
-        child: Center(
-          child: widget.isAcademicLoginCompleting
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 3),
-                )
-              : const Icon(Icons.account_circle_outlined),
-        ),
-      ),
-      onTap:
-          isEditing || widget.isAcademicLoginCompleting ? null : widget.onLogin,
-    );
+    const accountKey = ValueKey('home-login-entry');
+    final accountTitle = widget.isAcademicLoginCompleting
+        ? '正在完成校园登录'
+        : widget.hasAcademicAccount
+            ? widget.academicDisplayName?.isNotEmpty == true
+                ? '你好，${widget.academicDisplayName}！'
+                : '你好！'
+            : widget.academicSessionExpired
+                ? '重新登录'
+                : '立即登录';
+    final accountRow = headerOpensAccount
+        ? null
+        : _HomeRow(
+            key: accountKey,
+            title: accountTitle,
+            content: widget.isAcademicLoginCompleting
+                ? '正在获取课表…'
+                : widget.hasAcademicAccount
+                    ? _greeting(widget.campusTime)
+                    : widget.academicSessionExpired
+                        ? '登录已失效，请重新登录'
+                        : '登录后同步个人数据',
+            trailing: SizedBox(
+              width: kMinInteractiveDimension,
+              height: kMinInteractiveDimension,
+              child: Center(
+                child: widget.isAcademicLoginCompleting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      )
+                    : const Icon(Icons.account_circle_outlined),
+              ),
+            ),
+            onTap: isEditing || widget.isAcademicLoginCompleting
+                ? null
+                : widget.onLogin,
+          );
 
     final regular = usesExpandedLayout(context);
+    final expandedHeader = time == null
+        ? null
+        : Padding(
+            padding: EdgeInsets.fromLTRB(
+                regular ? 8 : 22, 4, regular ? 0 : 14, regular ? 24 : 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_campusGreeting(time),
+                          style: ShuYoTextStyles.theme.displayLarge
+                              ?.copyWith(color: colors.textPrimary)),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${time.month} 月 ${time.day} 日　星期${'日一二三四五六'[time.weekday % 7]}',
+                        style: ShuYoTextStyles.theme.bodyMedium
+                            ?.copyWith(color: colors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                if (headerOpensAccount)
+                  IconButton(
+                    key: accountKey,
+                    tooltip: accountTitle,
+                    onPressed: widget.onLogin,
+                    iconSize: 30,
+                    style: ButtonStyle(
+                      fixedSize: const WidgetStatePropertyAll(
+                          Size.square(kMinInteractiveDimension)),
+                      splashFactory: NoSplash.splashFactory,
+                      overlayColor:
+                          const WidgetStatePropertyAll(Colors.transparent),
+                      iconColor: WidgetStateProperty.resolveWith((states) =>
+                          states.contains(WidgetState.focused)
+                              ? colors.accent
+                              : colors.textSecondary),
+                      foregroundBuilder: (context, states, child) =>
+                          AnimatedOpacity(
+                        duration: const Duration(milliseconds: 120),
+                        opacity: states.contains(WidgetState.pressed) ? .5 : 1,
+                        child: child,
+                      ),
+                    ),
+                    icon: const Icon(Icons.account_circle_outlined),
+                  ),
+              ],
+            ),
+          );
     final twoColumnsEligible = usesHomeTwoColumnLayout(context);
     final showTwoColumns = twoColumnsEligible &&
         (isEditing || (leftGroups.isNotEmpty && rightGroups.isNotEmpty));
@@ -694,7 +765,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     final standaloneAccountCard = _HomeCard(
       key: const ValueKey('home-account'),
       regular: regular,
-      children: [accountRow],
+      children: [if (accountRow != null) accountRow],
     );
 
     final pinnedLeftGroup =
@@ -713,7 +784,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         orderedGroups.where((g) => g.id == firstGroupId).firstOrNull;
 
     final leftCards = <Widget>[
-      if (orderedGroups.isEmpty) standaloneAccountCard,
+      if (orderedGroups.isEmpty && !headerOpensAccount) standaloneAccountCard,
       for (var i = 0; i < leftGroups.length; i++)
         buildGroupCard(
           leftGroups[i],
@@ -730,7 +801,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         ),
     ];
     final singleColumnCards = <Widget>[
-      if (orderedGroups.isEmpty) standaloneAccountCard,
+      if (orderedGroups.isEmpty && !headerOpensAccount) standaloneAccountCard,
       for (var i = 0; i < orderedGroups.length; i++)
         buildGroupCard(
           orderedGroups[i],
@@ -844,6 +915,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                 28 + bottomInset,
               ),
               children: [
+                if (expandedHeader != null) expandedHeader,
                 if (widget.isDemo) ...[
                   demoBanner(margin: EdgeInsets.zero),
                   const SizedBox(height: 14),
@@ -956,6 +1028,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
             isEditing ? const ScrollCacheExtent.pixels(2000) : null,
         padding: EdgeInsets.only(top: 6, bottom: 16 + bottomInset),
         children: [
+          if (expandedHeader != null) expandedHeader,
           if (widget.isDemo) ...[
             demoBanner(),
             const SizedBox(height: 10),
@@ -975,7 +1048,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     required bool twoColumns,
     required String cardContainerId,
     required int indexInContainer,
-    required Widget accountRow,
+    required Widget? accountRow,
   }) {
     final colors = context.shuyoColors;
     final isEditing = widget.isEditingLayout;
@@ -985,7 +1058,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         key: ValueKey('home-card:${group.id}'),
         regular: regular,
         children: [
-          if (isFirst) accountRow,
+          if (isFirst && accountRow != null) accountRow,
           for (final entry in group.entries)
             if (entry.isDivider)
               Divider(
@@ -1018,7 +1091,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         isModuleDragActive: isModuleDragActive,
         isDropHighlighted: isDropHighlighted,
         children: [
-          if (isFirst) accountRow,
+          if (isFirst && accountRow != null) accountRow,
           for (var index = 0; index < group.entries.length; index++)
             _buildEditableEntry(
               context,
@@ -1762,7 +1835,23 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     };
   }
 
-  String _greeting() {
+  String _campusGreeting(DateTime time) {
+    if (!DateUtils.isSameDay(time, _festivalDate)) {
+      _festivalDate = time;
+      _festivalGreeting = _specialGreeting(time);
+    }
+    return _festivalGreeting ??
+        switch (time.hour) {
+          < 5 || >= 22 => '夜深了，记得休息',
+          < 11 => '早安，有个好心情',
+          < 14 => '停下片刻，稍作休息',
+          < 18 => '下午好，保持节奏',
+          _ => '晚上好，今天辛苦了',
+        };
+  }
+
+  String _greeting(DateTime? campusTime) {
+    if (campusTime != null) return _campusGreeting(campusTime);
     final cached = _sessionGreetingText;
     if (cached != null) {
       return cached;

@@ -38,6 +38,7 @@ import '../home/home_layout_page.dart';
 import 'changelog_page.dart';
 import 'client_feedback_page.dart';
 import 'contributors_page.dart';
+import 'home_style_card.dart';
 import 'privacy_data_page.dart';
 import 'third_party_licenses_page.dart';
 import '../onboarding/startup_onboarding.dart';
@@ -60,6 +61,7 @@ class ClientSettingsPage extends StatefulWidget {
   const ClientSettingsPage({
     super.key,
     required this.settingsService,
+    this.onExpandedHomeHeaderChanged,
     this.onOpenHomeLayout,
     this.homeLayout,
     this.onHomeLayoutChanged,
@@ -87,6 +89,7 @@ class ClientSettingsPage extends StatefulWidget {
   });
 
   final ClientSettingsService settingsService;
+  final ValueChanged<bool>? onExpandedHomeHeaderChanged;
   final VoidCallback? onOpenHomeLayout;
   final HomeLayout? homeLayout;
   final Future<void> Function(HomeLayout)? onHomeLayoutChanged;
@@ -179,6 +182,7 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
     return switch (section) {
       _SettingsSection.theme => _ThemeSettingsPage(
           settingsService: widget.settingsService,
+          onExpandedHomeHeaderChanged: widget.onExpandedHomeHeaderChanged,
           selectedThemeId: widget.selectedThemeId,
           followSystemTheme: widget.followSystemTheme,
           onThemeChanged: widget.onThemeChanged,
@@ -1302,6 +1306,7 @@ class _PermissionItem extends StatelessWidget {
 class _ThemeSettingsPage extends StatefulWidget {
   const _ThemeSettingsPage({
     required this.settingsService,
+    required this.onExpandedHomeHeaderChanged,
     required this.selectedThemeId,
     required this.followSystemTheme,
     required this.onThemeChanged,
@@ -1312,6 +1317,7 @@ class _ThemeSettingsPage extends StatefulWidget {
   });
 
   final ClientSettingsService settingsService;
+  final ValueChanged<bool>? onExpandedHomeHeaderChanged;
   final String selectedThemeId;
   final bool followSystemTheme;
   final Future<void> Function(String themeId) onThemeChanged;
@@ -1325,6 +1331,8 @@ class _ThemeSettingsPage extends StatefulWidget {
 }
 
 class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
+  bool? _expandedHomeHeader;
+  bool _savingHomeHeader = false;
   late String _selectedThemeId;
   late bool _followSystemTheme;
   String? _savingThemeId;
@@ -1340,6 +1348,30 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
     _selectedThemeId = widget.selectedThemeId;
     _followSystemTheme = widget.followSystemTheme;
     _customBackground = widget.customBackground;
+    _loadHomeHeader();
+  }
+
+  Future<void> _loadHomeHeader() async {
+    final expanded = await widget.settingsService.loadExpandedHomeHeader();
+    if (mounted) setState(() => _expandedHomeHeader = expanded);
+  }
+
+  Future<void> _selectHomeHeader(bool expanded) async {
+    if (expanded == _expandedHomeHeader) return;
+    final changed = widget.onExpandedHomeHeaderChanged;
+    setState(() => _savingHomeHeader = true);
+    try {
+      await widget.settingsService.saveExpandedHomeHeader(expanded);
+      changed?.call(expanded);
+      if (mounted) setState(() => _expandedHomeHeader = expanded);
+    } on Object catch (error) {
+      if (mounted) {
+        _showSnack(
+            context, UserErrorMessage.format(error, fallback: '主题保存失败，请稍后重试'));
+      }
+    } finally {
+      if (mounted) setState(() => _savingHomeHeader = false);
+    }
   }
 
   @override
@@ -1372,13 +1404,41 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
           itemCount: ShuYoThemes.all.length + 2,
           itemBuilder: (context, index) {
             if (index == 0) {
-              return _SettingsSwitchRow(
-                title: '跟随系统',
-                value: _followSystemTheme,
-                enabled: _savingThemeId == null &&
-                    !_savingFollowSystemTheme &&
-                    !_savingCustom,
-                onChanged: _toggleFollowSystemTheme,
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 12),
+                  const _AboutGroupTitle('首页样式'),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+                    child: Row(
+                      children: [
+                        for (final expanded in [false, true]) ...[
+                          if (expanded) const SizedBox(width: 12),
+                          Expanded(
+                            child: HomeStyleCard(
+                              expanded: expanded,
+                              selected: expanded == _expandedHomeHeader,
+                              onTap: _expandedHomeHeader == null ||
+                                      _savingHomeHeader
+                                  ? null
+                                  : () => _selectHomeHeader(expanded),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const _AboutGroupTitle('主题配色'),
+                  _SettingsSwitchRow(
+                    title: '跟随系统',
+                    value: _followSystemTheme,
+                    enabled: _savingThemeId == null &&
+                        !_savingFollowSystemTheme &&
+                        !_savingCustom,
+                    onChanged: _toggleFollowSystemTheme,
+                  ),
+                ],
               );
             }
             if (index == ShuYoThemes.all.length + 1) {
@@ -1864,16 +1924,13 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
     }
     setState(() {
       _followSystemTheme = enabled;
+      _selectedThemeId = ShuYoThemes.systemThemeIdFor(
+        MediaQuery.platformBrightnessOf(context),
+      );
       _savingFollowSystemTheme = true;
     });
     try {
       await widget.onFollowSystemThemeChanged(enabled);
-      if (mounted && enabled) {
-        final brightness = MediaQuery.platformBrightnessOf(context);
-        setState(() {
-          _selectedThemeId = ShuYoThemes.systemThemeIdFor(brightness);
-        });
-      }
     } on Object catch (error) {
       if (!mounted) {
         return;
