@@ -171,6 +171,16 @@ class AcademicNativeAuthService {
   static const _thereEntry = 'https://there.shu.edu.cn/login?from=web';
   static const _eportalHost = 'eportal.shu.edu.cn';
   static const _eportalLoginPath = '/api/Identity/User/Login';
+  static Uri get _eportalAuthorizeUri =>
+      Uri.parse(WeComConstants.ssoBase).replace(
+        path: WeComConstants.authorizePath,
+        queryParameters: {
+          'response_type': 'code',
+          'client_id': WeComOAuthTarget.campusCard.clientId,
+          'redirect_uri': WeComOAuthTarget.campusCard.redirectUri,
+          'scope': WeComOAuthTarget.campusCard.scope,
+        },
+      );
   static const _graduateCallbackPrefix =
       '/gsapp/sys/yjsrzfwapp/oauth_shu/callback/';
   static const graduateLoginRequired = 'graduateLoginRequired';
@@ -429,11 +439,14 @@ class AcademicNativeAuthService {
       );
     }
 
-    final callbackUri = _ssoRedirect(
+    var callbackUri = _ssoRedirect(
       response,
       loginUri,
       '登录授权异常，请重试',
     );
+    if (_target == _NativeAuthTarget.campusCard) {
+      callbackUri = await _resolveEportalCallbackUri(callbackUri);
+    }
     _clearChallenge();
     return AcademicLoginResult(callbackUri: callbackUri);
   }
@@ -487,11 +500,14 @@ class AcademicNativeAuthService {
       referer: loginUri,
     );
     _requireSuccess(response);
-    final callbackUri = _ssoRedirect(
+    var callbackUri = _ssoRedirect(
       response,
       loginUri,
       '验证后授权异常，请重试',
     );
+    if (_target == _NativeAuthTarget.campusCard) {
+      callbackUri = await _resolveEportalCallbackUri(callbackUri);
+    }
     _clearChallenge();
     return callbackUri;
   }
@@ -503,9 +519,12 @@ class AcademicNativeAuthService {
   ) {
     final redirect = response['redirectUri']?.toString();
     if (redirect == null || redirect.isEmpty) {
-      // The YJS browser flow can authorize again after successful SSO. Use
-      // the same portal-supplied state and callback, not a reconstructed URL.
-      final authorize = _graduateAuthorizeUri;
+      // The YJS and eportal flows can authorize again after successful SSO.
+      final authorize = _graduateAuthorizeUri ??
+          ((_target == _NativeAuthTarget.undergraduatePortal ||
+                  _target == _NativeAuthTarget.campusCard)
+              ? _eportalAuthorizeUri
+              : null);
       if (authorize != null) return authorize;
       throw AcademicNativeAuthException('missingRedirect', errorMessage);
     }
@@ -905,22 +924,57 @@ class AcademicNativeAuthService {
     );
   }
 
+  /// Follows `newsso.shu.edu.cn/oauth/authorize?...` redirects returned by
+  /// password/2FA login until `newsso` issues the `eportal.shu.edu.cn/login`
+  /// authorization-code callback, without fetching the `eportal` SPA HTML.
+  Future<Uri> _resolveEportalCallbackUri(Uri start) async {
+    var current = start;
+    for (var redirects = 0; redirects < _maxRedirects; redirects++) {
+      if (current.host.toLowerCase() == _eportalHost) {
+        return current;
+      }
+      if (current.scheme != 'https' ||
+          current.host.toLowerCase() != _ssoHost) {
+        break;
+      }
+      final response = await _request('GET', current);
+      final rawNext = _redirectTarget(response, current);
+      await response.drain<void>().timeout(HttpTimeout.normal);
+      final next = rawNext == null ? null : canonicalSsoUri(rawNext);
+      if (next == null || next.path.contains(_newssoPathMarker)) {
+        throw const AcademicNativeAuthException(
+          'eportalAuthorizeFailed',
+          '统一认证登录未完成，请重试',
+        );
+      }
+      current = next;
+    }
+    return current;
+  }
+
   /// Exchanges an `eportal.shu.edu.cn/login?code=...` OAuth callback for an
   /// `eportal` `access_token` and verified `userid`, without touching `jwxt`.
   Future<void> _completeUndergraduatePortalLogin(Uri callbackUri) async {
     _eportalAccessToken = null;
     _eportalStudentId = null;
-    final codes = callbackUri.queryParametersAll['code'];
-    if (callbackUri.scheme != 'https' ||
-        callbackUri.host.toLowerCase() != _eportalHost ||
-        callbackUri.port != 443 ||
-        callbackUri.userInfo.isNotEmpty ||
-        callbackUri.fragment.isNotEmpty ||
-        (callbackUri.path != '/login' && callbackUri.path != '/login/') ||
-        callbackUri.queryParameters.containsKey('error') ||
+    final resolved = await _resolveEportalCallbackUri(callbackUri);
+    final codes = resolved.queryParametersAll['code'];
+    if (resolved.scheme != 'https' ||
+        resolved.host.toLowerCase() != _eportalHost ||
+        resolved.port != 443 ||
+        resolved.userInfo.isNotEmpty ||
+        resolved.fragment.isNotEmpty ||
+        (resolved.path != '/login' && resolved.path != '/login/') ||
+        resolved.queryParameters.containsKey('error') ||
         codes == null ||
         codes.length != 1 ||
         codes.single.trim().isEmpty) {
+      if (kDebugMode) {
+        debugPrint(
+          '[SHU_AUTH] eportal callback rejected '
+          'uri=${_safeLocation(resolved.toString())}',
+        );
+      }
       throw const AcademicNativeAuthException(
         'eportalCallbackInvalid',
         '统一认证授权异常，请重试',
@@ -1129,15 +1183,7 @@ class AcademicNativeAuthService {
       _NativeAuthTarget.there => Uri.parse(_thereEntry),
       _NativeAuthTarget.undergraduatePortal ||
       _NativeAuthTarget.campusCard =>
-        Uri.parse(WeComConstants.ssoBase).replace(
-          path: WeComConstants.authorizePath,
-          queryParameters: {
-            'response_type': 'code',
-            'client_id': WeComOAuthTarget.campusCard.clientId,
-            'redirect_uri': WeComOAuthTarget.campusCard.redirectUri,
-            'scope': WeComOAuthTarget.campusCard.scope,
-          },
-        ),
+        _eportalAuthorizeUri,
       _ => _academicEntry,
     };
     for (var redirects = 0; redirects < _maxRedirects; redirects++) {

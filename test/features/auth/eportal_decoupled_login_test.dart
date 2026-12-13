@@ -341,6 +341,104 @@ void main() {
       }, _RealHttpOverrides()));
 
   test(
+      'undergraduate portal password login follows newsso /oauth/authorize redirect to obtain eportal code',
+      () => HttpOverrides.runWithHttpOverrides(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final httpClient = _RoutingLocalHttpClient(server.port);
+        final secureStore = _MemorySecureStore();
+        final service = AcademicNativeAuthService.forUndergraduatePortal(
+          httpClient: httpClient,
+          secureStore: secureStore,
+        );
+        addTearDown(() async {
+          service.dispose();
+          await server.close(force: true);
+        });
+
+        server.listen((request) async {
+          final path = request.uri.path;
+          if (path == '/oauth/authorize') {
+            final cookie = request.headers.value(HttpHeaders.cookieHeader) ?? '';
+            request.response.statusCode = HttpStatus.found;
+            if (cookie.contains('SHU_OAUTH2=fresh-sso-session')) {
+              request.response.headers.set(
+                HttpHeaders.locationHeader,
+                'https://eportal.shu.edu.cn/login?code=eportal-code-from-authorize',
+              );
+            } else {
+              request.response.headers.set(
+                HttpHeaders.locationHeader,
+                'https://newsso.shu.edu.cn/oauth2/login/encoded-params',
+              );
+            }
+            await request.response.close();
+            return;
+          }
+          if (path == '/oauth2/login/encoded-params') {
+            request.response.statusCode = HttpStatus.ok;
+            request.response.write('<html>login</html>');
+            await request.response.close();
+            return;
+          }
+          if (path == '/oauth/userLogin') {
+            request.response.statusCode = HttpStatus.ok;
+            request.response.headers.add(
+              HttpHeaders.setCookieHeader,
+              'SHU_OAUTH2=fresh-sso-session; Path=/',
+            );
+            // Mirrors live newsso password login: redirectUri points back to
+            // /oauth/authorize rather than directly containing the eportal code.
+            request.response.write(jsonEncode({
+              'message': 'success',
+              'twoStepRequired': false,
+              'redirectUri':
+                  '/oauth/authorize?response_type=code&client_id=WUHWfrntnWYHZfzQ5QvXUCVy&redirect_uri=https%3A%2F%2Feportal.shu.edu.cn%2Flogin&scope=1',
+            }));
+            await request.response.close();
+            return;
+          }
+          if (path == '/api/Identity/User/Login') {
+            expect(request.method, 'POST');
+            expect(
+              request.uri.queryParameters['code'],
+              'eportal-code-from-authorize',
+            );
+            expect(request.headers.value(HttpHeaders.cookieHeader), isNull);
+            request.response.statusCode = HttpStatus.ok;
+            request.response.write(jsonEncode({
+              'type': 1,
+              'errorcode': 0,
+              'message': 'ok',
+              'data': {
+                'access_token': 'eportal-token-from-password-login',
+                'userid': '25120281',
+              },
+            }));
+            await request.response.close();
+            return;
+          }
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+        });
+
+        final loginResult = await service.login(
+          username: '25120281',
+          password: 'test-password',
+        );
+        expect(loginResult.callbackUri, isNotNull);
+        expect(loginResult.callbackUri!.host, 'newsso.shu.edu.cn');
+
+        await service.completeLogin(loginResult.callbackUri!, publish: false);
+        expect(await service.readCampusAccount(), '25120281');
+        expect(service.eportalAccessToken, 'eportal-token-from-password-login');
+        expect(
+          httpClient.visitedPaths,
+          isNot(contains('GET eportal.shu.edu.cn/login')),
+        );
+        expect(httpClient.visitedHosts, isNot(contains('jwxt.shu.edu.cn')));
+      }, _RealHttpOverrides()));
+
+  test(
       'saveStudentId preserves freshly published eportal session for the same student and clears mismatched sessions',
       () async {
     final store = SecureAppStore();
