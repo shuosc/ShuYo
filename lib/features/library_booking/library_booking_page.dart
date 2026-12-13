@@ -6,9 +6,11 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/campus_service_route.dart';
 import '../../data/demo/demo_library_booking.dart';
 import '../../data/models/classroom.dart';
 import '../../data/services/academic_account_store.dart';
+import '../../data/services/campus_route_controller.dart';
 import '../../data/services/chaoxing_booking_adapter.dart';
 import '../../data/services/chaoxing_booking_client.dart';
 import '../../data/services/library_booking_cache.dart';
@@ -151,6 +153,7 @@ class LibraryBookingPage extends StatefulWidget {
     this.thereClientFactory,
     this.chaoxingClient,
     this.useWebVpn = false,
+    this.routeController,
     this.onWebVpnSessionRequired,
     this.onChaoxingLoginRequired,
     this.onCampusLoginRequired,
@@ -171,6 +174,7 @@ class LibraryBookingPage extends StatefulWidget {
         thereClientFactory = null,
         chaoxingClient = null,
         useWebVpn = false,
+        routeController = null,
         onWebVpnSessionRequired = null,
         onChaoxingLoginRequired = null,
         onCampusLoginRequired = null,
@@ -184,6 +188,7 @@ class LibraryBookingPage extends StatefulWidget {
   final ThereBookingClient Function(BookingVenue)? thereClientFactory;
   final ChaoxingBookingClient? chaoxingClient;
   final bool useWebVpn;
+  final CampusRouteController? routeController;
   final Future<bool> Function()? onWebVpnSessionRequired;
   final Future<bool> Function()? onChaoxingLoginRequired;
   final Future<bool> Function()? onCampusLoginRequired;
@@ -208,9 +213,21 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
   bool get _isDemo => widget._demoSession != null;
 
   final Map<BookingVenue, ThereBookingClient> _thereClients = {};
+  final Map<CampusTransport, Map<BookingVenue, ThereBookingClient>>
+      _thereClientsByTransport = {
+    CampusTransport.direct: {},
+    CampusTransport.webVpn: {},
+  };
   final Map<BookingVenue, ChaoxingBookingAdapter> _chaoxingAdapters = {};
-  final Map<BookingVenue, Future<void>> _pendingVenueSelections = {};
+  final Map<Object, Future<void>> _pendingVenueSelections = {};
+  CampusTransport _thereTransport = CampusTransport.direct;
   ChaoxingBookingClient? _ownedChaoxingClient;
+
+  CampusRouteController get _routeController =>
+      widget.routeController ?? CampusRouteController.shared;
+
+  bool get _supportsDynamicThereRouting =>
+      !_isDemo && widget.thereClientFactory == null;
   Future<List<Map<String, dynamic>>>? _sharedChaoxingRoomLoad;
   bool _sharedChaoxingRoomLoadPending = false;
   DateTime? _sharedChaoxingRoomLoadAt;
@@ -255,35 +272,48 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
   LibraryBookingVenueData _clientForVenue(BookingVenue venue) =>
       widget._demoSession?.forVenue(venue) ?? _liveClientForVenue(venue);
 
-  ThereBookingClient _liveClientForVenue(BookingVenue venue) => venue.isChaoxing
-      ? _chaoxingAdapters.putIfAbsent(
-          venue,
-          () => ChaoxingBookingAdapter(
-            client: widget.chaoxingClient ??
-                (_ownedChaoxingClient ??= ChaoxingBookingClient()),
-            schoolClock: () => _schoolNow,
-            loadRooms: _loadSharedChaoxingRooms,
-          ),
-        )
-      : _thereClients.putIfAbsent(
-          venue,
-          () =>
-              widget.thereClientFactory?.call(venue) ??
-              ThereBookingClient(useWebVpn: widget.useWebVpn),
-        );
+  ThereBookingClient _liveClientForVenue(BookingVenue venue) {
+    if (venue.isChaoxing) {
+      return _chaoxingAdapters.putIfAbsent(
+        venue,
+        () => ChaoxingBookingAdapter(
+          client: widget.chaoxingClient ??
+              (_ownedChaoxingClient ??= ChaoxingBookingClient()),
+          schoolClock: () => _schoolNow,
+          loadRooms: _loadSharedChaoxingRooms,
+        ),
+      );
+    }
+    if (widget.thereClientFactory != null) {
+      return _thereClients.putIfAbsent(
+        venue,
+        () => widget.thereClientFactory!(venue),
+      );
+    }
+    return _thereClientsByTransport[_thereTransport]!.putIfAbsent(
+      venue,
+      () => ThereBookingClient(
+        useWebVpn: _thereTransport == CampusTransport.webVpn,
+      ),
+    );
+  }
+
+  Object _selectionKey(BookingVenue venue, ThereBookingClient client) =>
+      (venue, client);
 
   Future<void> _ensureVenueSelected(
       BookingVenue venue, LibraryBookingVenueData client) async {
     if (client is! ThereBookingClient) return;
-    final pending = _pendingVenueSelections[venue];
+    final key = _selectionKey(venue, client);
+    final pending = _pendingVenueSelections[key];
     if (pending != null) return pending;
     final selection = client.selectVenue(venue);
-    _pendingVenueSelections[venue] = selection;
+    _pendingVenueSelections[key] = selection;
     try {
       await selection;
     } finally {
-      if (identical(_pendingVenueSelections[venue], selection)) {
-        _pendingVenueSelections.remove(venue);
+      if (identical(_pendingVenueSelections[key], selection)) {
+        _pendingVenueSelections.remove(key);
       }
     }
   }
@@ -294,7 +324,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     _activeClientVenue = venue;
     if (client is! ThereBookingClient) return;
     if (refresh) {
-      final pending = _pendingVenueSelections[venue];
+      final key = _selectionKey(venue, client);
+      final pending = _pendingVenueSelections[key];
       if (pending != null) {
         try {
           await pending;
@@ -408,6 +439,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     super.initState();
     _campus = _BookingCampus.fromPreferredCampus(widget.initialCampus);
     _day = _clockDay;
+    if (_supportsDynamicThereRouting) {
+      _thereTransport = _routeController.preferredTransport(CampusService.there);
+    }
     unawaited(_refreshHomeData());
   }
 
@@ -416,6 +450,11 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     if (widget.thereClientFactory == null) {
       for (final client in _thereClients.values) {
         client.dispose();
+      }
+      for (final map in _thereClientsByTransport.values) {
+        for (final client in map.values) {
+          client.dispose();
+        }
       }
     }
     for (final adapter in _chaoxingAdapters.values) {
@@ -1258,20 +1297,20 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       if (!_homeAreasByVenue.containsKey(venue)) _loadingHomeAreas.add(venue);
       _homeAreaErrors.remove(venue);
     });
-    final client = _clientForVenue(venue);
     try {
       final request = () async {
         final profile = await _read(() async {
+          final currentClient = _clientForVenue(venue);
           if (interactiveAuth && !venue.isChaoxing) {
             await _selectBookingVenue(venue, refresh: true);
           } else {
-            await _ensureVenueSelected(venue, client);
+            await _ensureVenueSelected(venue, currentClient);
           }
-          return client.profile();
-        }, venue: venue, client: client, interactiveAuth: interactiveAuth);
-        await _checkAccount(profile, client: client);
-        return _read(() => client.areas(_clockDay),
-            venue: venue, client: client, interactiveAuth: interactiveAuth);
+          return currentClient.profile();
+        }, venue: venue, interactiveAuth: interactiveAuth);
+        await _checkAccount(profile, client: _clientForVenue(venue));
+        return _read(() => _clientForVenue(venue).areas(_clockDay),
+            venue: venue, interactiveAuth: interactiveAuth);
       }();
       final areas = await (interactiveAuth
           ? request
@@ -3118,8 +3157,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
 
   Future<_PrefetchedBookingDay> _prefetchBookingDay(String day, String id,
       BookingVenue venue, LibraryBookingVenueData client) async {
-    final data = await _read(() => client.area(id, day, day),
-        venue: venue, client: client);
+    final data = await _read(() => _clientForVenue(venue).area(id, day, day),
+        venue: venue);
     final rules = ThereBookingClient.object(data['bookingTimes']) ?? const {};
     final choices = _timeChoices(rules);
     final explicitMin = rules['minDuration'];
@@ -3134,10 +3173,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         _earliestAllowedStartFor(day), minMinutes)) {
       try {
         final preview = await _read(
-            () => client.area(
+            () => _clientForVenue(venue).area(
                 id, '$day ${defaults.start}', '$day ${defaults.end}'),
-            venue: venue,
-            client: client);
+            venue: venue);
         rooms = ThereBookingClient.objects(preview['rooms']);
         available = rooms.where(_isBookable).length;
       } on Object catch (error) {
@@ -3282,15 +3320,18 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
 
   Future<bool> _fetchVenueBookings(BookingVenue venue,
       {required bool interactiveAuth, required bool prefetchDetails}) async {
-    final client = _clientForVenue(venue);
     _bookingsUpdatedAt.remove(venue);
     try {
       await _read(() async {
-        await _ensureVenueSelected(venue, client);
-        await _checkAccount(await client.profile(), client: client);
-      }, venue: venue, client: client, interactiveAuth: interactiveAuth);
-      final recent = await _read(client.recent,
-          venue: venue, client: client, interactiveAuth: interactiveAuth);
+        final currentClient = _clientForVenue(venue);
+        await _ensureVenueSelected(venue, currentClient);
+        await _checkAccount(
+          await currentClient.profile(),
+          client: currentClient,
+        );
+      }, venue: venue, interactiveAuth: interactiveAuth);
+      final recent = await _read(() => _clientForVenue(venue).recent(),
+          venue: venue, interactiveAuth: interactiveAuth);
       if (!mounted) return false;
       final confirmed = <Map<String, dynamic>>[];
       var writeStatusPending = false;
@@ -3332,8 +3373,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
           }
           Map<String, dynamic>? detail;
           try {
-            detail = await _read(() => client.detail(id),
-                venue: venue, client: client, interactiveAuth: interactiveAuth);
+            detail = await _read(() => _clientForVenue(venue).detail(id),
+                venue: venue, interactiveAuth: interactiveAuth);
           } on Object {
             if (ThereBookingClient.strings(item['abilities'])
                 .contains('cancel')) {
@@ -3496,31 +3537,118 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     BookingVenue? venue,
     LibraryBookingVenueData? client,
     bool interactiveAuth = true,
+    bool allowTransportFallback = true,
   }) async {
     if (_isDemo) return operation();
     final activeVenue = venue ?? _activeClientVenue;
-    final activeClient = client as ThereBookingClient? ??
-        _liveClientForVenue(_activeClientVenue);
+    final canFallback = allowTransportFallback &&
+        _supportsDynamicThereRouting &&
+        !activeVenue.isChaoxing &&
+        client == null;
+    if (!canFallback) {
+      return _readOnCurrentTransport(
+        operation,
+        validateAfterRecovery: validateAfterRecovery,
+        venue: activeVenue,
+        client: client,
+        interactiveAuth: interactiveAuth,
+      );
+    }
+
+    final startingTransport =
+        _routeController.preferredTransport(CampusService.there);
+    _thereTransport = startingTransport;
+    try {
+      final result = await _readOnCurrentTransport(
+        operation,
+        validateAfterRecovery: validateAfterRecovery,
+        venue: activeVenue,
+        interactiveAuth: interactiveAuth,
+      );
+      if (startingTransport == CampusTransport.direct) {
+        _routeController.markDirectReachable(CampusService.there);
+      }
+      return result;
+    } on ThereBookingException catch (error) {
+      final isTransportFailure = error.kind == ThereFailureKind.unreachable ||
+          (error.kind == ThereFailureKind.webVpnLoginRequired &&
+              _routeController.isWebVpnServiceUnavailable());
+      if (!isTransportFailure) rethrow;
+
+      if (startingTransport == CampusTransport.direct) {
+        final canTryWebVpn = _routeController.webVpnFallbackEnabled &&
+            !_routeController.isDirectPreferred(CampusService.there) &&
+            !_routeController.isWebVpnServiceUnavailable();
+        if (!canTryWebVpn) rethrow;
+        _routeController.markDirectUnreachable(CampusService.there);
+        _thereTransport = CampusTransport.webVpn;
+        return _readOnCurrentTransport(
+          operation,
+          validateAfterRecovery: validateAfterRecovery,
+          venue: activeVenue,
+          interactiveAuth: interactiveAuth,
+          ensureVenueBeforeRead: true,
+        );
+      }
+
+      // WebVPN failed — probe direct once in case the user returned to campus.
+      _routeController.markDirectReachable(CampusService.there);
+      _thereTransport = CampusTransport.direct;
+      try {
+        return await _readOnCurrentTransport(
+          operation,
+          validateAfterRecovery: validateAfterRecovery,
+          venue: activeVenue,
+          interactiveAuth: interactiveAuth,
+          ensureVenueBeforeRead: true,
+        );
+      } on Object {
+        _routeController.markDirectUnreachable(CampusService.there);
+        _thereTransport = CampusTransport.webVpn;
+        Error.throwWithStackTrace(error, StackTrace.current);
+      }
+    }
+  }
+
+  Future<T> _readOnCurrentTransport<T>(
+    Future<T> Function() operation, {
+    Future<void> Function(T)? validateAfterRecovery,
+    required BookingVenue venue,
+    LibraryBookingVenueData? client,
+    bool interactiveAuth = true,
+    bool ensureVenueBeforeRead = false,
+  }) async {
+    final activeClient =
+        client as ThereBookingClient? ?? _liveClientForVenue(venue);
     final revision = _authenticationRevision;
     try {
+      if (ensureVenueBeforeRead && !activeClient.hasBusinessSession) {
+        await _ensureVenueSelected(venue, activeClient);
+      }
       return await operation();
     } on ThereBookingException catch (error) {
       if (revision != _authenticationRevision) rethrow;
       if (error.kind == ThereFailureKind.webVpnLoginRequired &&
-          widget.useWebVpn) {
+          (activeClient.useWebVpn || widget.useWebVpn)) {
+        if (_routeController.isWebVpnServiceUnavailable()) {
+          throw const ThereBookingException(
+            ThereFailureKind.unreachable,
+            'WebVPN 服务暂时不可用，请连接校园网或学校 VPN 后重试',
+          );
+        }
         final restored = await _restoreWebVpn(interactiveAuth);
         if (!restored) rethrow;
         activeClient.resetSession();
         return _reportExpiredSession(() => _readAfterRecovery(
             operation, validateAfterRecovery,
-            venue: activeVenue,
+            venue: venue,
             client: activeClient,
-            selectGlobalVenue: client == null));
+            selectGlobalVenue: client == null && venue == _activeClientVenue));
       }
       if (error.kind != ThereFailureKind.loginRequired) rethrow;
     }
     final authenticated = await _authenticate(
-      venue: activeVenue,
+      venue: venue,
       client: activeClient,
       interactive: interactiveAuth,
       expectedRevision: revision,
@@ -3533,9 +3661,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     }
     return _reportExpiredSession(() => _readAfterRecovery(
         operation, validateAfterRecovery,
-        venue: activeVenue,
+        venue: venue,
         client: activeClient,
-        selectGlobalVenue: client == null));
+        selectGlobalVenue: client == null && venue == _activeClientVenue));
   }
 
   Future<T> _readAfterRecovery<T>(
@@ -3984,7 +4112,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final client = _clientForVenue(venue);
     try {
       await _read(() => _selectBookingVenue(venue, refresh: true),
-          venue: venue, client: client);
+          venue: venue, client: client, allowTransportFallback: false);
       await client.cancel(id);
       cancelled = true;
     } on ThereBookingException catch (error) {
@@ -4045,7 +4173,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final client = _liveClientForVenue(venue);
     try {
       await _read(() => _selectBookingVenue(venue, refresh: true),
-          venue: venue, client: client);
+          venue: venue, client: client, allowTransportFallback: false);
       await client.finish(id);
       finished = true;
     } on ThereBookingException catch (error) {
@@ -4083,7 +4211,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final client = _liveClientForVenue(venue) as ChaoxingBookingAdapter;
     try {
       await _read(() => _selectBookingVenue(venue, refresh: true),
-          venue: venue, client: client);
+          venue: venue, client: client, allowTransportFallback: false);
       await client.sign(id);
       signed = true;
     } on ThereBookingException catch (error) {

@@ -66,7 +66,27 @@ class WebVpnGatewayService {
       WebVpnServiceState.unavailable;
 
   /// True when [location] resolved against [current] redirects to the WebVPN
-  /// portal or a proxied SSO login host, meaning the gateway rejected its token.
+  /// portal host itself (`webvpn.shu.edu.cn`), meaning the gateway rejected its
+  /// `webvpn-token` for a proxied campus service.
+  ///
+  /// Proxied services (`there`, `jwxt`, `otp`) legitimately redirect to
+  /// `oauth.shu.edu.cn` / `newsso.shu.edu.cn` for their own OAuth handshakes,
+  /// so business clients must use this check rather than [isPortalLoginRedirect].
+  static bool isPortalRedirect(Uri current, String? location) {
+    if (location == null || location.isEmpty) return false;
+    final Uri resolved;
+    try {
+      resolved = current.resolve(location);
+    } on FormatException {
+      return false;
+    }
+    return isPortalUri(resolved);
+  }
+
+  static bool isPortalUri(Uri uri) => uri.host.toLowerCase() == portalHost;
+
+  /// True when [location] resolved against [current] redirects the portal's own
+  /// `/api/access/user/info` check to the portal login page or SSO host.
   static bool isPortalLoginRedirect(Uri current, String? location) {
     if (location == null || location.isEmpty) return false;
     final Uri resolved;
@@ -276,9 +296,10 @@ class WebVpnGatewayService {
         if (item is! Map) continue;
         final name = item['name']?.toString() ?? '';
         final value = item['value']?.toString() ?? '';
-        final domain = item['domain']?.toString() ?? '';
+        final rawDomain = item['domain']?.toString() ?? '';
+        final domain = rawDomain.isEmpty ? portalHost : rawDomain;
         final path = item['path']?.toString() ?? '/';
-        if (name.isEmpty || value.isEmpty || domain.isEmpty) continue;
+        if (name.isEmpty || value.isEmpty) continue;
         cookies.add(
           SessionCookie(
             name: name,

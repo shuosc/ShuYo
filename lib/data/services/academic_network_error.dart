@@ -46,6 +46,27 @@ class AcademicNetworkException extends AcademicApiException {
     }
     return '$prefix，请连接校园网或学校 VPN 后重试';
   }
+
+  static String pausedDiscoveryMessageFor(
+    AcademicNetworkException error, {
+    bool webVpnSupported = true,
+    bool webVpnEnabled = false,
+    bool webVpnUnavailable = false,
+  }) {
+    if (error.transport == CampusTransport.webVpn) {
+      if (webVpnUnavailable) {
+        return 'WebVPN 服务暂时不可用，查找已暂停，请连接校园网或学校 VPN 后重试';
+      }
+      return error.isTimeout
+          ? '通过 WebVPN 连接教务系统超时，查找已暂停，请连接校园网或学校 VPN 后重试'
+          : '通过 WebVPN 访问教务系统失败，查找已暂停，请连接校园网或学校 VPN 后重试';
+    }
+    final prefix = error.isTimeout ? '连接教务系统超时，查找已暂停' : '无法连接教务系统，查找已暂停';
+    if (webVpnSupported && !webVpnEnabled && !webVpnUnavailable) {
+      return '$prefix，请连接校园网、学校 VPN，或开启 WebVPN 后重试';
+    }
+    return '$prefix，请连接校园网或学校 VPN 后重试';
+  }
 }
 
 /// Runs a `jwxt` HTTP request with a bounded timeout and converts transport

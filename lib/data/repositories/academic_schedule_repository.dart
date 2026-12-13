@@ -12,6 +12,7 @@ import '../models/academic_schedule_collection.dart';
 import '../services/academic_account_store.dart';
 import '../services/academic_network_error.dart';
 import '../services/academic_schedule_api_client.dart';
+import '../services/campus_route_controller.dart';
 import '../services/academic_schedule_collection_store.dart';
 import '../services/graduate_schedule_api_client.dart';
 

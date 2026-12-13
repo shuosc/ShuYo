@@ -4,12 +4,13 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/campus_service_route.dart';
 import '../../core/client_user_agent.dart';
 import '../../core/user_facing_exception.dart';
-import '../../core/webvpn_urls.dart';
 import 'academic_native_auth_service.dart';
 import 'http_timeout.dart';
 import 'session_cookie_jar.dart';
+import 'webvpn_gateway_service.dart';
 
 enum BookingVenue {
   library('校本部图书馆', 'LIB_SEAT', '/mobile/libseat', true),
@@ -77,28 +78,40 @@ class ThereBookingClient implements LibraryBookingVenueData {
     this.useWebVpn = false,
     Future<List<SessionCookie>> Function(Uri)? cookieLoader,
     Future<void> Function(SessionCookie)? cookieSetter,
+    WebVpnGatewayService? webVpnGateway,
   })  : _http = httpClient ?? HttpClient(),
         _cookieJarInstance = cookieJar,
         baseUri = serviceUri ??
-            Uri.parse(useWebVpn
-                ? 'https://https-there-shu-edu-cn-443.webvpn.shu.edu.cn'
-                : 'https://there.shu.edu.cn'),
+            CampusServiceRoutes.there.baseUriFor(
+              useWebVpn ? CampusTransport.webVpn : CampusTransport.direct,
+            ),
         _cookieLoader = cookieLoader,
-        _cookieSetter = cookieSetter {
+        _cookieSetter = cookieSetter,
+        _webVpnGatewayInstance = webVpnGateway {
     _http.connectionTimeout = HttpTimeout.connect;
   }
 
   static const _submitInterval = Duration(seconds: 10);
-  static final directUri = Uri.parse('https://there.shu.edu.cn');
+  static final directUri =
+      CampusServiceRoutes.there.baseUriFor(CampusTransport.direct);
 
   final HttpClient _http;
   final Uri baseUri;
   final bool useWebVpn;
   final Future<List<SessionCookie>> Function(Uri)? _cookieLoader;
   final Future<void> Function(SessionCookie)? _cookieSetter;
+  WebVpnGatewayService? _webVpnGatewayInstance;
   SessionCookieJar? _cookieJarInstance;
   SessionCookieJar get _cookieJar =>
       _cookieJarInstance ??= SessionCookieJar.shared;
+  WebVpnGatewayService get _webVpnGateway => _webVpnGatewayInstance ??=
+      _cookieLoader != null || _cookieJarInstance != null
+          ? WebVpnGatewayService(
+              cookieJar: _cookieJarInstance,
+              cookieLoader: _cookieLoader,
+              cookieSetter: _cookieSetter ?? (_) async {},
+            )
+          : WebVpnGatewayService.shared;
   AcademicSessionCookieStore _cookies = AcademicSessionCookieStore();
   bool _browserCookiesLoaded = false;
   String? _portalWebVpnToken;
@@ -762,11 +775,11 @@ class ThereBookingClient implements LibraryBookingVenueData {
           'durationMs=${timer.elapsedMilliseconds}',
         );
       }
-      final redirect = location == null ? null : uri.resolve(location);
       if (useWebVpn &&
           response.statusCode >= 300 &&
           response.statusCode < 400 &&
-          redirect?.host == Uri.parse(WebVpnUrls.portal).host) {
+          WebVpnGatewayService.isPortalRedirect(uri, location)) {
+        _portalWebVpnToken = null;
         throw const ThereBookingException(
           ThereFailureKind.webVpnLoginRequired,
           'WebVPN 登录已失效，请在账号管理中恢复后重试',
@@ -797,10 +810,15 @@ class ThereBookingClient implements LibraryBookingVenueData {
           ThereFailureKind.uncertain,
           '预约结果暂未确认，请先查看「我的预约」',
         )
-      : const ThereBookingException(
-          ThereFailureKind.unreachable,
-          '暂时无法访问预约系统。请连接校园网、学校 VPN，或开启 WebVPN 后重试。',
-        );
+      : useWebVpn
+          ? const ThereBookingException(
+              ThereFailureKind.unreachable,
+              '通过 WebVPN 访问预约系统失败，请连接校园网或学校 VPN 后重试',
+            )
+          : const ThereBookingException(
+              ThereFailureKind.unreachable,
+              '暂时无法访问预约系统。请连接校园网、学校 VPN，或开启 WebVPN 后重试。',
+            );
 
   void _logTransportFailure(String path, String kind, int durationMs) {
     if (!kDebugMode) return;
@@ -885,14 +903,9 @@ class ThereBookingClient implements LibraryBookingVenueData {
   Future<void> _loadBrowserCookies() async {
     if (_browserCookiesLoaded) return;
     if (useWebVpn) {
-      final portal = Uri.parse(WebVpnUrls.portal);
-      final portalCookies = await (_cookieLoader?.call(portal) ??
-          _cookieJar.getCookies(domain: portal));
-      _portalWebVpnToken = [
-        for (final cookie in portalCookies)
-          if (cookie.name == 'webvpn-token' && cookie.value.isNotEmpty)
-            cookie.value,
-      ].lastOrNull;
+      _portalWebVpnToken = await _webVpnGateway.loadPortalToken(
+        proxiedFallbackUri: baseUri,
+      );
     }
     final values = await (_cookieLoader?.call(baseUri) ??
         _cookieJar.getCookies(domain: baseUri));

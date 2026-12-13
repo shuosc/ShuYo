@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shuyo/core/campus_service_route.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/data/models/academic_schedule.dart';
 import 'package:shuyo/data/repositories/academic_schedule_repository.dart';
@@ -277,10 +278,28 @@ class _FakeAcademicAuthService implements AcademicAuthService {
   Future<Set<String>> clearCookies() async => {};
 
   @override
+  Future<Set<String>> clearCookiesForTransport(CampusTransport transport) async =>
+      {};
+
+  @override
   Future<void> markLoggedIn() async {}
 
   @override
   Future<String?> cookieHeader({Uri? targetUri}) async => null;
+
+  @override
+  Future<({String? cookieHeader, bool missingWebVpnToken})>
+      resolveCookieHeaderForTransport({
+    Uri? targetUri,
+    required CampusTransport transport,
+  }) async =>
+          (cookieHeader: null, missingWebVpnToken: false);
+
+  @override
+  Future<WebVpnSessionStatus> validateAcademicSession({
+    CampusTransport transport = CampusTransport.direct,
+  }) async =>
+      WebVpnSessionStatus.loginRequired;
 
   @override
   Future<String?> cookieHeaderForIdentityVerification(

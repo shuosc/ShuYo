@@ -19,6 +19,7 @@ import 'package:shuyo/data/services/academic_network_error.dart';
 import 'package:shuyo/data/services/academic_progress_api_client.dart';
 import 'package:shuyo/data/services/academic_ranking_api_client.dart';
 import 'package:shuyo/data/services/academic_schedule_api_client.dart';
+import 'package:shuyo/data/services/campus_route_controller.dart';
 import 'package:shuyo/data/services/unified_account_service.dart';
 import 'package:shuyo/features/home/academic_progress_page.dart';
 import 'package:shuyo/shared/user_error_message.dart';
@@ -86,6 +87,11 @@ class _UnavailableWebVpnAuth extends AcademicAuthService {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    CampusRouteController.shared.resetForTesting();
+  });
+
+  tearDown(() {
+    CampusRouteController.shared.resetForTesting();
   });
 
   group('jwxt API clients produce campus-network guidance on transport errors',
@@ -105,7 +111,7 @@ void main() {
             .having(
               (e) => UserErrorMessage.format(e),
               'message',
-              '无法连接教务系统，请连接校园网或学校 VPN 后重试',
+              '无法连接教务系统，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
             )),
       );
 
@@ -124,7 +130,7 @@ void main() {
             .having(
               (e) => UserErrorMessage.format(e),
               'message',
-              '连接教务系统超时，请连接校园网或学校 VPN 后重试',
+              '连接教务系统超时，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
             )),
       );
     });
@@ -143,7 +149,7 @@ void main() {
             .having(
               (e) => e.message,
               'message',
-              '连接教务系统超时，请连接校园网或学校 VPN 后重试',
+              '连接教务系统超时，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
             )),
       );
     });
@@ -162,7 +168,7 @@ void main() {
             .having(
               (e) => e.message,
               'message',
-              '无法连接教务系统，请连接校园网或学校 VPN 后重试',
+              '无法连接教务系统，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
             )),
       );
     });
@@ -185,7 +191,7 @@ void main() {
 
       expect(
         repo.discoveryState.value.message,
-        '连接教务系统超时，请连接校园网或学校 VPN 后重试',
+        '连接教务系统超时，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
       );
     });
 
@@ -220,13 +226,13 @@ void main() {
 
       expect(
         repo.discoveryState.value.message,
-        '无法连接教务系统，查找已暂停，请连接校园网或学校 VPN 后重试',
+        '无法连接教务系统，查找已暂停，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
       );
       final records = await repo.loadSavedSchedules();
       expect(records, isNotEmpty);
       expect(
         records.first.lastError,
-        '无法连接教务系统，请连接校园网或学校 VPN 后重试',
+        '无法连接教务系统，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
       );
     });
   });
@@ -275,7 +281,7 @@ void main() {
             .having(
               (e) => e.message,
               'message',
-              '无法连接教务系统，请连接校园网或学校 VPN 后重试',
+              '无法连接教务系统，请连接校园网、学校 VPN，或开启 WebVPN 后重试',
             )),
       );
     });

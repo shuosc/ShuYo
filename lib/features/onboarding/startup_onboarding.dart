@@ -1315,7 +1315,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
                     children: [
                       Expanded(
                         child: Text(
-                          '用于在校外网络下访问校内服务',
+                          '直连不可用时，通过 WebVPN 访问校内服务',
                           style: TextStyle(
                             color: colors.onSurfaceVariant,
                             height: 1.45,

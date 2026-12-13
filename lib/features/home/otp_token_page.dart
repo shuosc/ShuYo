@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/otp_token.dart';
 import '../../data/repositories/otp_token_repository.dart';
+import '../../data/services/campus_route_controller.dart';
 import '../../data/services/otp_token_api_client.dart';
 import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
@@ -162,6 +163,16 @@ class _OtpTokenPageState extends State<OtpTokenPage>
   /// clear it and pause polling until the account is restored.
   Future<bool> _onFailure(OtpTokenException? error) async {
     if (!mounted) return false;
+    if (error != null &&
+        error.code == OtpTokenException.webVpnLoginRequired &&
+        CampusRouteController.shared.isWebVpnServiceUnavailable()) {
+      const message = 'WebVPN 服务暂时不可用，请连接校园网或学校 VPN 后重试';
+      if (message != _reportedError) {
+        _reportedError = message;
+        _showSnack(message);
+      }
+      return false;
+    }
     if (error != null &&
         (error.code == OtpTokenException.sessionNotReused ||
             error.code == OtpTokenException.webVpnLoginRequired)) {

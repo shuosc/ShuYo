@@ -670,7 +670,7 @@ class _WebVpnSettingsPageState extends State<_WebVpnSettingsPage> {
                                 Text(
                                   widget.isDemo
                                       ? '演示模式下不可修改'
-                                      : '用于在校外网络下访问校内服务',
+                                      : '直连不可用时，通过 WebVPN 访问校内服务',
                                   style: TextStyle(
                                     color: Theme.of(context)
                                         .colorScheme

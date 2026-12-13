@@ -8,15 +8,19 @@ import 'package:pointycastle/export.dart';
 
 import '../../core/academic_constants.dart';
 import '../../core/academic_url_resolver.dart';
+import '../../core/campus_service_route.dart';
 import '../../core/client_user_agent.dart';
 import '../../core/user_facing_exception.dart';
 import '../../core/wecom_constants.dart';
 import 'academic_auth_service.dart';
 import 'academic_account_store.dart';
+import 'academic_network_error.dart';
+import 'campus_route_controller.dart';
 import 'graduate_session_store.dart';
 import 'http_timeout.dart';
 import 'session_cookie_jar.dart';
 import 'webvpn_device_id.dart';
+import 'webvpn_gateway_service.dart';
 import 'webvpn_session_store.dart';
 
 enum AcademicVerificationMethod { wecom, sms }
@@ -82,34 +86,47 @@ class AcademicPasswordEncryptor {
 }
 
 class AcademicNativeAuthService {
-  AcademicNativeAuthService({HttpClient? httpClient})
-      : _target = _NativeAuthTarget.academic,
-        _client = httpClient ?? HttpClient() {
+  AcademicNativeAuthService({
+    HttpClient? httpClient,
+    WebVpnGatewayService? webVpnGateway,
+    CampusRouteController? routeController,
+  })  : _target = _NativeAuthTarget.academic,
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = webVpnGateway ?? WebVpnGatewayService.shared,
+        _routeController = routeController ?? CampusRouteController.shared {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
   AcademicNativeAuthService.forGraduate({HttpClient? httpClient})
       : _target = _NativeAuthTarget.graduate,
-        _client = httpClient ?? HttpClient() {
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = WebVpnGatewayService.shared,
+        _routeController = CampusRouteController.shared {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
   AcademicNativeAuthService.forWebVpn({
     HttpClient? httpClient,
   })  : _target = _NativeAuthTarget.webVpn,
-        _client = httpClient ?? HttpClient() {
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = WebVpnGatewayService.shared,
+        _routeController = CampusRouteController.shared {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
   AcademicNativeAuthService.forThere({HttpClient? httpClient})
       : _target = _NativeAuthTarget.there,
-        _client = httpClient ?? HttpClient() {
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = WebVpnGatewayService.shared,
+        _routeController = CampusRouteController.shared {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
   AcademicNativeAuthService.forCampusCard({HttpClient? httpClient})
       : _target = _NativeAuthTarget.campusCard,
-        _client = httpClient ?? HttpClient() {
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = WebVpnGatewayService.shared,
+        _routeController = CampusRouteController.shared {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
@@ -124,8 +141,13 @@ class AcademicNativeAuthService {
   static const _graduateCallbackPrefix =
       '/gsapp/sys/yjsrzfwapp/oauth_shu/callback/';
   static const graduateLoginRequired = 'graduateLoginRequired';
+  static const webVpnLoginRequired = 'webVpnLoginRequired';
+  static const academicNetworkTimeout = 'academicNetworkTimeout';
+  static const academicNetworkUnreachable = 'academicNetworkUnreachable';
   final _NativeAuthTarget _target;
   final HttpClient _client;
+  final WebVpnGatewayService _webVpnGateway;
+  final CampusRouteController _routeController;
   final AcademicSessionCookieStore _cookieStore = AcademicSessionCookieStore();
 
   Uri? _loginUri;
@@ -137,6 +159,10 @@ class AcademicNativeAuthService {
   // The WebVPN challenge identifier the authorization code belongs to, kept
   // between `auth/start` and the callback that has to finish the handshake.
   String? _webVpnExternalId;
+  // Portal gateway token used only while redeeming a proxied jwxt callback;
+  // never persisted into `_cookieStore` so it never shadows portal cookies.
+  String? _portalWebVpnToken;
+  CampusTransport _academicCompletionTransport = CampusTransport.direct;
 
   void dispose() => _client.close(force: true);
 
@@ -439,18 +465,37 @@ class AcademicNativeAuthService {
   /// reaches the same session, because no step of the exchange depends on page
   /// script. The collected cookies are published to the shared jar unless this
   /// is a one-time data deletion verification.
-  Future<void> completeLogin(Uri callbackUri, {bool publish = true}) {
+  Future<void> completeLogin(Uri callbackUri, {bool publish = true}) =>
+      completeLoginForTransport(
+        callbackUri,
+        publish: publish,
+        transport: CampusTransport.direct,
+      );
+
+  Future<void> completeLoginForTransport(
+    Uri callbackUri, {
+    bool publish = true,
+    CampusTransport transport = CampusTransport.direct,
+  }) {
     return _runAuthenticationStage(
       'complete-login',
       HttpTimeout.oauthCompletion,
-      () => _completeLogin(callbackUri, publish: publish),
+      () => _completeLogin(
+        callbackUri,
+        publish: publish,
+        transport: transport,
+      ),
     );
   }
 
-  Future<void> _completeLogin(Uri callbackUri, {required bool publish}) async {
+  Future<void> _completeLogin(
+    Uri callbackUri, {
+    required bool publish,
+    required CampusTransport transport,
+  }) async {
     switch (_target) {
       case _NativeAuthTarget.academic:
-        await _completeAcademicLogin(callbackUri);
+        await _completeAcademicLogin(callbackUri, transport: transport);
       case _NativeAuthTarget.graduate:
         await _completeGraduateLogin(callbackUri);
       case _NativeAuthTarget.there:
@@ -565,24 +610,31 @@ class AcademicNativeAuthService {
     );
   }
 
-  static const _academicTimeoutException = AcademicNativeAuthException(
-    'academicNetworkTimeout',
-    '连接教务系统超时，请连接校园网或学校 VPN 后重试',
-  );
+  AcademicNativeAuthException _academicTransportException({
+    required bool isTimeout,
+    required CampusTransport transport,
+  }) =>
+      AcademicNativeAuthException(
+        isTimeout ? academicNetworkTimeout : academicNetworkUnreachable,
+        AcademicNetworkException.messageFor(
+          isTimeout: isTimeout,
+          transport: transport,
+          webVpnSupported: true,
+          webVpnEnabled: _routeController.webVpnFallbackEnabled,
+          webVpnUnavailable: _routeController.isWebVpnServiceUnavailable(),
+        ),
+      );
 
-  static const _academicUnreachableException = AcademicNativeAuthException(
-    'academicNetworkUnreachable',
-    '无法连接教务系统，请连接校园网或学校 VPN 后重试',
-  );
-
-  static AcademicNativeAuthException _academicSocketException(
-    SocketException error,
-  ) {
+  AcademicNativeAuthException _academicSocketException(
+    SocketException error, {
+    required CampusTransport transport,
+  }) {
     final text =
         '${error.message} ${error.osError?.message ?? ''}'.toLowerCase();
-    return text.contains('timed out') || text.contains('timeout')
-        ? _academicTimeoutException
-        : _academicUnreachableException;
+    return _academicTransportException(
+      isTimeout: text.contains('timed out') || text.contains('timeout'),
+      transport: transport,
+    );
   }
 
   static const _invalidGraduateWeComRedirect = AcademicNativeAuthException(
@@ -787,38 +839,86 @@ class AcademicNativeAuthService {
 
   /// Follows the jwxt callback until it reaches a page only a live session can
   /// serve.
-  Future<void> _completeAcademicLogin(Uri callbackUri) async {
-    var current = callbackUri;
-    var ticketReloaded = false;
-    for (var redirects = 0; redirects < _maxRedirects; redirects++) {
-      final response = await _request('GET', current);
-      final next = _redirectTarget(response, current);
-      await response.drain<void>().timeout(HttpTimeout.normal);
-      if (next != null) {
-        current = next;
-        continue;
-      }
-      if (!ticketReloaded &&
-          AcademicUrlResolver.isTicketLoginUrl(current.toString())) {
-        // The ticket page hands the session over through a page-level
-        // redirect, so no `Location` header follows it. Requesting the home
-        // page performs the same exchange.
-        ticketReloaded = true;
-        current = AcademicUrlResolver.homeUri;
-        continue;
-      }
-      if (!AcademicUrlResolver.isAcademicSessionUrl(current.toString())) {
+  Future<void> _completeAcademicLogin(
+    Uri callbackUri, {
+    CampusTransport transport = CampusTransport.direct,
+  }) async {
+    _academicCompletionTransport = transport;
+    if (transport == CampusTransport.webVpn) {
+      final token = await _webVpnGateway.loadPortalToken(
+        proxiedFallbackUri:
+            AcademicUrlResolver.baseUriFor(CampusTransport.webVpn),
+      );
+      if (token == null || token.isEmpty) {
         throw const AcademicNativeAuthException(
-          'academicSessionNotEstablished',
-          '教务系统登录未完成，请重试',
+          webVpnLoginRequired,
+          'WebVPN 登录已失效，请在账号管理中恢复后重试',
         );
       }
-      return;
+      _portalWebVpnToken = token;
+    } else {
+      _portalWebVpnToken = null;
     }
-    throw const AcademicNativeAuthException(
-      'tooManyRedirects',
-      '教务系统登录跳转异常，请稍后重试',
-    );
+    var current = transport == CampusTransport.webVpn
+        ? CampusServiceRoutes.academic.mapUri(
+            callbackUri,
+            transport: CampusTransport.webVpn,
+          )
+        : callbackUri;
+    var ticketReloaded = false;
+    try {
+      for (var redirects = 0; redirects < _maxRedirects; redirects++) {
+        final response = await _request('GET', current);
+        final next = _redirectTarget(response, current);
+        await response.drain<void>().timeout(HttpTimeout.normal);
+        if (next != null) {
+          if (transport == CampusTransport.webVpn &&
+              WebVpnGatewayService.isPortalUri(next)) {
+            throw const AcademicNativeAuthException(
+              webVpnLoginRequired,
+              'WebVPN 登录已失效，请在账号管理中恢复后重试',
+            );
+          }
+          current = transport == CampusTransport.webVpn &&
+                  CampusServiceRoutes.academic.ownsHost(next.host)
+              ? CampusServiceRoutes.academic.mapUri(
+                  next,
+                  transport: CampusTransport.webVpn,
+                )
+              : next;
+          continue;
+        }
+        if (!ticketReloaded &&
+            AcademicUrlResolver.isTicketLoginUrl(
+              current.toString(),
+              transport: transport,
+            )) {
+          // The ticket page hands the session over through a page-level
+          // redirect, so no `Location` header follows it. Requesting the home
+          // page performs the same exchange.
+          ticketReloaded = true;
+          current = AcademicUrlResolver.homeUriFor(transport);
+          continue;
+        }
+        if (!AcademicUrlResolver.isAcademicSessionUrl(
+          current.toString(),
+          transport: transport,
+        )) {
+          throw const AcademicNativeAuthException(
+            'academicSessionNotEstablished',
+            '教务系统登录未完成，请重试',
+          );
+        }
+        return;
+      }
+      throw const AcademicNativeAuthException(
+        'tooManyRedirects',
+        '教务系统登录跳转异常，请稍后重试',
+      );
+    } finally {
+      _portalWebVpnToken = null;
+      _academicCompletionTransport = CampusTransport.direct;
+    }
   }
 
   /// Finishes the WebVPN handshake the callback page used to run.
@@ -1116,23 +1216,48 @@ class AcademicNativeAuthService {
         'uri=${_describeUri(uri)}',
       );
     }
-    final isAcademicHost = uri.host.toLowerCase() == AcademicConstants.host;
+    final isDirectAcademicHost =
+        uri.host.toLowerCase() == AcademicConstants.host;
+    final isWebVpnAcademicHost = CampusServiceRoutes.academic
+        .ownsHost(uri.host, transport: CampusTransport.webVpn);
+    final academicTransport = isWebVpnAcademicHost
+        ? CampusTransport.webVpn
+        : isDirectAcademicHost
+            ? CampusTransport.direct
+            : null;
     late final HttpClientRequest request;
     try {
       request = await _client.openUrl(method, uri).timeout(
             HttpTimeout.connect,
           );
     } on TimeoutException {
-      if (isAcademicHost) throw _academicTimeoutException;
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: true,
+          transport: academicTransport,
+        );
+      }
       rethrow;
     } on SocketException catch (error) {
-      if (isAcademicHost) throw _academicSocketException(error);
+      if (academicTransport != null) {
+        throw _academicSocketException(error, transport: academicTransport);
+      }
       rethrow;
     } on TlsException {
-      if (isAcademicHost) throw _academicUnreachableException;
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: false,
+          transport: academicTransport,
+        );
+      }
       rethrow;
     } on HttpException {
-      if (isAcademicHost) throw _academicUnreachableException;
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: false,
+          transport: academicTransport,
+        );
+      }
       rethrow;
     }
     request.followRedirects = false;
@@ -1159,16 +1284,33 @@ class AcademicNativeAuthService {
       request.abort(
         TimeoutException('学校认证服务请求超时', HttpTimeout.normal),
       );
-      if (isAcademicHost) throw _academicTimeoutException;
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: true,
+          transport: academicTransport,
+        );
+      }
       rethrow;
     } on SocketException catch (error) {
-      if (isAcademicHost) throw _academicSocketException(error);
+      if (academicTransport != null) {
+        throw _academicSocketException(error, transport: academicTransport);
+      }
       rethrow;
     } on TlsException {
-      if (isAcademicHost) throw _academicUnreachableException;
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: false,
+          transport: academicTransport,
+        );
+      }
       rethrow;
     } on HttpException {
-      if (isAcademicHost) throw _academicUnreachableException;
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: false,
+          transport: academicTransport,
+        );
+      }
       rethrow;
     }
     if (kDebugMode) {
@@ -1216,7 +1358,10 @@ class AcademicNativeAuthService {
         debugPrintStack(label: '[SHU_AUTH] stack', stackTrace: stackTrace);
       }
       throw switch (_target) {
-        _NativeAuthTarget.academic => _academicTimeoutException,
+        _NativeAuthTarget.academic => _academicTransportException(
+            isTimeout: true,
+            transport: _academicCompletionTransport,
+          ),
         _NativeAuthTarget.webVpn => const AcademicNativeAuthException(
             'timeout',
             '连接 WebVPN 服务超时，请稍后重试',
@@ -1285,6 +1430,29 @@ class AcademicNativeAuthService {
   }
 
   void _saveCookies(Uri source, List<Cookie> cookies) {
+    if (CampusServiceRoutes.academic
+        .ownsHost(source.host, transport: CampusTransport.webVpn)) {
+      final canonicalHost =
+          CampusServiceRoutes.academic.hostFor(CampusTransport.webVpn);
+      final proxied = <Cookie>[];
+      for (final cookie in cookies) {
+        // Portal owns webvpn-token; never persist a proxied shadow copy.
+        if (cookie.name == 'webvpn-token') continue;
+        final rewritten = Cookie(cookie.name, cookie.value)
+          ..domain = canonicalHost
+          ..path = cookie.path?.isNotEmpty == true ? cookie.path : '/'
+          ..expires = cookie.expires
+          ..maxAge = cookie.maxAge
+          ..secure = cookie.secure
+          ..httpOnly = cookie.httpOnly;
+        proxied.add(rewritten);
+      }
+      _cookieStore.save(
+        CampusServiceRoutes.academic.baseUriFor(CampusTransport.webVpn),
+        proxied,
+      );
+      return;
+    }
     if (_target != _NativeAuthTarget.graduate) {
       _cookieStore.save(source, cookies);
       return;
@@ -1309,7 +1477,24 @@ class AcademicNativeAuthService {
     _cookieStore.save(source, scoped);
   }
 
-  String _cookieHeader(Uri uri) => _cookieStore.headerFor(uri);
+  String _cookieHeader(Uri uri) {
+    final scoped = _cookieStore.headerFor(uri);
+    final token = _portalWebVpnToken;
+    if (token == null ||
+        token.isEmpty ||
+        !CampusServiceRoutes.academic
+            .ownsHost(uri.host, transport: CampusTransport.webVpn)) {
+      return scoped;
+    }
+    final filtered = scoped
+        .split(';')
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty && !part.startsWith('webvpn-token='))
+        .join('; ');
+    return filtered.isEmpty
+        ? 'webvpn-token=$token'
+        : 'webvpn-token=$token; $filtered';
+  }
 
   String _extractParams(Uri loginUri) {
     final index = loginUri.path.indexOf(_newssoPathMarker);

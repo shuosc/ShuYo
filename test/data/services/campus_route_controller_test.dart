@@ -113,16 +113,24 @@ void main() {
         CampusTransport.direct,
       );
 
-      // Calling preferDirect resets only this service without disabling global WebVPN.
+      // Calling preferDirect pins only this service to direct without disabling
+      // global WebVPN for other services.
       controller.preferDirect(CampusService.academic);
       expect(controller.webVpnFallbackEnabled, isTrue);
+      expect(controller.isDirectPreferred(CampusService.academic), isTrue);
+      expect(
+        controller.preferredTransport(CampusService.academic),
+        CampusTransport.direct,
+      );
+      // While pinned, even marking direct unreachable keeps this service direct.
+      controller.markDirectUnreachable(CampusService.academic);
       expect(
         controller.preferredTransport(CampusService.academic),
         CampusTransport.direct,
       );
 
-      // TTL expiration also restores direct-first.
-      controller.markDirectUnreachable(CampusService.academic);
+      // Releasing the pin restores TTL-based WebVPN selection and expiration.
+      controller.clearDirectPreference(CampusService.academic);
       expect(
         controller.preferredTransport(CampusService.academic),
         CampusTransport.webVpn,

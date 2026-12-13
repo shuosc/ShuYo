@@ -36,6 +36,7 @@ class CampusRouteController {
   bool _webVpnFallbackEnabled = false;
   int _revision = 0;
   final Map<CampusService, DateTime> _directUnreachableAt = {};
+  final Set<CampusService> _directPreferredServices = {};
 
   bool get webVpnFallbackEnabled => _webVpnFallbackEnabled;
   int get revision => _revision;
@@ -45,6 +46,7 @@ class CampusRouteController {
     if (_webVpnFallbackEnabled != webVpnFallbackEnabled) {
       _webVpnFallbackEnabled = webVpnFallbackEnabled;
       _revision++;
+      _directPreferredServices.clear();
       if (!webVpnFallbackEnabled) {
         _directUnreachableAt.clear();
       }
@@ -78,12 +80,23 @@ class CampusRouteController {
     _directUnreachableAt.remove(service);
   }
 
-  /// Clears per-service direct-failure memory for [service] so the next
-  /// request tries [CampusTransport.direct] first without disabling WebVPN for
-  /// other services.
+  bool isDirectPreferred(CampusService service) =>
+      _directPreferredServices.contains(service);
+
+  /// Pins [service] to [CampusTransport.direct] without disabling WebVPN for
+  /// other services, clearing any cached direct-failure mark for [service].
   void preferDirect(CampusService service) {
     _directUnreachableAt.remove(service);
+    _directPreferredServices.add(service);
     _revision++;
+  }
+
+  /// Releases a per-service direct override so [service] can fall back to
+  /// WebVPN again when direct access is unavailable.
+  void clearDirectPreference(CampusService service) {
+    if (_directPreferredServices.remove(service)) {
+      _revision++;
+    }
   }
 
   /// Resets all cached direct-failure marks (e.g., on app resume or network
@@ -95,7 +108,9 @@ class CampusRouteController {
   /// Chooses the starting transport for [service].
   CampusTransport preferredTransport(CampusService service, {DateTime? now}) {
     final route = CampusServiceRoutes.of(service);
-    if (!route.supportsWebVpn || !_webVpnFallbackEnabled) {
+    if (!route.supportsWebVpn ||
+        !_webVpnFallbackEnabled ||
+        _directPreferredServices.contains(service)) {
       return CampusTransport.direct;
     }
     if (isWebVpnServiceUnavailable(now: now)) {
@@ -132,6 +147,7 @@ class CampusRouteController {
         return result;
       } on Object catch (error) {
         final canFallbackToWebVpn = forcedTransport == null &&
+            !_directPreferredServices.contains(service) &&
             route.supportsWebVpn &&
             _webVpnFallbackEnabled &&
             !isWebVpnServiceUnavailable() &&
@@ -199,6 +215,7 @@ class CampusRouteController {
     _webVpnFallbackEnabled = false;
     _revision = 0;
     _directUnreachableAt.clear();
+    _directPreferredServices.clear();
     _gateway.updateServiceStatus(const WebVpnServiceStatus.unknown());
   }
 }

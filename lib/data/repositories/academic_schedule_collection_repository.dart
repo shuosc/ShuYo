@@ -566,9 +566,13 @@ extension AcademicScheduleCollection on AcademicScheduleRepository {
       }
       final pausedMessage = consecutiveFailures >= 3
           ? lastNetworkError != null
-              ? (lastNetworkError.isTimeout
-                  ? '连接教务系统超时，查找已暂停，请连接校园网或学校 VPN 后重试'
-                  : '无法连接教务系统，查找已暂停，请连接校园网或学校 VPN 后重试')
+              ? AcademicNetworkException.pausedDiscoveryMessageFor(
+                  lastNetworkError,
+                  webVpnEnabled:
+                      CampusRouteController.shared.webVpnFallbackEnabled,
+                  webVpnUnavailable:
+                      CampusRouteController.shared.isWebVpnServiceUnavailable(),
+                )
               : '连续多个学期请求失败，查找已暂停，请稍后重试'
           : null;
       discoveryState.value = ScheduleDiscoveryState(

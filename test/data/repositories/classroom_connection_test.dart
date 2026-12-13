@@ -4,9 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shuyo/core/campus_service_route.dart';
 import 'package:shuyo/core/classroom_url_resolver.dart';
 import 'package:shuyo/data/models/classroom.dart';
 import 'package:shuyo/data/repositories/classroom_repository.dart';
+import 'package:shuyo/data/services/campus_route_controller.dart';
 import 'package:shuyo/data/services/classroom_api_client.dart';
 import 'package:shuyo/data/services/classroom_auth_service.dart';
 import 'package:shuyo/data/services/session_cookie_jar.dart';
@@ -22,8 +24,14 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     ClassroomUrlResolver.configure(useWebVpn: true);
+    CampusRouteController.shared.resetForTesting();
+    CampusRouteController.shared.configure(webVpnFallbackEnabled: true);
+    CampusRouteController.shared.markDirectUnreachable(CampusService.classroom);
   });
-  tearDown(() => ClassroomUrlResolver.configure(useWebVpn: false));
+  tearDown(() {
+    ClassroomUrlResolver.configure(useWebVpn: false);
+    CampusRouteController.shared.resetForTesting();
+  });
 
   ClassroomRepository repository(List<http.Request> requests) =>
       ClassroomRepository(
@@ -98,7 +106,7 @@ void main() {
     expect(ClassroomUrlResolver.usesWebVpn, isTrue);
   });
 
-  test('option load snapshots the mode before preferences resolve', () async {
+  test('option load keeps explicit mode while preferences resolve', () async {
     final preferences = Completer<SharedPreferences>();
     final requests = <http.Request>[];
     final repo = ClassroomRepository(
@@ -119,8 +127,9 @@ void main() {
         }),
       ),
     );
-    final pending = repo.loadOptions();
+    final pending = repo.loadOptions(accessMode: ClassroomAccessMode.webVpn);
     ClassroomUrlResolver.configure(useWebVpn: false);
+    CampusRouteController.shared.configure(webVpnFallbackEnabled: false);
     preferences.complete(await SharedPreferences.getInstance());
     await pending;
     expect(requests, hasLength(2));
