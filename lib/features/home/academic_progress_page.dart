@@ -6,6 +6,7 @@ import '../../data/models/academic_progress.dart';
 import '../../data/models/academic_ranking.dart';
 import '../../data/repositories/academic_progress_repository.dart';
 import '../../data/repositories/academic_ranking_repository.dart';
+import '../../data/services/academic_network_error.dart';
 import '../../data/services/academic_progress_display_settings_service.dart';
 import '../../data/services/academic_schedule_api_client.dart';
 import '../../shared/layout/adaptive_layout.dart';
@@ -125,30 +126,45 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
         _refreshRanking(),
       ]);
       if (!mounted) return;
-      if (results.contains(_AcademicRefreshResult.loginRequired)) {
+      if (results
+          .any((item) => item.status == _AcademicRefreshResult.loginRequired)) {
         await widget.onLoginRequired();
         return; // Authentication never resumes this refresh automatically.
       }
-      final progressUpdated = results[0] == _AcademicRefreshResult.success;
-      final rankingUpdated = results[1] == _AcademicRefreshResult.success;
+      final progressResult = results[0];
+      final rankingResult = results[1];
+      final progressUpdated =
+          progressResult.status == _AcademicRefreshResult.success;
+      final rankingUpdated =
+          rankingResult.status == _AcademicRefreshResult.success;
+      final networkError = progressResult.error is AcademicNetworkException
+          ? progressResult.error as AcademicNetworkException
+          : rankingResult.error is AcademicNetworkException
+              ? rankingResult.error as AcademicNetworkException
+              : null;
       _showSnack(progressUpdated
           ? rankingUpdated
               ? '学业信息已同步'
-              : '学业信息已同步，排名获取失败'
+              : networkError != null
+                  ? '学业信息已同步，排名${networkError.message}'
+                  : '学业信息已同步，排名获取失败'
           : rankingUpdated
-              ? '排名已同步，学业信息获取失败'
-              : '学业信息同步失败');
+              ? networkError != null
+                  ? '排名已同步，学业信息${networkError.message}'
+                  : '排名已同步，学业信息获取失败'
+              : networkError?.message ?? '学业信息同步失败');
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
   }
 
-  Future<_AcademicRefreshResult> _refreshProgress() async {
+  Future<({_AcademicRefreshResult status, Object? error})>
+      _refreshProgress() async {
     try {
       await _fetchAndShow();
-      return _AcademicRefreshResult.success;
+      return (status: _AcademicRefreshResult.success, error: null);
     } on AcademicAuthException {
-      return _AcademicRefreshResult.loginRequired;
+      return (status: _AcademicRefreshResult.loginRequired, error: null);
     } on Object catch (error) {
       if (mounted && _progress == null) {
         setState(
@@ -158,11 +174,12 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
           ),
         );
       }
-      return _AcademicRefreshResult.failed;
+      return (status: _AcademicRefreshResult.failed, error: error);
     }
   }
 
-  Future<_AcademicRefreshResult> _refreshRanking() async {
+  Future<({_AcademicRefreshResult status, Object? error})>
+      _refreshRanking() async {
     setState(() {
       _rankingLoading = true;
       _rankingError = null;
@@ -170,13 +187,13 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
     try {
       final ranking = await _rankingRepository.refreshRanking();
       if (mounted) setState(() => _ranking = ranking);
-      return _AcademicRefreshResult.success;
+      return (status: _AcademicRefreshResult.success, error: null);
     } on AcademicAuthException {
       if (mounted) setState(() => _rankingError = '登录已失效');
-      return _AcademicRefreshResult.loginRequired;
-    } on Object {
+      return (status: _AcademicRefreshResult.loginRequired, error: null);
+    } on Object catch (error) {
       if (mounted) setState(() => _rankingError = '获取失败');
-      return _AcademicRefreshResult.failed;
+      return (status: _AcademicRefreshResult.failed, error: error);
     } finally {
       if (mounted) setState(() => _rankingLoading = false);
     }

@@ -17,6 +17,7 @@ import '../data/services/academic_profile_preferences.dart';
 import '../data/services/academic_auth_service.dart';
 import '../data/services/academic_schedule_display_settings_service.dart';
 import '../data/services/app_data_migration_service.dart';
+import '../data/services/campus_route_controller.dart';
 import '../data/services/client_settings_service.dart';
 import '../data/services/student_identity_service.dart';
 import '../data/services/unified_account_service.dart';
@@ -232,6 +233,9 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
       useWebVpn: networkSettings.webVpnEnabled,
     );
     OtpUrlResolver.configure(useWebVpn: networkSettings.webVpnEnabled);
+    CampusRouteController.shared.configure(
+      webVpnFallbackEnabled: networkSettings.webVpnEnabled,
+    );
     final academicAccountStore = AcademicAccountStore();
     final campusSystem = await academicAccountStore.loadSystem();
     if (campusSystem == CampusSystem.undergraduate) {

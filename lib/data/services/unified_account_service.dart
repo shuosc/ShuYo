@@ -155,6 +155,20 @@ class UnifiedAccountService {
     }
   }
 
+  /// Best-effort post-login pre-warm. Uses [recoverWebVpn] so overrides and
+  /// test doubles intercept it, without leaving pending-recovery flags behind
+  /// when WebVPN has not been enabled yet.
+  Future<WebVpnRecoveryOutcome> prewarmWebVpn() async {
+    final wasPending = await isWebVpnPendingRecovery();
+    final outcome = await recoverWebVpn();
+    final succeeded = outcome == WebVpnRecoveryOutcome.alreadyValid ||
+        outcome == WebVpnRecoveryOutcome.recovered;
+    if (!succeeded && !wasPending) {
+      await setWebVpnPendingRecovery(false);
+    }
+    return outcome;
+  }
+
   /// Returns null only when SSO cannot authorize without new user input.
   /// Other failures remain errors of this authorization attempt.
   Future<Uri?> authorizeAcademic() async {

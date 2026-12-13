@@ -14,6 +14,7 @@ import 'academic_account_store.dart';
 import 'http_timeout.dart';
 import 'secure_app_store.dart';
 import 'session_cookie_jar.dart';
+import 'webvpn_gateway_service.dart';
 
 enum WebVpnSessionStatus { valid, loginRequired, unavailable }
 
@@ -41,8 +42,14 @@ class AcademicAuthService {
     _cookieLoader =
         cookieLoader ?? (domain) => _cookieJar!.getCookies(domain: domain);
     _cookieSetter = cookieSetter ?? _cookieJar!.setCookie;
-    _webVpnSessionValidator =
-        webVpnSessionValidator ?? _validateWebVpnSessionOverNetwork;
+    _webVpnGateway = WebVpnGatewayService(
+      cookieJar: _cookieJar,
+      preferencesLoader: _preferencesLoader,
+      secureStore: _secureStore,
+      cookieLoader: _cookieLoader,
+      cookieSetter: _cookieSetter,
+      sessionValidator: webVpnSessionValidator,
+    );
     _directSessionValidator =
         directSessionValidator ?? _validateDirectAcademicSessionOverNetwork;
   }
@@ -61,8 +68,7 @@ class AcademicAuthService {
   final AcademicAccountStore _accountStore;
   late final Future<List<SessionCookie>> Function(Uri domain) _cookieLoader;
   late final Future<void> Function(SessionCookie cookie) _cookieSetter;
-  late final Future<WebVpnSessionStatus> Function(String cookieHeader)
-      _webVpnSessionValidator;
+  late final WebVpnGatewayService _webVpnGateway;
   late final Future<WebVpnSessionStatus> Function(String cookieHeader)
       _directSessionValidator;
 
@@ -273,135 +279,15 @@ class AcademicAuthService {
     return normalized == 'shu.edu.cn' || normalized.endsWith('.shu.edu.cn');
   }
 
-  Future<WebVpnSessionStatus> validateWebVpnSession() async {
-    final cached = await _loadCachedCookies(webVpn: true);
-    final live = await _loadLiveCookies(webVpn: true);
-    final merged = _mergeCookieGroups(cached, live);
-    await _persistCookies(merged, webVpn: true);
-    await _restoreCookies(merged);
-    final hasToken = merged[_portalGroup]?.any(
-          (cookie) => cookie.name == 'webvpn-token' && cookie.value.isNotEmpty,
-        ) ==
-        true;
-    if (!hasToken) {
-      _debug(
-        'session validation: missing portal webvpn-token '
-        '${_describeCookieSources(cached: cached, live: live)}',
-      );
-      return WebVpnSessionStatus.loginRequired;
-    }
-    final header = (merged[_portalGroup] ?? const <SessionCookie>[])
-        .where((cookie) => cookie.name.isNotEmpty && cookie.value.isNotEmpty)
-        .map((cookie) => '${cookie.name}=${cookie.value}')
-        .join('; ');
-    if (header.isEmpty) {
-      _debug('session validation: empty portal cookie header');
-      return WebVpnSessionStatus.loginRequired;
-    }
-    final status = await _webVpnSessionValidator(header).timeout(
-      HttpTimeout.normal,
-      onTimeout: () => WebVpnSessionStatus.unavailable,
-    );
-    _debug(
-      'session validation=${status.name} '
-      '${_describeCookieSources(cached: cached, live: live)}',
-    );
-    return status;
-  }
-
-  Future<WebVpnSessionStatus> _validateWebVpnSessionOverNetwork(
-    String cookieHeader,
-  ) async {
-    final client = HttpClient()..connectionTimeout = HttpTimeout.connect;
-    final deadline = Timer(
-      HttpTimeout.normal,
-      () => client.close(force: true),
-    );
-    final current = Uri.parse(WebVpnUrls.userInfo);
-    try {
-      final request = await client.getUrl(current).timeout(HttpTimeout.connect);
-      request.followRedirects = false;
-      request.headers
-        ..set(HttpHeaders.acceptHeader, 'application/json, text/plain, */*')
-        ..set(HttpHeaders.userAgentHeader, ClientUserAgent.mobileBrowser)
-        ..set(HttpHeaders.refererHeader, '${WebVpnUrls.portal}/site-nav/')
-        ..set(HttpHeaders.cookieHeader, cookieHeader);
-      final response = await request.close().timeout(HttpTimeout.normal);
-      final statusCode = response.statusCode;
-      final location = response.headers.value(HttpHeaders.locationHeader);
-      final body =
-          await utf8.decodeStream(response).timeout(HttpTimeout.normal);
-      if (statusCode >= 300 &&
-          statusCode < 400 &&
-          location != null &&
-          _isWebVpnLoginUri(current.resolve(location))) {
-        return WebVpnSessionStatus.loginRequired;
-      }
-      return classifyWebVpnUserInfo(statusCode, body);
-    } on TimeoutException catch (error) {
-      _debug('webvpn validation failed: $error');
-      return WebVpnSessionStatus.unavailable;
-    } on SocketException catch (error) {
-      _debug('webvpn validation failed: $error');
-      return WebVpnSessionStatus.unavailable;
-    } on HandshakeException catch (error) {
-      _debug('webvpn validation failed: $error');
-      return WebVpnSessionStatus.unavailable;
-    } on HttpException catch (error) {
-      _debug('webvpn validation failed: $error');
-      return WebVpnSessionStatus.unavailable;
-    } on Object catch (error) {
-      _debug('webvpn validation failed: ${error.runtimeType}');
-      return WebVpnSessionStatus.unavailable;
-    } finally {
-      deadline.cancel();
-      client.close(force: true);
-    }
-  }
-
-  bool _isWebVpnLoginUri(Uri uri) {
-    final host = uri.host.toLowerCase();
-    if (host == Uri.parse(WebVpnUrls.portal).host) return true;
-    return host == 'oauth.shu.edu.cn' ||
-        host.endsWith('.oauth.shu.edu.cn') ||
-        host.contains('oauth-shu-edu-cn') ||
-        host.contains('newsso-shu-edu-cn');
-  }
+  Future<WebVpnSessionStatus> validateWebVpnSession() =>
+      _webVpnGateway.validateSession();
 
   @visibleForTesting
   static WebVpnSessionStatus classifyWebVpnUserInfo(
     int statusCode,
     String body,
-  ) {
-    if (statusCode == 401 || statusCode == 403) {
-      return WebVpnSessionStatus.loginRequired;
-    }
-    if (statusCode != 200) return WebVpnSessionStatus.unavailable;
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(body);
-    } on FormatException {
-      return WebVpnSessionStatus.unavailable;
-    }
-    if (decoded is! Map) return WebVpnSessionStatus.unavailable;
-    final data = decoded['data'];
-    final userId = data is Map ? data['userId']?.toString() : null;
-    if (decoded['code'] == 0 &&
-        userId != null &&
-        userId.isNotEmpty &&
-        userId != '0') {
-      return WebVpnSessionStatus.valid;
-    }
-    final code = decoded['code']?.toString();
-    final message = decoded['message']?.toString() ?? '';
-    if (code == '401' ||
-        code == '403' ||
-        message.contains('未登录') ||
-        message.contains('登录失效')) {
-      return WebVpnSessionStatus.loginRequired;
-    }
-    return WebVpnSessionStatus.unavailable;
-  }
+  ) =>
+      WebVpnGatewayService.classifyUserInfo(statusCode, body);
 
   /// Returns cookies suitable for the current service.
   ///

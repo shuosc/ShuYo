@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:pointycastle/export.dart';
 
+import '../../core/academic_constants.dart';
 import '../../core/academic_url_resolver.dart';
 import '../../core/client_user_agent.dart';
 import '../../core/user_facing_exception.dart';
@@ -564,6 +565,26 @@ class AcademicNativeAuthService {
     );
   }
 
+  static const _academicTimeoutException = AcademicNativeAuthException(
+    'academicNetworkTimeout',
+    '连接教务系统超时，请连接校园网或学校 VPN 后重试',
+  );
+
+  static const _academicUnreachableException = AcademicNativeAuthException(
+    'academicNetworkUnreachable',
+    '无法连接教务系统，请连接校园网或学校 VPN 后重试',
+  );
+
+  static AcademicNativeAuthException _academicSocketException(
+    SocketException error,
+  ) {
+    final text =
+        '${error.message} ${error.osError?.message ?? ''}'.toLowerCase();
+    return text.contains('timed out') || text.contains('timeout')
+        ? _academicTimeoutException
+        : _academicUnreachableException;
+  }
+
   static const _invalidGraduateWeComRedirect = AcademicNativeAuthException(
     'graduateWeComRedirectInvalid',
     '未获取到研究生系统登录授权，请重新扫码',
@@ -1095,9 +1116,25 @@ class AcademicNativeAuthService {
         'uri=${_describeUri(uri)}',
       );
     }
-    final request = await _client.openUrl(method, uri).timeout(
-          HttpTimeout.connect,
-        );
+    final isAcademicHost = uri.host.toLowerCase() == AcademicConstants.host;
+    late final HttpClientRequest request;
+    try {
+      request = await _client.openUrl(method, uri).timeout(
+            HttpTimeout.connect,
+          );
+    } on TimeoutException {
+      if (isAcademicHost) throw _academicTimeoutException;
+      rethrow;
+    } on SocketException catch (error) {
+      if (isAcademicHost) throw _academicSocketException(error);
+      rethrow;
+    } on TlsException {
+      if (isAcademicHost) throw _academicUnreachableException;
+      rethrow;
+    } on HttpException {
+      if (isAcademicHost) throw _academicUnreachableException;
+      rethrow;
+    }
     request.followRedirects = false;
     request.headers
         .set(HttpHeaders.acceptHeader, 'application/json, text/plain, */*');
@@ -1122,6 +1159,16 @@ class AcademicNativeAuthService {
       request.abort(
         TimeoutException('学校认证服务请求超时', HttpTimeout.normal),
       );
+      if (isAcademicHost) throw _academicTimeoutException;
+      rethrow;
+    } on SocketException catch (error) {
+      if (isAcademicHost) throw _academicSocketException(error);
+      rethrow;
+    } on TlsException {
+      if (isAcademicHost) throw _academicUnreachableException;
+      rethrow;
+    } on HttpException {
+      if (isAcademicHost) throw _academicUnreachableException;
       rethrow;
     }
     if (kDebugMode) {
@@ -1168,10 +1215,17 @@ class AcademicNativeAuthService {
         );
         debugPrintStack(label: '[SHU_AUTH] stack', stackTrace: stackTrace);
       }
-      throw const AcademicNativeAuthException(
-        'timeout',
-        '连接学校认证服务超时，请使用校园网访问',
-      );
+      throw switch (_target) {
+        _NativeAuthTarget.academic => _academicTimeoutException,
+        _NativeAuthTarget.webVpn => const AcademicNativeAuthException(
+            'timeout',
+            '连接 WebVPN 服务超时，请稍后重试',
+          ),
+        _ => const AcademicNativeAuthException(
+            'timeout',
+            '连接学校认证服务超时，请稍后重试',
+          ),
+      };
     } on AcademicNativeAuthException catch (error, stackTrace) {
       if (kDebugMode) {
         debugPrint(

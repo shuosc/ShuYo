@@ -9,6 +9,7 @@ import '../../core/academic_url_resolver.dart';
 import '../../core/client_user_agent.dart';
 import '../models/academic_progress.dart';
 import 'academic_auth_service.dart';
+import 'academic_network_error.dart';
 import 'academic_progress_parser.dart';
 import 'academic_schedule_api_client.dart';
 import 'http_timeout.dart';
@@ -18,7 +19,8 @@ class AcademicProgressApiClient {
     AcademicAuthService? authService,
     http.Client? httpClient,
   })  : _authService = authService ?? AcademicAuthService(),
-        _httpClient = httpClient ?? IOClient(HttpClient());
+        _httpClient = httpClient ??
+            IOClient(HttpClient()..connectionTimeout = HttpTimeout.connect);
 
   static const _progressIndexPath =
       '/jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?echarts=1&gnmkdm=N105515&layout=default';
@@ -38,9 +40,8 @@ class AcademicProgressApiClient {
     if (cookie == null || cookie.isEmpty) {
       throw const AcademicAuthException('请先登录校园账户');
     }
-    final indexResponse = await HttpTimeout.request(
-      _httpClient.get(indexUri, headers: _headers(cookie, indexUri)),
-      message: '学业信息请求超时，请稍后重试',
+    final indexResponse = await runAcademicNetworkRequest(
+      () => _httpClient.get(indexUri, headers: _headers(cookie, indexUri)),
     );
     _ensureResponse(indexResponse);
     final index = await compute(
@@ -94,12 +95,11 @@ class AcademicProgressApiClient {
     required String cookie,
     required Uri referer,
   }) async {
-    final response = await HttpTimeout.request(
-      _httpClient.post(
+    final response = await runAcademicNetworkRequest(
+      () => _httpClient.post(
         AcademicUrlResolver.uri(_certificatePath),
         headers: _headers(cookie, referer, formRequest: true),
       ),
-      message: '资格证书请求超时，请稍后重试',
     );
     _ensureResponse(response);
     return AcademicProgressParser.parseCertificates(response.body);
@@ -133,13 +133,12 @@ class AcademicProgressApiClient {
         body[key] = index.formValues[key] ?? '';
       }
     }
-    final response = await HttpTimeout.request(
-      _httpClient.post(
+    final response = await runAcademicNetworkRequest(
+      () => _httpClient.post(
         uri,
         headers: _headers(cookie, referer, formRequest: true),
         body: body,
       ),
-      message: '学业课程请求超时，请稍后重试',
     );
     _ensureResponse(response);
     return AcademicProgressParser.parseCourses(response.body);

@@ -15,6 +15,7 @@ import '../../core/user_facing_exception.dart';
 import '../models/academic_schedule.dart';
 import '../models/common.dart';
 import 'academic_auth_service.dart';
+import 'academic_network_error.dart';
 import 'http_timeout.dart';
 
 class AcademicApiException implements UserFacingException {
@@ -77,14 +78,13 @@ class AcademicScheduleApiClient {
   final http.Client _httpClient;
 
   static http.Client _defaultHttpClient() {
-    return IOClient(HttpClient());
+    return IOClient(HttpClient()..connectionTimeout = HttpTimeout.connect);
   }
 
   Future<AcademicSchedule> fetchCurrentSchedule() {
-    return HttpTimeout.request(
-      _fetchCurrentSchedule(),
+    return runAcademicNetworkRequest(
+      _fetchCurrentSchedule,
       timeout: HttpTimeout.composed,
-      message: '课表同步超时，请稍后重试',
     );
   }
 
@@ -116,12 +116,12 @@ class AcademicScheduleApiClient {
       (await fetchTermCatalog()).currentTerm;
 
   Future<AcademicTermCatalog> fetchTermCatalog() async {
-    final response = await HttpTimeout.request(
-      _httpClient.get(
+    final headers = await _headers(accept: 'text/html,application/xhtml+xml');
+    final response = await runAcademicNetworkRequest(
+      () => _httpClient.get(
         _uri(AcademicConstants.scheduleIndexPath),
-        headers: await _headers(accept: 'text/html,application/xhtml+xml'),
+        headers: headers,
       ),
-      message: '教务系统请求超时，请稍后重试',
     );
     _debugResponse('schedule-index', response);
     _ensureSuccess(response);
@@ -244,16 +244,16 @@ class AcademicScheduleApiClient {
         'kclxdm': '',
       },
     ).query;
-    final response = await HttpTimeout.request(
-      _httpClient.post(
+    final headers = await _headers(
+      accept: '*/*',
+      formRequest: true,
+    );
+    final response = await runAcademicNetworkRequest(
+      () => _httpClient.post(
         _uri(AcademicConstants.scheduleDataPath),
-        headers: await _headers(
-          accept: '*/*',
-          formRequest: true,
-        ),
+        headers: headers,
         body: body,
       ),
-      message: '教务系统请求超时，请稍后重试',
     );
     _debugResponse('schedule-data', response);
     _ensureSuccess(response);

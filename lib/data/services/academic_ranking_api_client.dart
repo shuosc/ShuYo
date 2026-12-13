@@ -7,6 +7,7 @@ import '../../core/academic_url_resolver.dart';
 import '../../core/client_user_agent.dart';
 import '../models/academic_ranking.dart';
 import 'academic_auth_service.dart';
+import 'academic_network_error.dart';
 import 'academic_ranking_parser.dart';
 import 'academic_schedule_api_client.dart';
 import 'http_timeout.dart';
@@ -16,7 +17,8 @@ class AcademicRankingApiClient {
     AcademicAuthService? authService,
     http.Client? httpClient,
   })  : _authService = authService ?? AcademicAuthService(),
-        _httpClient = httpClient ?? IOClient(HttpClient());
+        _httpClient = httpClient ??
+            IOClient(HttpClient()..connectionTimeout = HttpTimeout.connect);
 
   static const _indexPath =
       '/jwglxt/cjpmtj/cjpmtj_cxLnCjpmcxIndex.html?gnmkdm=N309107&layout=default';
@@ -34,16 +36,15 @@ class AcademicRankingApiClient {
     if (cookie == null || cookie.isEmpty) {
       throw const AcademicAuthException('请先登录校园账户');
     }
-    final indexResponse = await HttpTimeout.request(
-      _httpClient.get(
+    final indexResponse = await runAcademicNetworkRequest(
+      () => _httpClient.get(
         indexUri,
         headers: _headers(cookie: cookie, referer: indexUri),
       ),
-      message: '排名页面请求超时，请稍后重试',
     );
     _ensureResponse(indexResponse);
-    final queryResponse = await HttpTimeout.request(
-      _httpClient.post(
+    final queryResponse = await runAcademicNetworkRequest(
+      () => _httpClient.post(
         AcademicUrlResolver.uri(_queryPath),
         headers: _headers(cookie: cookie, referer: indexUri, form: true),
         body: {
@@ -56,7 +57,6 @@ class AcademicRankingApiClient {
           'time': '0',
         },
       ),
-      message: '排名数据请求超时，请稍后重试',
     );
     _ensureResponse(queryResponse);
     return AcademicRankingParser.parse(
