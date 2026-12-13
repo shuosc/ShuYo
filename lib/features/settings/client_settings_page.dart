@@ -15,15 +15,18 @@ import '../../core/campus_system.dart';
 import '../../core/client_update_policy.dart';
 import '../../core/user_facing_exception.dart';
 import '../../data/models/announcement_source.dart';
+import '../../data/models/client_backend.dart';
 import '../../data/models/home_layout.dart';
 import '../../data/repositories/client_backend_repository.dart';
 import '../../data/services/academic_schedule_notification_service.dart';
+import '../../data/services/android_app_updater.dart';
 import '../../data/services/app_store_version_service.dart';
 import '../../data/services/client_settings_service.dart';
 import '../../data/services/student_identity_service.dart';
 import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/layout/adaptive_split_view.dart';
 import '../../shared/shuyo_text_styles.dart';
+import '../../shared/navigation/shuyo_internal_link_router.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/theme/custom_background.dart';
@@ -33,11 +36,18 @@ import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/legacy_material_bridge.dart';
 import '../../shared/widgets/webvpn_toggle.dart';
 import '../home/home_layout_page.dart';
+import 'changelog_page.dart';
 import 'client_feedback_page.dart';
 import 'contributors_page.dart';
 import 'privacy_data_page.dart';
 import 'third_party_licenses_page.dart';
 import '../onboarding/startup_onboarding.dart';
+
+enum ClientSettingsInitialSection {
+  theme,
+  webVpn,
+  about,
+}
 
 enum _SettingsSection {
   theme,
@@ -57,6 +67,9 @@ class ClientSettingsPage extends StatefulWidget {
     this.onHomeLayoutChanged,
     required this.scheduleNotificationService,
     required this.backendRepository,
+    this.androidUpdater,
+    this.onInternalRoute,
+    this.initialSection,
     required this.selectedThemeId,
     required this.followSystemTheme,
     required this.onThemeChanged,
@@ -81,6 +94,9 @@ class ClientSettingsPage extends StatefulWidget {
   final Future<void> Function(HomeLayout)? onHomeLayoutChanged;
   final AcademicScheduleNotificationService scheduleNotificationService;
   final ClientBackendRepository backendRepository;
+  final AndroidAppUpdater? androidUpdater;
+  final ShuyoInternalRouteHandler? onInternalRoute;
+  final ClientSettingsInitialSection? initialSection;
   final String selectedThemeId;
   final bool followSystemTheme;
   final Future<void> Function(String themeId) onThemeChanged;
@@ -105,7 +121,27 @@ class ClientSettingsPage extends StatefulWidget {
 class _ClientSettingsPageState extends State<ClientSettingsPage> {
   final GlobalKey<NavigatorState> _detailNavigatorKey =
       GlobalKey<NavigatorState>();
-  _SettingsSection _selectedSection = _SettingsSection.theme;
+  late _SettingsSection _selectedSection = switch (widget.initialSection) {
+    ClientSettingsInitialSection.webVpn => _SettingsSection.webVpn,
+    ClientSettingsInitialSection.about => _SettingsSection.about,
+    _ => _SettingsSection.theme,
+  };
+  bool _openedInitialSectionOnCompact = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialSection != null &&
+        widget.initialSection != ClientSettingsInitialSection.theme) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _openedInitialSectionOnCompact) return;
+        _openedInitialSectionOnCompact = true;
+        if (!ShuYoMasterDetailLayout.canSplit(context, breakpoint: 820)) {
+          _openSection(context, _selectedSection);
+        }
+      });
+    }
+  }
 
   bool get _showHomeLayout =>
       widget.onOpenHomeLayout != null ||
@@ -177,6 +213,8 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
         ),
       _SettingsSection.about => _AboutClientPage(
           backendRepository: widget.backendRepository,
+          androidUpdater: widget.androidUpdater,
+          onInternalRoute: widget.onInternalRoute,
           isDemo: widget.isDemo,
           embedded: embedded,
         ),
@@ -846,11 +884,15 @@ class _AccountLogoutRowState extends State<_AccountLogoutRow> {
 class _AboutClientPage extends StatefulWidget {
   const _AboutClientPage({
     required this.backendRepository,
+    this.androidUpdater,
+    this.onInternalRoute,
     required this.isDemo,
     this.embedded = false,
   });
 
   final ClientBackendRepository backendRepository;
+  final AndroidAppUpdater? androidUpdater;
+  final ShuyoInternalRouteHandler? onInternalRoute;
   final bool isDemo;
   final bool embedded;
 
@@ -986,6 +1028,18 @@ class _AboutClientPageState extends State<_AboutClientPage> {
                 ),
               ),
               _AboutRow(
+                icon: Icons.history_rounded,
+                title: '更新日志',
+                onTap: () => Navigator.of(context).push<void>(
+                  shuyoRoute(
+                    builder: (_) => ChangelogPage(
+                      repository: widget.backendRepository,
+                      onInternalRoute: widget.onInternalRoute,
+                    ),
+                  ),
+                ),
+              ),
+              _AboutRow(
                 icon: Icons.system_update_outlined,
                 title: '检查更新',
                 trailing: _checkingUpdate
@@ -1043,20 +1097,49 @@ class _AboutClientPageState extends State<_AboutClientPage> {
         await _checkAppStoreForUpdate();
         return;
       }
-      final update = await widget.backendRepository.checkForUpdate(
+      final bootstrap = await widget.backendRepository.fetchBootstrap(
         forceRefresh: true,
+        platform: 'android',
+        buildNumber: ClientAppInfo.buildNumber,
       );
       if (!mounted) return;
-      if (update == null) {
+      final policy = bootstrap.update;
+      if (bootstrap.isV2 && policy != null) {
+        final localState = await widget.backendRepository.loadNoticeState();
+        final eval = widget.backendRepository.evaluateUpdate(
+          policy: policy,
+          currentBuild: ClientAppInfo.buildNumber,
+          state: localState,
+          manual: true,
+        );
+        if (!mounted) return;
+        if (!eval.shouldPrompt || eval.release == null) {
+          _showSnack(context, '已是最新版本');
+          return;
+        }
+        await showReleaseUpdatePrompt(
+          context,
+          release: eval.release!,
+          policy: policy,
+          isForced: eval.isForced,
+          manual: true,
+          androidUpdater: widget.androidUpdater,
+          onInternalRoute: widget.onInternalRoute,
+          onOpenExternalUrl: _openDownload,
+        );
+        return;
+      }
+      final version = bootstrap.version;
+      if (!version.isNewerThan(ClientAppInfo.buildNumber)) {
         _showSnack(context, '已是最新版本');
         return;
       }
       final openDownload = await showClientUpdatePrompt(
         context,
-        update: update,
+        update: version,
       );
-      if (!mounted || !openDownload || !update.hasDownloadUrl) return;
-      await _openDownload(update.downloadUrl);
+      if (!mounted || !openDownload || !version.hasDownloadUrl) return;
+      await _openDownload(version.downloadUrl);
     } on AppStoreVersionUnavailableException catch (error) {
       if (mounted) _showSnack(context, error.message);
     } on Object catch (error) {
@@ -1072,18 +1155,78 @@ class _AboutClientPageState extends State<_AboutClientPage> {
   }
 
   Future<void> _checkAppStoreForUpdate() async {
-    final update = await AppStoreVersionService().checkForUpdate();
+    final storeService = AppStoreVersionService(detectStorefront: true);
+    ClientUpdatePolicyInfo? backendPolicy;
+    ClientReleaseInfo? backendRelease;
+    var isForced = false;
+
+    try {
+      final bootstrap = await widget.backendRepository.fetchBootstrap(
+        forceRefresh: true,
+        platform: 'ios',
+        buildNumber: ClientAppInfo.buildNumber,
+      );
+      final policy = bootstrap.update;
+      if (bootstrap.isV2 && policy != null) {
+        final localState = await widget.backendRepository.loadNoticeState();
+        final eval = widget.backendRepository.evaluateUpdate(
+          policy: policy,
+          currentBuild: ClientAppInfo.buildNumber,
+          state: localState,
+          manual: true,
+        );
+        if (eval.shouldPrompt && eval.release != null) {
+          backendPolicy = policy;
+          backendRelease = eval.release;
+          isForced = eval.isForced;
+        }
+      }
+    } on Object {
+      // Backend failure must not block manual App Store checks.
+    }
+
+    AppStoreVersionInfo? storeUpdate;
+    AppStoreVersionException? storeError;
+    try {
+      storeUpdate = await storeService.checkForUpdate();
+    } on AppStoreVersionException catch (error) {
+      storeError = error;
+    } on Object {
+      // Fall back to backend info if available.
+    }
     if (!mounted) return;
-    if (update == null) {
-      _showSnack(context, '已是最新版本');
+
+    if (backendRelease != null && backendPolicy != null) {
+      final resolvedUrl = backendRelease.ios.noDownloadLink
+          ? ''
+          : (storeUpdate?.productUrl ?? backendRelease.ios.appStoreUrl);
+      await showReleaseUpdatePrompt(
+        context,
+        release: backendRelease,
+        policy: backendPolicy,
+        isForced: isForced,
+        manual: true,
+        resolvedAppStoreUrl: resolvedUrl,
+        onInternalRoute: widget.onInternalRoute,
+        onOpenExternalUrl: _openDownload,
+      );
       return;
     }
-    final openAppStore = await showAppStoreUpdatePrompt(
-      context,
-      update: update,
-    );
-    if (!mounted || !openAppStore) return;
-    await _openDownload(update.productUrl);
+
+    if (storeUpdate != null) {
+      final openAppStore = await showAppStoreUpdatePrompt(
+        context,
+        update: storeUpdate,
+      );
+      if (!mounted || !openAppStore) return;
+      await _openDownload(storeUpdate.productUrl);
+      return;
+    }
+
+    if (storeError != null) {
+      throw storeError;
+    }
+    _showSnack(context, '已是最新版本');
   }
 
   Future<void> _openDownload(String url) async {
@@ -1209,6 +1352,12 @@ class _PermissionInfoPage extends StatelessWidget {
                 icon: Icons.restart_alt,
                 title: '开机后恢复提醒',
                 body: '用于设备重启后恢复已设置的课程提醒。',
+              ),
+            if (!isIOS)
+              const _PermissionItem(
+                icon: Icons.system_update_outlined,
+                title: '安装应用更新',
+                body: '仅在你主动通过应用内下载安装新版 ShuYo 时按需申请；拒绝时仍可通过浏览器下载更新。',
               ),
             const _PermissionItem(
               icon: Icons.location_on_outlined,

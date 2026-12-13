@@ -34,6 +34,7 @@ class ShuYoAdaptiveShellFrame extends StatelessWidget {
     required this.onNotificationTap,
     required this.onSettingsTap,
     required this.child,
+    this.hasUnreadNotification = false,
   });
 
   final List<ShuYoNavTab> tabs;
@@ -42,6 +43,7 @@ class ShuYoAdaptiveShellFrame extends StatelessWidget {
   final VoidCallback onNotificationTap;
   final VoidCallback onSettingsTap;
   final Widget child;
+  final bool hasUnreadNotification;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +56,7 @@ class ShuYoAdaptiveShellFrame extends StatelessWidget {
           onTabSelected: onTabSelected,
           onNotificationTap: onNotificationTap,
           onSettingsTap: onSettingsTap,
+          hasUnreadNotification: hasUnreadNotification,
         ),
         Expanded(child: child),
       ],
@@ -71,6 +74,7 @@ class ShuYoFloatingTopBar extends StatelessWidget {
     required this.onTabSelected,
     required this.onNotificationTap,
     required this.onSettingsTap,
+    this.hasUnreadNotification = false,
   });
 
   final List<ShuYoNavTab> tabs;
@@ -78,6 +82,7 @@ class ShuYoFloatingTopBar extends StatelessWidget {
   final ValueChanged<int> onTabSelected;
   final VoidCallback onNotificationTap;
   final VoidCallback onSettingsTap;
+  final bool hasUnreadNotification;
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +129,7 @@ class ShuYoFloatingTopBar extends StatelessWidget {
           _ChromeIconButton(
             tooltip: '通知',
             icon: Icons.notifications_none,
+            showBadge: hasUnreadNotification,
             onPressed: onNotificationTap,
           ),
           const SizedBox(width: 4),
@@ -407,15 +413,38 @@ class _ChromeIconButton extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onPressed,
+    this.showBadge = false,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onPressed;
+  final bool showBadge;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final iconWidget = showBadge
+        ? Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(icon),
+              Positioned(
+                top: -2,
+                right: -2,
+                child: Container(
+                  key: const ValueKey('notification-unread-dot'),
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: colors.danger,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ],
+          )
+        : Icon(icon);
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
@@ -436,7 +465,7 @@ class _ChromeIconButton extends StatelessWidget {
           return colors.accentSoft.withValues(alpha: 0);
         }),
       ),
-      icon: Icon(icon),
+      icon: iconWidget,
     );
   }
 }
