@@ -1173,8 +1173,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         return;
       }
       if (connectWebVpn) _connectSharedCampusServices();
-      final firstLogin = allowInitialSync &&
-          await AcademicAccountStore().takeInitialSync(_academicStudentId!);
       if (!_currentCampusAccount(revision)) return;
       setState(() {
         _hasAcademicSession = true;
@@ -1196,14 +1194,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       });
       _syncOnboardingAccountStatus();
       unawaited(_initializeCampusCardBalance());
+      String? existingDirectCookie;
       try {
         await _academicAuthService.markLoggedIn();
-        await _academicAuthService.cookieHeader();
+        existingDirectCookie = await _academicAuthService.cookieHeader();
       } on Object {
         // A transient cookie delay can recover on a manual refresh.
       }
       if (!_currentCampusAccount(revision)) return;
-      // The school session already supplies the account. ShuYo verification
+      // The eportal/SSO session already supplies the account. ShuYo verification
       // must not wait for a timetable or academic-progress refresh.
       unawaited(() async {
         await _studentIdentityService.ensureAfterCampusLogin();
@@ -1218,6 +1217,37 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       } on Object {
         // Reminder availability must not block authentication or initial sync.
       }
+      if (!_currentCampusAccount(revision)) return;
+      // Undergraduate sign-in is decoupled from intranet-only jwxt via
+      // newsso -> eportal. Establish the jwxt business session in the
+      // background when missing so on-campus users sync immediately while
+      // off-campus users enter the app cleanly with clear campus-network copy.
+      var jwxtReady = existingDirectCookie != null;
+      if (!jwxtReady && CampusRouteController.shared.webVpnFallbackEnabled) {
+        try {
+          final webVpnCookies =
+              await _academicAuthService.resolveCookieHeaderForTransport(
+            transport: CampusTransport.webVpn,
+          );
+          jwxtReady = webVpnCookies.cookieHeader != null;
+        } on Object {
+          jwxtReady = false;
+        }
+      }
+      if (!jwxtReady && (allowInitialSync || resumeScheduleDiscovery)) {
+        jwxtReady = await _bootstrapAcademicSessionAfterPortalLogin(
+          revision: revision,
+        );
+        if (!_currentCampusAccount(revision) || !_hasAcademicSession) return;
+      }
+      if (!jwxtReady) {
+        if (!allowInitialSync && showRecoveryNotice) {
+          _showSnack('登录已恢复，请再次点击刷新更新数据');
+        }
+        return;
+      }
+      final firstLogin = allowInitialSync &&
+          await AcademicAccountStore().takeInitialSync(_academicStudentId!);
       if (!_currentCampusAccount(revision)) return;
       if (!firstLogin) {
         if (resumeScheduleDiscovery) unawaited(_resumeScheduleDiscovery());
@@ -1560,6 +1590,46 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       interactive: interactive,
       resumeScheduleDiscovery: resumeScheduleDiscovery,
     );
+  }
+
+  /// Best-effort post-login `jwxt` bootstrap after decoupled `newsso -> eportal`
+  /// sign-in. Never marks the primary campus account expired when `jwxt` is
+  /// unreachable off-campus.
+  Future<bool> _bootstrapAcademicSessionAfterPortalLogin({
+    required int revision,
+  }) async {
+    final routeController = CampusRouteController.shared;
+    var transport = routeController.preferredTransport(CampusService.academic);
+    var attempt = await _redeemAcademicSessionWithSso(
+      revision: revision,
+      transport: transport,
+    );
+    if (attempt.networkFailure &&
+        transport == CampusTransport.direct &&
+        routeController.webVpnFallbackEnabled &&
+        !routeController.isDirectPreferred(CampusService.academic) &&
+        !routeController.isWebVpnServiceUnavailable() &&
+        _currentCampusAccount(revision)) {
+      routeController.markDirectUnreachable(CampusService.academic);
+      transport = CampusTransport.webVpn;
+      attempt = await _redeemAcademicSessionWithSso(
+        revision: revision,
+        transport: transport,
+      );
+    }
+    if (attempt.recovered) {
+      if (transport == CampusTransport.direct) {
+        routeController.markDirectReachable(CampusService.academic);
+      }
+      await _academicAuthService.markLoggedIn();
+      return true;
+    }
+    if (_currentCampusAccount(revision) &&
+        attempt.networkFailure &&
+        attempt.errorMessage != null) {
+      _showSnack(attempt.errorMessage!);
+    }
+    return false;
   }
 
   /// true: recovered; false: SSO explicitly needs authentication;
@@ -2566,7 +2636,22 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (mounted) {
       setState(() => _webVpnEnabled = enabled);
       _syncOnboardingAccountStatus();
+      if (enabled &&
+          changed &&
+          !widget.isDemo &&
+          !_isGraduate &&
+          _hasAcademicSession &&
+          !_changingCampusAccount) {
+        unawaited(_resumeScheduleDiscoveryAfterWebVpnEnabled());
+      }
     }
+  }
+
+  Future<void> _resumeScheduleDiscoveryAfterWebVpnEnabled() async {
+    final revision = _campusAccountRevision;
+    if (await _scheduleRepository.loadPrimaryTermKey() != null) return;
+    if (!_currentCampusAccount(revision) || !_hasAcademicSession) return;
+    await _resumeScheduleDiscovery();
   }
 
   Future<bool> _changeWebVpnPreference(bool enabled) async {

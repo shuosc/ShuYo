@@ -175,7 +175,8 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
       widget.authServiceFactory?.call() ??
       switch (widget.destination) {
         NativeLoginDestination.webVpn => AcademicNativeAuthService.forWebVpn(),
-        NativeLoginDestination.academic => AcademicNativeAuthService(),
+        NativeLoginDestination.academic =>
+          AcademicNativeAuthService.forUndergraduatePortal(),
         NativeLoginDestination.graduate =>
           AcademicNativeAuthService.forGraduate(),
         NativeLoginDestination.there => AcademicNativeAuthService.forThere(),
@@ -184,7 +185,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
         NativeLoginDestination.dataDeletion =>
           widget.deletionSystem == CampusSystem.graduate
               ? AcademicNativeAuthService.forGraduate()
-              : AcademicNativeAuthService(),
+              : AcademicNativeAuthService.forUndergraduatePortal(),
       };
 
   final _verificationDeliveryService = VerificationDeliveryService();
@@ -868,12 +869,14 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
   /// 否则 SSO 会把授权码下发给错误的业务系统。
   WeComOAuthTarget get _weComTarget => switch (widget.destination) {
         NativeLoginDestination.webVpn => WeComOAuthTarget.webVpn,
-        NativeLoginDestination.academic => WeComOAuthTarget.academic,
+        // Undergraduate sign-in is decoupled from intranet-only jwxt onto
+        // externally reachable newsso -> eportal.
+        NativeLoginDestination.academic => WeComOAuthTarget.campusCard,
         NativeLoginDestination.graduate =>
           throw StateError('YJS authorization must come from the portal'),
         NativeLoginDestination.there => WeComOAuthTarget.there,
         NativeLoginDestination.campusCard => WeComOAuthTarget.campusCard,
-        NativeLoginDestination.dataDeletion => WeComOAuthTarget.academic,
+        NativeLoginDestination.dataDeletion => WeComOAuthTarget.campusCard,
       };
 
   Future<void> _sendCode() async {
@@ -951,6 +954,18 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
       try {
         final system = widget.deletionSystem!;
         await _authService.completeLogin(callbackUri, publish: false);
+        final eportalToken = system == CampusSystem.undergraduate
+            ? _authService.eportalAccessToken
+            : null;
+        if (eportalToken != null && eportalToken.isNotEmpty) {
+          final grant = await widget.studentIdentityService!.beginDataDeletion(
+            system: system,
+            eportalToken: eportalToken,
+            expectedStudentId: _studentId.text.trim(),
+          );
+          _closeWith(grant);
+          return;
+        }
         final schoolUri = switch (system) {
           CampusSystem.undergraduate => AcademicUrlResolver.studentIdentityUri,
           CampusSystem.graduate => GraduateSessionStore.userInfoUri,

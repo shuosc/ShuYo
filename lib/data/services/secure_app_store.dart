@@ -23,6 +23,7 @@ class SecureAppStore {
     campusCardSnapshotKey,
     graduateSsoSessionKey,
     'academic.auth.cached_cookies.direct',
+    'academic.auth.cached_cookies.jwxt_webvpn',
     'academic.auth.cached_cookies.webvpn',
     // Owned by SessionCookieJar.storageKey; repeated here so a fresh install
     // cannot inherit the previous one's campus sessions.

@@ -12,9 +12,11 @@ import '../../core/client_backend_constants.dart';
 import '../../core/user_facing_exception.dart';
 import 'academic_account_store.dart';
 import 'academic_auth_service.dart';
+import 'academic_native_auth_service.dart';
 import 'graduate_session_store.dart';
 import 'http_timeout.dart';
 import 'secure_app_store.dart';
+import 'unified_account_service.dart';
 
 class StudentIdentityException implements UserFacingException {
   const StudentIdentityException(this.message, {this.code});
@@ -102,12 +104,16 @@ class StudentIdentityService extends ChangeNotifier {
     AcademicAccountStore? accountStore,
     AcademicAuthService? academicAuthService,
     GraduateSessionStore? graduateSessionStore,
+    UnifiedAccountService? unifiedAccountService,
+    Future<String?> Function(String expectedStudentId)? eportalTokenRefresher,
     Future<SharedPreferences> Function()? preferencesLoader,
     http.Client? httpClient,
   })  : _secureStore = secureStore ?? SecureAppStore(),
         _accountStore = accountStore ?? AcademicAccountStore(),
         _academicAuthService = academicAuthService,
         _graduateSessionStore = graduateSessionStore ?? GraduateSessionStore(),
+        _unifiedAccountService = unifiedAccountService,
+        _eportalTokenRefresher = eportalTokenRefresher,
         _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance,
         _httpClient = httpClient ??
             IOClient(HttpClient()..connectionTimeout = HttpTimeout.connect);
@@ -127,6 +133,11 @@ class StudentIdentityService extends ChangeNotifier {
   AcademicAuthService get _schoolAuth =>
       _academicAuthService ??= AcademicAuthService();
   final GraduateSessionStore _graduateSessionStore;
+  UnifiedAccountService? _unifiedAccountService;
+  UnifiedAccountService get _accountService =>
+      _unifiedAccountService ??= UnifiedAccountService();
+  final Future<String?> Function(String expectedStudentId)?
+      _eportalTokenRefresher;
   final Future<SharedPreferences> Function() _preferencesLoader;
   final http.Client _httpClient;
   int _epoch = 0;
@@ -261,26 +272,41 @@ class StudentIdentityService extends ChangeNotifier {
     if (!manual || !await hasConsent()) {
       throw const StudentIdentityException('请确认后手动发起认证');
     }
-    final schoolCookie = switch (system) {
-      CampusSystem.undergraduate =>
-        await _schoolAuth.cookieHeaderForIdentityVerification(
-            targetUri: AcademicUrlResolver.studentIdentityUri),
-      CampusSystem.graduate =>
-        await _graduateSessionStore.cookieHeaderForIdentityVerification(),
-    };
-    final proof = _schoolProof(system, schoolCookie);
-    if (!await sameLogin()) throw changed;
-    final response = await _request(
-      'POST',
-      '/api/v1/student/sessions',
-      token: previous?.token,
-      body: {
-        'schoolSession': proof,
-        'expectedStudentId': studentId,
-        'deviceLabel': Platform.isIOS ? 'iPhone' : 'Android',
-        'userInitiated': manual,
-      },
+    final resolvedProof = await _resolveEnrollmentProof(
+      system: system,
+      studentId: studentId,
     );
+    if (!await sameLogin()) throw changed;
+    Map<String, dynamic> response;
+    try {
+      response = await _enrollWithProof(
+        proof: resolvedProof.proof,
+        studentId: studentId,
+        previousToken: previous?.token,
+        manual: manual,
+      );
+    } on StudentIdentityException catch (error) {
+      // If a cached eportal token expired, refresh it once through SSO and
+      // retry enrollment without requiring a fresh user sign-in.
+      if (resolvedProof.usedStoredEportalToken &&
+          error.code == 'session_expired') {
+        await _clearStoredEportalToken(resolvedProof.proof['token']);
+        final refreshed = await _refreshEportalToken(studentId);
+        if (refreshed != null && refreshed.isNotEmpty) {
+          if (!await sameLogin()) throw changed;
+          response = await _enrollWithProof(
+            proof: _eportalProof(refreshed),
+            studentId: studentId,
+            previousToken: previous?.token,
+            manual: manual,
+          );
+        } else {
+          rethrow;
+        }
+      } else {
+        rethrow;
+      }
+    }
     final data = response['data'];
     if (data is! Map) {
       throw const StudentIdentityException('认证结果异常，请稍后重试');
@@ -375,14 +401,18 @@ class StudentIdentityService extends ChangeNotifier {
 
   Future<StudentDataDeletionGrant> beginDataDeletion({
     CampusSystem system = CampusSystem.undergraduate,
-    required String schoolCookie,
+    String? schoolCookie,
+    String? eportalToken,
     required String expectedStudentId,
   }) async {
+    final proof = eportalToken != null && eportalToken.trim().isNotEmpty
+        ? _eportalProof(eportalToken)
+        : _schoolProof(system, schoolCookie);
     final response = await _request(
       'POST',
       '/api/v1/student/data-deletion/verify',
       body: {
-        'schoolSession': _schoolProof(system, schoolCookie),
+        'schoolSession': proof,
         'expectedStudentId': expectedStudentId,
       },
     );
@@ -394,6 +424,131 @@ class StudentIdentityService extends ChangeNotifier {
       throw const StudentIdentityException('删除验证失败，请稍后重试');
     }
     return grant;
+  }
+
+  Future<Map<String, dynamic>> _enrollWithProof({
+    required Map<String, String> proof,
+    required String studentId,
+    required String? previousToken,
+    required bool manual,
+  }) =>
+      _request(
+        'POST',
+        '/api/v1/student/sessions',
+        token: previousToken,
+        body: {
+          'schoolSession': proof,
+          'expectedStudentId': studentId,
+          'deviceLabel': Platform.isIOS ? 'iPhone' : 'Android',
+          'userInitiated': manual,
+        },
+      );
+
+  Future<({Map<String, String> proof, bool usedStoredEportalToken})>
+      _resolveEnrollmentProof({
+    required CampusSystem system,
+    required String studentId,
+  }) async {
+    if (system == CampusSystem.undergraduate) {
+      final stored = await _readStoredEportalToken(studentId);
+      if (stored != null) {
+        return (proof: _eportalProof(stored), usedStoredEportalToken: true);
+      }
+      final refreshed = await _refreshEportalToken(studentId);
+      if (refreshed != null) {
+        return (proof: _eportalProof(refreshed), usedStoredEportalToken: false);
+      }
+    }
+    final schoolCookie = switch (system) {
+      CampusSystem.undergraduate =>
+        await _schoolAuth.cookieHeaderForIdentityVerification(
+            targetUri: AcademicUrlResolver.studentIdentityUri),
+      CampusSystem.graduate =>
+        await _graduateSessionStore.cookieHeaderForIdentityVerification(),
+    };
+    return (
+      proof: _schoolProof(system, schoolCookie),
+      usedStoredEportalToken: false,
+    );
+  }
+
+  Future<String?> _readStoredEportalToken(String expectedStudentId) async {
+    try {
+      final raw = await _secureStore.read(SecureAppStore.campusCardSessionKey);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final token = decoded['access_token'];
+      final owner = decoded['studentId']?.toString();
+      if (token is! String ||
+          token.trim().isEmpty ||
+          !_sameStudentId(expectedStudentId, owner)) {
+        return null;
+      }
+      return token.trim();
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _clearStoredEportalToken(String? rejectedToken) async {
+    if (rejectedToken == null || rejectedToken.isEmpty) return;
+    try {
+      final raw = await _secureStore.read(SecureAppStore.campusCardSessionKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && decoded['access_token'] == rejectedToken) {
+        await _secureStore.delete(SecureAppStore.campusCardSessionKey);
+      }
+    } on Object {
+      // Ignore storage cleanup errors when retrying with a fresh token.
+    }
+  }
+
+  Future<String?> _refreshEportalToken(String expectedStudentId) async {
+    final custom = _eportalTokenRefresher;
+    if (custom != null) {
+      try {
+        final token = await custom(expectedStudentId);
+        return token != null && token.trim().isNotEmpty ? token.trim() : null;
+      } on Object {
+        return null;
+      }
+    }
+    AcademicNativeAuthService? portalAuth;
+    try {
+      final callback = await _accountService.authorizeCampusCard();
+      if (callback == null) return null;
+      portalAuth = AcademicNativeAuthService.forUndergraduatePortal(
+        secureStore: _secureStore,
+      );
+      await portalAuth.completeLogin(callback, publish: false);
+      final verifiedId = await portalAuth.readCampusAccount();
+      final token = portalAuth.eportalAccessToken;
+      if (token == null ||
+          token.isEmpty ||
+          !_sameStudentId(expectedStudentId, verifiedId)) {
+        return null;
+      }
+      await _secureStore.write(
+        SecureAppStore.campusCardSessionKey,
+        jsonEncode({'access_token': token, 'studentId': verifiedId}),
+      );
+      return token;
+    } on Object {
+      return null;
+    } finally {
+      portalAuth?.dispose();
+    }
+  }
+
+  static Map<String, String> _eportalProof(String token) {
+    final normalized = token.trim();
+    if (normalized.isEmpty) {
+      throw const StudentIdentityException('当前校园登录状态不可用，请重新登录校园账户',
+          code: 'no_school_session');
+    }
+    return {'source': 'eportal', 'token': normalized};
   }
 
   static Map<String, String> _schoolProof(CampusSystem system, String? header) {
