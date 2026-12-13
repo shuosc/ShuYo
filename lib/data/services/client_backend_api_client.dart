@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import '../../core/client_app_info.dart';
 import '../../core/client_backend_constants.dart';
 import '../../core/client_user_agent.dart';
 import '../../core/user_facing_exception.dart';
@@ -108,10 +109,21 @@ class ClientBackendApiClient {
     _decode(response);
   }
 
-  Future<ClientBootstrapInfo> fetchBootstrap() async {
+  Future<ClientBootstrapInfo> fetchBootstrap({
+    String? platform,
+    int? buildNumber,
+  }) async {
+    final resolvedPlatform = platform ?? _currentPlatformName();
+    final resolvedBuild = buildNumber ?? ClientAppInfo.buildNumber;
+    final query = <String, String>{
+      'protocol': '2',
+      if (resolvedPlatform != null) 'platform': resolvedPlatform,
+      if (resolvedBuild > 0) 'build': resolvedBuild.toString(),
+    };
+    final uri = _uri('/api/v1/bootstrap').replace(queryParameters: query);
     final response = await HttpTimeout.request(
       _httpClient.get(
-        _uri('/api/v1/bootstrap'),
+        uri,
         headers: {
           'accept': 'application/json',
           'user-agent': ClientUserAgent.mobileBrowser,
@@ -120,6 +132,39 @@ class ClientBackendApiClient {
       message: '服务请求超时，请稍后重试',
     );
     return ClientBootstrapInfo.fromJson(_decode(response));
+  }
+
+  Future<List<ClientReleaseInfo>> fetchReleases({String? platform}) async {
+    final resolvedPlatform = platform ?? _currentPlatformName();
+    final uri = _uri('/api/v1/releases').replace(
+      queryParameters: resolvedPlatform == null
+          ? null
+          : {'platform': resolvedPlatform},
+    );
+    final response = await HttpTimeout.request(
+      _httpClient.get(
+        uri,
+        headers: {
+          'accept': 'application/json',
+          'user-agent': ClientUserAgent.mobileBrowser,
+        },
+      ),
+      message: '版本记录加载超时，请稍后重试',
+    );
+    final data = _decode(response)['data'];
+    if (data is! List) {
+      throw const ClientBackendApiException('版本记录数据异常，请稍后重试');
+    }
+    return data
+        .whereType<JsonMap>()
+        .map(ClientReleaseInfo.fromJson)
+        .toList(growable: false);
+  }
+
+  static String? _currentPlatformName() {
+    if (Platform.isAndroid) return 'android';
+    if (Platform.isIOS) return 'ios';
+    return null;
   }
 
   Future<ClientFeedbackSubmissionResult> submitFeedback(

@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:math';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,6 +9,154 @@ import '../models/client_backend.dart';
 import '../models/common.dart';
 import '../services/client_backend_api_client.dart';
 import '../services/student_identity_service.dart';
+
+enum UpdatePromptKind { none, optional, forced }
+
+class UpdateEvaluation {
+  const UpdateEvaluation({
+    required this.kind,
+    this.release,
+    this.policy,
+  });
+
+  const UpdateEvaluation.none()
+      : kind = UpdatePromptKind.none,
+        release = null,
+        policy = null;
+
+  final UpdatePromptKind kind;
+  final ClientReleaseInfo? release;
+  final ClientUpdatePolicyInfo? policy;
+
+  bool get shouldPrompt => kind != UpdatePromptKind.none && release != null;
+  bool get isForced => kind == UpdatePromptKind.forced;
+  bool get requiresAppStoreConfirmation =>
+      kind == UpdatePromptKind.optional &&
+      policy?.platform == 'ios' &&
+      release?.ios.promptMode == 'auto_when_store_ready';
+}
+
+class ClientReleasesLoad {
+  const ClientReleasesLoad(
+    this.items, {
+    this.fromCache = false,
+    this.message,
+  });
+
+  final List<ClientReleaseInfo> items;
+  final bool fromCache;
+  final String? message;
+}
+
+class ClientNoticeLocalState {
+  const ClientNoticeLocalState({
+    this.initialized = false,
+    this.readWatermarkAt,
+    this.readRevisions = const {},
+    this.dismissedPopups = const {},
+    this.dismissedBanners = const {},
+    this.skippedBuilds = const {},
+    this.snoozedBuild,
+    this.snoozeUntil,
+  });
+
+  static const _maxEntries = 300;
+
+  final bool initialized;
+  final DateTime? readWatermarkAt;
+  final Map<String, int> readRevisions;
+  final Map<String, int> dismissedPopups;
+  final Map<String, int> dismissedBanners;
+  final Set<int> skippedBuilds;
+  final int? snoozedBuild;
+  final DateTime? snoozeUntil;
+
+  ClientNoticeLocalState copyWith({
+    bool? initialized,
+    DateTime? readWatermarkAt,
+    bool clearReadWatermarkAt = false,
+    Map<String, int>? readRevisions,
+    Map<String, int>? dismissedPopups,
+    Map<String, int>? dismissedBanners,
+    Set<int>? skippedBuilds,
+    int? snoozedBuild,
+    DateTime? snoozeUntil,
+    bool clearSnooze = false,
+  }) {
+    return ClientNoticeLocalState(
+      initialized: initialized ?? this.initialized,
+      readWatermarkAt: clearReadWatermarkAt
+          ? null
+          : (readWatermarkAt ?? this.readWatermarkAt),
+      readRevisions: readRevisions ?? this.readRevisions,
+      dismissedPopups: dismissedPopups ?? this.dismissedPopups,
+      dismissedBanners: dismissedBanners ?? this.dismissedBanners,
+      skippedBuilds: skippedBuilds ?? this.skippedBuilds,
+      snoozedBuild: clearSnooze ? null : (snoozedBuild ?? this.snoozedBuild),
+      snoozeUntil: clearSnooze ? null : (snoozeUntil ?? this.snoozeUntil),
+    );
+  }
+
+  factory ClientNoticeLocalState.fromJson(JsonMap json) {
+    Map<String, int> parseIntMap(Object? raw) {
+      if (raw is! Map) return const {};
+      final result = <String, int>{};
+      for (final entry in raw.entries) {
+        final key = entry.key.toString();
+        final value = intValue(entry.value);
+        if (key.isNotEmpty && value > 0) {
+          result[key] = value;
+        }
+      }
+      return result;
+    }
+
+    final rawSkipped = json['skippedBuilds'];
+    final skipped = <int>{};
+    if (rawSkipped is List) {
+      for (final entry in rawSkipped) {
+        final build = intValue(entry);
+        if (build > 0) skipped.add(build);
+      }
+    }
+    final snoozed = intValue(json['snoozedBuild']);
+    return ClientNoticeLocalState(
+      initialized: boolValue(json['initialized'], false),
+      readWatermarkAt: dateValue(json['readWatermarkAt']),
+      readRevisions: parseIntMap(json['readRevisions']),
+      dismissedPopups: parseIntMap(json['dismissedPopups']),
+      dismissedBanners: parseIntMap(json['dismissedBanners']),
+      skippedBuilds: skipped,
+      snoozedBuild: snoozed > 0 ? snoozed : null,
+      snoozeUntil: dateValue(json['snoozeUntil']),
+    );
+  }
+
+  JsonMap toJson() => {
+        'initialized': initialized,
+        'readWatermarkAt': readWatermarkAt?.toIso8601String(),
+        'readRevisions': _trimMap(readRevisions),
+        'dismissedPopups': _trimMap(dismissedPopups),
+        'dismissedBanners': _trimMap(dismissedBanners),
+        'skippedBuilds': _trimSet(skippedBuilds).toList(growable: false),
+        'snoozedBuild': snoozedBuild,
+        'snoozeUntil': snoozeUntil?.toIso8601String(),
+      };
+
+  static Map<String, int> _trimMap(Map<String, int> input) {
+    if (input.length <= _maxEntries) return input;
+    final entries = input.entries.toList(growable: false);
+    return Map<String, int>.fromEntries(
+      entries.sublist(entries.length - _maxEntries),
+    );
+  }
+
+  static Set<int> _trimSet(Set<int> input) {
+    if (input.length <= _maxEntries) return input;
+    final sorted = input.toList()..sort();
+    return sorted.sublist(sorted.length - _maxEntries).toSet();
+  }
+}
 
 class ClientBackendRepository {
   ClientBackendRepository({
@@ -21,13 +169,10 @@ class ClientBackendRepository {
 
   static const _feedbackTicketsKey = 'client.backend.feedback.tickets';
   static const _deviceIdKey = 'client.backend.device.id';
-  static const _lastPromptedBuildKey = 'client.backend.update.last_prompted';
-  static const _updateBaselineInitializedKey =
-      'client.backend.update.baseline_initialized';
-  static const _lastPromptedAnnouncementIdKey =
+  static const _noticeStateKey = 'client.backend.notice_state.v2';
+  static const _releasesCacheKey = 'client.backend.releases.v2';
+  static const _legacyLastPromptedAnnouncementKey =
       'client.backend.announcement.last_prompted';
-  static const _announcementBaselineInitializedKey =
-      'client.backend.announcement.baseline_initialized';
 
   final ClientBackendApiClient _apiClient;
   final StudentIdentityService? _studentIdentityService;
@@ -58,8 +203,11 @@ class ClientBackendRepository {
   ClientBootstrapInfo? _cachedBootstrap;
   DateTime? _cachedBootstrapAt;
 
-  Future<ClientBootstrapInfo> fetchBootstrap(
-      {bool forceRefresh = false}) async {
+  Future<ClientBootstrapInfo> fetchBootstrap({
+    bool forceRefresh = false,
+    String? platform,
+    int? buildNumber,
+  }) async {
     if (!forceRefresh &&
         _cachedBootstrap != null &&
         _cachedBootstrapAt != null &&
@@ -67,7 +215,10 @@ class ClientBackendRepository {
             const Duration(minutes: 5)) {
       return _cachedBootstrap!;
     }
-    final bootstrap = await _apiClient.fetchBootstrap();
+    final bootstrap = await _apiClient.fetchBootstrap(
+      platform: platform,
+      buildNumber: buildNumber,
+    );
     _cachedBootstrap = bootstrap;
     _cachedBootstrapAt = DateTime.now();
     return bootstrap;
@@ -84,67 +235,334 @@ class ClientBackendRepository {
     return null;
   }
 
-  Future<bool> shouldPromptUpdate(int buildNumber) async {
-    final prefs = await _preferencesLoader();
-    final initialized = prefs.getBool(_updateBaselineInitializedKey) ?? false;
-    if (!initialized) {
-      final lastPrompted = prefs.getInt(_lastPromptedBuildKey);
-      await prefs.setBool(_updateBaselineInitializedKey, true);
-      if (lastPrompted != null) {
-        return lastPrompted != buildNumber;
+  Future<ClientReleasesLoad> loadReleases({String? platform}) async {
+    try {
+      final items = await _apiClient.fetchReleases(platform: platform);
+      try {
+        final prefs = await _preferencesLoader();
+        await prefs.setString(
+          _releasesCacheKey,
+          jsonEncode(items.map((item) => item.toJson()).toList()),
+        );
+      } on Object {
+        // Ignore cache write errors.
       }
-      await prefs.setInt(_lastPromptedBuildKey, buildNumber);
+      return ClientReleasesLoad(items);
+    } on Object {
+      try {
+        final prefs = await _preferencesLoader();
+        final cached = prefs.getString(_releasesCacheKey);
+        if (cached != null && cached.isNotEmpty) {
+          final decoded = jsonDecode(cached);
+          if (decoded is List) {
+            final items = decoded
+                .whereType<JsonMap>()
+                .map(ClientReleaseInfo.fromJson)
+                .toList(growable: false);
+            return ClientReleasesLoad(
+              items,
+              fromCache: true,
+              message: '当前无法更新，已显示本地保存的更新日志',
+            );
+          }
+        }
+      } on Object {
+        // Fall through to rethrow original failure.
+      }
+      rethrow;
+    }
+  }
+
+  Future<ClientNoticeLocalState> loadNoticeState() async {
+    final prefs = await _preferencesLoader();
+    final raw = prefs.getString(_noticeStateKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is JsonMap) {
+          return ClientNoticeLocalState.fromJson(decoded);
+        }
+      } on Object {
+        // Reset corrupted local state cleanly.
+      }
+    }
+    final legacyAnnouncementId =
+        prefs.getString(_legacyLastPromptedAnnouncementKey)?.trim() ?? '';
+    return ClientNoticeLocalState(
+      readRevisions:
+          legacyAnnouncementId.isNotEmpty ? {legacyAnnouncementId: 1} : const {},
+      dismissedPopups:
+          legacyAnnouncementId.isNotEmpty ? {legacyAnnouncementId: 1} : const {},
+    );
+  }
+
+  Future<void> saveNoticeState(ClientNoticeLocalState state) async {
+    final prefs = await _preferencesLoader();
+    await prefs.setString(_noticeStateKey, jsonEncode(state.toJson()));
+  }
+
+  Future<ClientNoticeLocalState> initializeWatermarkIfNeeded(
+    ClientNoticesSummary notices, {
+    DateTime? now,
+  }) async {
+    final current = await loadNoticeState();
+    if (current.initialized) return current;
+    final watermark = now ?? DateTime.now();
+    final nextRead = Map<String, int>.from(current.readRevisions);
+    for (final meta in notices.itemsMeta) {
+      if (!meta.reminderActive) {
+        final prev = nextRead[meta.id] ?? 0;
+        if (meta.reminderRevision > prev) {
+          nextRead[meta.id] = meta.reminderRevision;
+        }
+      }
+    }
+    final updated = current.copyWith(
+      initialized: true,
+      readWatermarkAt: watermark,
+      readRevisions: nextRead,
+    );
+    await saveNoticeState(updated);
+    return updated;
+  }
+
+  bool isNoticeMetaUnread(
+    ClientNoticeMeta item,
+    ClientNoticeLocalState state,
+  ) {
+    final readRev = state.readRevisions[item.id] ?? 0;
+    if (readRev >= item.reminderRevision) return false;
+    if (item.reminderActive) return true;
+    final watermark = state.readWatermarkAt;
+    final publishedAt = item.publishedAt;
+    if (watermark != null &&
+        publishedAt != null &&
+        !publishedAt.isAfter(watermark) &&
+        readRev == 0) {
       return false;
     }
-    return prefs.getInt(_lastPromptedBuildKey) != buildNumber;
+    return true;
   }
 
-  Future<void> markUpdatePrompted(int buildNumber) async {
-    final prefs = await _preferencesLoader();
-    await prefs.setBool(_updateBaselineInitializedKey, true);
-    await prefs.setInt(_lastPromptedBuildKey, buildNumber);
+  bool isAnnouncementUnread({
+    required String id,
+    required int reminderRevision,
+    required bool reminderActive,
+    required DateTime? publishedAt,
+    required ClientNoticeLocalState state,
+  }) {
+    return isNoticeMetaUnread(
+      ClientNoticeMeta(
+        id: id,
+        level: ClientNoticeLevel.normal,
+        reminderActive: reminderActive,
+        reminderRevision: reminderRevision,
+        publishedAt: publishedAt,
+      ),
+      state,
+    );
   }
 
-  Future<void> ensureUpdateBaselineInitialized(int buildNumber) async {
-    final prefs = await _preferencesLoader();
-    final initialized = prefs.getBool(_updateBaselineInitializedKey) ?? false;
-    if (initialized) {
-      return;
+  int countUnreadNotices(
+    ClientNoticesSummary notices,
+    ClientNoticeLocalState state,
+  ) {
+    var count = 0;
+    for (final meta in notices.itemsMeta) {
+      if (isNoticeMetaUnread(meta, state)) count++;
     }
-    await prefs.setBool(_updateBaselineInitializedKey, true);
-    if (prefs.getInt(_lastPromptedBuildKey) == null) {
-      await prefs.setInt(_lastPromptedBuildKey, buildNumber);
-    }
+    return count;
   }
 
-  Future<bool> shouldPromptAnnouncement(String announcementId) async {
-    final prefs = await _preferencesLoader();
-    final initialized =
-        prefs.getBool(_announcementBaselineInitializedKey) ?? false;
-    if (!initialized) {
-      final lastPrompted = prefs.getString(_lastPromptedAnnouncementIdKey);
-      await prefs.setBool(_announcementBaselineInitializedKey, true);
-      if (lastPrompted != null && lastPrompted.isNotEmpty) {
-        return lastPrompted != announcementId;
+  List<ClientAnnouncement> selectVisibleBanners(
+    ClientNoticesSummary notices,
+    ClientNoticeLocalState state,
+  ) {
+    return notices.activeBanners.where((banner) {
+      if (!banner.bannerDismissible) return true;
+      final dismissedRev = state.dismissedBanners[banner.id] ?? 0;
+      return dismissedRev < banner.reminderRevision;
+    }).toList(growable: false);
+  }
+
+  ClientAnnouncement? selectNextPopup(
+    ClientNoticesSummary notices,
+    ClientNoticeLocalState state,
+  ) {
+    final pending = notices.activePopups.where((popup) {
+      final dismissedRev = state.dismissedPopups[popup.id] ?? 0;
+      return dismissedRev < popup.reminderRevision;
+    }).toList(growable: false);
+    if (pending.isEmpty) return null;
+    for (final popup in pending) {
+      if (popup.level == ClientNoticeLevel.urgent) return popup;
+    }
+    return pending.first;
+  }
+
+  Future<ClientNoticeLocalState> markAnnouncementRead(
+    String id,
+    int revision,
+  ) async {
+    final current = await loadNoticeState();
+    final nextRead = Map<String, int>.from(current.readRevisions);
+    final prev = nextRead[id] ?? 0;
+    if (revision > prev) nextRead[id] = revision;
+    final updated = current.copyWith(readRevisions: nextRead);
+    await saveNoticeState(updated);
+    return updated;
+  }
+
+  Future<ClientNoticeLocalState> markAllAnnouncementsRead(
+    Iterable<({String id, int revision})> items,
+  ) async {
+    final current = await loadNoticeState();
+    final nextRead = Map<String, int>.from(current.readRevisions);
+    for (final entry in items) {
+      final prev = nextRead[entry.id] ?? 0;
+      if (entry.revision > prev) {
+        nextRead[entry.id] = entry.revision;
       }
-      await prefs.setString(_lastPromptedAnnouncementIdKey, announcementId);
-      return false;
     }
-    return prefs.getString(_lastPromptedAnnouncementIdKey) != announcementId;
+    final updated = current.copyWith(
+      initialized: true,
+      readRevisions: nextRead,
+    );
+    await saveNoticeState(updated);
+    return updated;
   }
 
-  Future<void> ensureAnnouncementBaselineInitialized() async {
-    final prefs = await _preferencesLoader();
-    final initialized =
-        prefs.getBool(_announcementBaselineInitializedKey) ?? false;
-    if (!initialized) {
-      await prefs.setBool(_announcementBaselineInitializedKey, true);
-    }
+  /// "稍后再看": stops future startup popups for this revision while keeping the
+  /// unread red dot on the notification bell.
+  Future<ClientNoticeLocalState> markPopupReadLater(
+    String id,
+    int revision,
+  ) async {
+    final current = await loadNoticeState();
+    final nextPopups = Map<String, int>.from(current.dismissedPopups);
+    final prev = nextPopups[id] ?? 0;
+    if (revision > prev) nextPopups[id] = revision;
+    final updated = current.copyWith(dismissedPopups: nextPopups);
+    await saveNoticeState(updated);
+    return updated;
   }
 
-  Future<void> markAnnouncementPrompted(String announcementId) async {
-    final prefs = await _preferencesLoader();
-    await prefs.setString(_lastPromptedAnnouncementIdKey, announcementId);
+  /// "知道了" or "查看详情": stops future popups AND clears the unread red dot.
+  Future<ClientNoticeLocalState> markPopupAcknowledged(
+    String id,
+    int revision,
+  ) async {
+    final current = await loadNoticeState();
+    final nextPopups = Map<String, int>.from(current.dismissedPopups);
+    final nextRead = Map<String, int>.from(current.readRevisions);
+    if (revision > (nextPopups[id] ?? 0)) nextPopups[id] = revision;
+    if (revision > (nextRead[id] ?? 0)) nextRead[id] = revision;
+    final updated = current.copyWith(
+      dismissedPopups: nextPopups,
+      readRevisions: nextRead,
+    );
+    await saveNoticeState(updated);
+    return updated;
+  }
+
+  Future<ClientNoticeLocalState> markBannerDismissed(
+    String id,
+    int revision,
+  ) async {
+    final current = await loadNoticeState();
+    final nextBanners = Map<String, int>.from(current.dismissedBanners);
+    final nextRead = Map<String, int>.from(current.readRevisions);
+    if (revision > (nextBanners[id] ?? 0)) nextBanners[id] = revision;
+    if (revision > (nextRead[id] ?? 0)) nextRead[id] = revision;
+    final updated = current.copyWith(
+      dismissedBanners: nextBanners,
+      readRevisions: nextRead,
+    );
+    await saveNoticeState(updated);
+    return updated;
+  }
+
+  UpdateEvaluation evaluateUpdate({
+    required ClientUpdatePolicyInfo policy,
+    required int currentBuild,
+    required ClientNoticeLocalState state,
+    required bool manual,
+    DateTime? now,
+  }) {
+    final latest = policy.latest;
+    if (latest == null) return const UpdateEvaluation.none();
+    final targetBuild = latest.buildForPlatform(policy.platform);
+    if (targetBuild <= currentBuild) return const UpdateEvaluation.none();
+
+    if (policy.minSupportedBuild > 0 &&
+        currentBuild < policy.minSupportedBuild) {
+      return UpdateEvaluation(
+        kind: UpdatePromptKind.forced,
+        release: latest,
+        policy: policy,
+      );
+    }
+
+    if (manual) {
+      return UpdateEvaluation(
+        kind: UpdatePromptKind.optional,
+        release: latest,
+        policy: policy,
+      );
+    }
+
+    if (!policy.promptEnabled) return const UpdateEvaluation.none();
+    if (policy.platform == 'ios') {
+      if (latest.ios.status != 'published') {
+        return const UpdateEvaluation.none();
+      }
+      if (latest.ios.promptMode == 'manual_only') {
+        return const UpdateEvaluation.none();
+      }
+    }
+
+    if (state.skippedBuilds.contains(targetBuild)) {
+      return const UpdateEvaluation.none();
+    }
+    final currentNow = now ?? DateTime.now();
+    if (state.snoozedBuild == targetBuild &&
+        state.snoozeUntil != null &&
+        currentNow.isBefore(state.snoozeUntil!)) {
+      return const UpdateEvaluation.none();
+    }
+
+    return UpdateEvaluation(
+      kind: UpdatePromptKind.optional,
+      release: latest,
+      policy: policy,
+    );
+  }
+
+  Future<ClientNoticeLocalState> markUpdateSnoozed(
+    int buildNumber, {
+    required int snoozeDays,
+    DateTime? now,
+  }) async {
+    final current = await loadNoticeState();
+    final days = snoozeDays < 1 ? 3 : snoozeDays;
+    final until = (now ?? DateTime.now()).add(Duration(days: days));
+    final updated = current.copyWith(
+      snoozedBuild: buildNumber,
+      snoozeUntil: until,
+    );
+    await saveNoticeState(updated);
+    return updated;
+  }
+
+  Future<ClientNoticeLocalState> markUpdateSkipped(int buildNumber) async {
+    final current = await loadNoticeState();
+    final nextSkipped = Set<int>.from(current.skippedBuilds)..add(buildNumber);
+    final updated = current.copyWith(
+      skippedBuilds: nextSkipped,
+      clearSnooze: current.snoozedBuild == buildNumber,
+    );
+    await saveNoticeState(updated);
+    return updated;
   }
 
   Future<List<ClientFeedbackTicket>> loadFeedbackTickets() async {

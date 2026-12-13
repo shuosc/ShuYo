@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
@@ -71,14 +72,35 @@ class AppStoreVersionService {
     String? bundleId,
     String? currentVersion,
     this.countryCode = 'cn',
+    this.detectStorefront = false,
   })  : _httpClient = httpClient ?? IOClient(HttpClient()),
         _bundleId = bundleId ?? ClientAppInfo.packageName,
         _currentVersion = currentVersion ?? ClientAppInfo.version;
+
+  static const defaultAppStoreUrl =
+      'https://apps.apple.com/cn/app/shuyo/id6818388248';
+  static const _storefrontChannel = MethodChannel('work.shuyo.app/storefront');
 
   final http.Client _httpClient;
   final String _bundleId;
   final String _currentVersion;
   final String countryCode;
+  final bool detectStorefront;
+
+  Future<String> resolveCountryCode() async {
+    if (!detectStorefront || !Platform.isIOS) return countryCode;
+    try {
+      final detected =
+          await _storefrontChannel.invokeMethod<String>('getCountryCode');
+      final trimmed = detected?.trim().toLowerCase() ?? '';
+      if (RegExp(r'^[a-z]{2}$').hasMatch(trimmed)) {
+        return trimmed;
+      }
+    } on Object {
+      // Fall back to default countryCode when Storefront is unavailable.
+    }
+    return countryCode;
+  }
 
   Future<AppStoreVersionInfo?> checkForUpdate() async {
     final published = await fetchPublishedVersion();
@@ -86,11 +108,12 @@ class AppStoreVersionService {
   }
 
   Future<AppStoreVersionInfo> fetchPublishedVersion() async {
+    final resolvedCountry = await resolveCountryCode();
     final response = await HttpTimeout.request(
       _httpClient.get(
         Uri.https('itunes.apple.com', '/lookup', {
           'bundleId': _bundleId,
-          'country': countryCode,
+          'country': resolvedCountry,
         }),
         headers: {
           HttpHeaders.acceptHeader: 'application/json',
@@ -124,7 +147,7 @@ class AppStoreVersionService {
     final productUrl = trackViewUrl.isNotEmpty
         ? trackViewUrl
         : trackId > 0
-            ? 'https://apps.apple.com/$countryCode/app/id$trackId'
+            ? 'https://apps.apple.com/$resolvedCountry/app/id$trackId'
             : '';
     if (version.isEmpty || productUrl.isEmpty) {
       throw const AppStoreVersionException('App Store 版本信息不完整，请稍后重试');
