@@ -139,6 +139,25 @@ void main() {
     );
   });
 
+  test(
+      'upgrading a customized tablet keeps columns and respects a hidden calendar',
+      () {
+    final previous = HomeLayout(HomeLayout.tabletDefaults()
+            .entries
+            .where((entry) => entry.module != HomeModule.academicCalendar))
+        .moveEntryToGroup(
+            entryKey: 'module:announcements', targetGroupId: 'services');
+    final upgraded = HomeLayout.fromJson(previous.toJson());
+    expect(
+        upgraded.visibleGroups.first.modules.last, HomeModule.academicCalendar);
+    expect(upgraded.visibleGroups.last.modules,
+        previous.visibleGroups.last.modules);
+    expect(upgraded.visibleGroups.last.column, HomeLayoutColumn.right);
+
+    final hidden = upgraded.setEnabled(HomeModule.academicCalendar, false);
+    expect(HomeLayout.fromJson(hidden.toJson()).toJson(), hidden.toJson());
+  });
+
   test('duplicate or malformed dividers do not duplicate keys or lose modules',
       () {
     final json = HomeLayout.defaults().toJson();

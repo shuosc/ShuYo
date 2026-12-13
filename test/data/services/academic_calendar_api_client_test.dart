@@ -38,7 +38,7 @@ void main() {
           title: '2025—2026 学年校历',
         ));
     expect(calendar.entry.startYear, 2026);
-    expect(calendar.entry.displayTitle, '2026—2027 学年校历');
+    expect(calendar.entry.displayTitle, '2026–2027 学年校历');
     expect(calendar.imageUrls,
         ['$_host/__local/one.jpg', '$_host/__local/two.jpg']);
     expect(calendar.pdfUrl, '$_host/__local/calendar.pdf');
@@ -119,7 +119,7 @@ void main() {
         '<div id="vsb_content">暂未公布</div>',
         entry: AcademicCalendarApiClient.currentEntry,
       ),
-      throwsFormatException,
+      throwsA(isA<AcademicCalendarApiException>()),
     );
     final client = AcademicCalendarApiClient(
       httpClient: MockClient((_) async => _html('<html>请求失败</html>')),
@@ -127,7 +127,43 @@ void main() {
     addTearDown(client.close);
     await expectLater(
       client.fetchImage('$_host/__local/one.jpg'),
-      throwsFormatException,
+      throwsA(isA<AcademicCalendarApiException>()),
     );
+  });
+
+  test('HTTP failures retain the status without putting it in the message',
+      () async {
+    final client =
+        AcademicCalendarApiClient(httpClient: MockClient((request) async {
+      expect(
+          request.url.toString(), AcademicCalendarApiClient.currentEntry.url);
+      expect(request.headers, isNot(contains('cookie')));
+      expect(request.followRedirects, isFalse);
+      return http.Response('Bad Gateway', 502);
+    }));
+    addTearDown(client.close);
+
+    await expectLater(
+      client.fetchCalendar(AcademicCalendarApiClient.currentEntry),
+      throwsA(isA<AcademicCalendarApiException>()
+          .having((error) => error.statusCode, 'statusCode', 502)
+          .having((error) => error.message, 'message', isNot(contains('502')))),
+    );
+  });
+
+  test('only requests images from the public HTTPS calendar site', () async {
+    final client = AcademicCalendarApiClient(httpClient: MockClient((_) async {
+      fail('An invalid URL should be rejected before sending a request');
+    }));
+    addTearDown(client.close);
+    for (final value in [
+      'http://bksy.shu.edu.cn/one.jpg',
+      'https://example.org/one.jpg',
+      'https://user@bksy.shu.edu.cn/one.jpg',
+      '$_host:8080/one.jpg',
+    ]) {
+      await expectLater(client.fetchImage(value),
+          throwsA(isA<AcademicCalendarApiException>()));
+    }
   });
 }

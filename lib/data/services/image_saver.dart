@@ -23,7 +23,7 @@ class ImageSaver {
     Uint8List bytes, {
     String? mimeType,
   }) async {
-    if (bytes.isEmpty) throw Exception('图片内容为空');
+    if (bytes.isEmpty) throw const UserMessageException('图片内容为空');
     final uri = Uri.parse(url);
     final type = mimeType ?? _mimeTypeFromPath(uri.path);
     final filename = _filenameFor(uri, type);
@@ -63,12 +63,8 @@ class ImageSaver {
     await for (final chunk in response.timeout(HttpTimeout.streamIdle)) {
       builder.add(chunk);
     }
-    final bytes = builder.takeBytes();
-    if (bytes.isEmpty) {
-      throw const UserMessageException('图片内容为空');
-    }
     return _DownloadedImage(
-      bytes: bytes,
+      bytes: builder.takeBytes(),
       mimeType: response.headers.contentType?.mimeType,
     );
   }

@@ -7,11 +7,19 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/academic_calendar.dart';
 import '../models/announcement_source.dart';
 import 'announcement_api_client.dart';
 import 'http_timeout.dart';
 
+class AcademicCalendarApiException extends UserMessageException {
+  const AcademicCalendarApiException(super.message, {this.statusCode});
+
+  final int? statusCode;
+}
+
+/// Public undergraduate website. No campus account, cookies or WebVPN needed.
 class AcademicCalendarApiClient {
   AcademicCalendarApiClient({http.Client? httpClient})
       : _httpClient = httpClient ??
@@ -19,7 +27,7 @@ class AcademicCalendarApiClient {
 
   static const currentEntry = AcademicCalendarEntry(
     url: 'https://bksy.shu.edu.cn/jxxl/jnxl.htm',
-    title: '今年校历',
+    title: '本学年校历',
   );
   static const archiveUrl = 'https://bksy.shu.edu.cn/jxxl/wnxl.htm';
   static const _archiveSource = AnnouncementSource(
@@ -48,7 +56,7 @@ class AcademicCalendarApiClient {
         source: _archiveSource,
       ).where((item) => isOfficialUrl(item.url));
       if (items.isEmpty) {
-        throw const FormatException('官网往年校历列表暂不可用');
+        throw const AcademicCalendarApiException('往年校历暂不可用，请稍后重试');
       }
       for (final item in items) {
         entries.putIfAbsent(
@@ -88,7 +96,7 @@ class AcademicCalendarApiClient {
     final imageUrls = images.toSet().toList();
     String? pdfUrl;
     for (final block in detail.blocks) {
-      if (block.isLink && _isPdfUrl(block.value)) {
+      if (block.isLink && isPdfUrl(block.value)) {
         pdfUrl = block.value;
         break;
       }
@@ -101,14 +109,14 @@ class AcademicCalendarApiClient {
     if (pdfUrl == null && content != null) {
       for (final frame in content.querySelectorAll('iframe[src]')) {
         final url = Uri.parse(entry.url).resolve(frame.attributes['src']!);
-        if (_isPdfUrl(url.toString())) {
+        if (isPdfUrl(url.toString())) {
           pdfUrl = url.toString();
           break;
         }
       }
     }
     if (imageUrls.isEmpty && pdfUrl == null) {
-      throw const FormatException('官网校历内容暂不可用');
+      throw const AcademicCalendarApiException('暂时无法读取校历，请稍后重试');
     }
 
     var resolvedEntry = fallbackEntry;
@@ -144,7 +152,7 @@ class AcademicCalendarApiClient {
     final type = response.headers['content-type']?.toLowerCase();
     if (response.bodyBytes.isEmpty ||
         (type != null && !type.startsWith('image/'))) {
-      throw const FormatException('校历图片内容无效');
+      throw const AcademicCalendarApiException('暂时无法读取校历图片，请稍后重试');
     }
     return response.bodyBytes;
   }
@@ -160,18 +168,23 @@ class AcademicCalendarApiClient {
     Duration timeout = HttpTimeout.normal,
   }) async {
     if (!isOfficialUrl(url)) {
-      throw const FormatException('校历链接无效');
+      throw const AcademicCalendarApiException('校历链接无效，请刷新后重试');
     }
+    // Only request the verified school URL, never an arbitrary redirect target.
+    final request = http.Request('GET', Uri.parse(url))
+      ..followRedirects = false
+      ..headers['accept'] = accept
+      ..headers['user-agent'] = ClientUserAgent.mobileBrowser;
     final response = await HttpTimeout.request(
-      _httpClient.get(Uri.parse(url), headers: {
-        'accept': accept,
-        'user-agent': ClientUserAgent.mobileBrowser,
-      }),
+      _httpClient.send(request).then(http.Response.fromStream),
       timeout: timeout,
       message: '校历请求超时，请稍后重试',
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException('校历请求失败 (${response.statusCode})');
+      throw AcademicCalendarApiException(
+        '校历暂时无法访问，请稍后重试',
+        statusCode: response.statusCode,
+      );
     }
     return response;
   }
@@ -191,10 +204,12 @@ class AcademicCalendarApiClient {
     final uri = Uri.tryParse(value);
     return uri != null &&
         uri.scheme == 'https' &&
+        uri.userInfo.isEmpty &&
+        uri.port == 443 &&
         uri.host == 'bksy.shu.edu.cn';
   }
 
-  static bool _isPdfUrl(String value) =>
+  static bool isPdfUrl(String value) =>
       isOfficialUrl(value) &&
       Uri.parse(value).path.toLowerCase().endsWith('.pdf');
 

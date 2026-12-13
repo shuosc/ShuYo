@@ -16,7 +16,7 @@ class AcademicCalendarEntry {
 
   String get displayTitle {
     final year = startYear;
-    return year == null ? title : '$year—${year + 1} 学年校历';
+    return year == null ? title : '$year–${year + 1} 学年校历';
   }
 
   Map<String, Object> toJson() => {'url': url, 'title': title};

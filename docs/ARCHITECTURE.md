@@ -45,7 +45,7 @@ flowchart TD
 | `lib/data/services/` | 具体协议与 IO 实现：HTTP 客户端、HTML/JSON 解析器、Cookie 与凭据存储、本地缓存、系统通知/闹钟/小组件服务。 |
 | `lib/data/repositories/` | 面向页面的数据入口，负责组合远端客户端与本地缓存（如缓存优先读取、刷新回写、失败保留旧快照）。 |
 | `lib/data/demo/` | 完整的离线演示仓库与只读数据集（`DemoDataBundle`），从 `assets/demo/` 加载样本，不发起任何真实网络请求。 |
-| `lib/features/` | 按业务域划分的页面与模块：`auth`（登录/企业微信扫码）、`onboarding`（首次引导与账号管理）、`home`（首页、课表、课表分享、学业、校园通知公告、校园卡、空教室、动态口令、应用内通知与提示）、`rate`（课评）、`library_booking`（图书馆预约）、`campus_map`（离线校园地图）、`settings`（设置、主题、隐私、身份认证、反馈、关于）。 |
+| `lib/features/` | 按业务域划分的页面与模块：`auth`（登录/企业微信扫码）、`onboarding`（首次引导与账号管理）、`home`（首页、课表、课表分享、学业、校园通知公告、校历、校园卡、空教室、动态口令、应用内通知与提示）、`rate`（课评）、`library_booking`（图书馆预约）、`campus_map`（离线校园地图）、`settings`（设置、主题、隐私、身份认证、反馈、关于）。 |
 | `lib/shared/` | 跨模块基础件：自适应断点与分栏容器（`layout/`）、主题令牌与自定义背景（`theme/`）、页面转场（`navigation/`）、用户报错格式化（`UserErrorMessage`）与公共组件（`widgets/`）。 |
 | `tool/` | 仓库维护脚本（如 `tool/update_contributors.dart`，用于离线更新应用内展示的贡献者快照）。 |
 
@@ -72,9 +72,11 @@ flowchart TD
 
 | 来源 | 涵盖模块 | 说明 |
 | --- | --- | --- |
-| 学校公开/校内系统 | 课表、学业修读与排名、空教室、校园卡、动态口令、图书馆预约、学校/学院通知公告 | 客户端直接与学校对应系统（或在直连不可达时经学校 WebVPN 网关）交互，凭据与业务会话仅保存在用户本机。 |
+| 学校公开/校内系统 | 课表、学业修读与排名、空教室、校园卡、动态口令、图书馆预约、学校/学院通知公告、校历 | 客户端直接与学校对应系统（或在直连不可达时经学校 WebVPN 网关）交互，凭据与业务会话仅保存在用户本机。 |
 | ShuYo 服务（`api.shuyo.work`） | 课评、课表分享、学生身份认证、应用反馈、系统公告与更新检查 | 仅在用户主动使用相关功能或检查公告/更新时请求，涉及写入与分享的操作通过 `StudentIdentityService` 校验学生身份（本科生优先使用 `eportal` 访问令牌核验，同时支持 `jwxt` 与研究生 `yjs` 会话）。 |
 | 纯离线本地资源 | 校园地图（`assets/campus_map/`）、图书馆规则与问答（`assets/library_booking/`）、演示数据（`assets/demo/`）、贡献者快照（`assets/contributors/`） | 随应用打包，无网络也可使用。 |
+
+[校历](../lib/data/repositories/academic_calendar_repository.dart)直接读取本科生院公开页面，不使用校园账户或 WebVPN。首页只读取已保存的学年；打开校历页后按需加载本学年校历、往年列表和图片。学年信息与列表的刷新间隔为 12 小时，离线时可查看已缓存的图片。PDF 由外部应用打开。演示模式不读取这些数据，也不发起校历请求。
 
 ### 3.4 本地存储与数据迁移
 
@@ -118,7 +120,7 @@ flowchart TD
 | `work.shuyo.app/early_class_alarms` | iOS / Android | `AcademicScheduleNotificationService` 同步每日上午首节早课闹钟。Android 端由 `EarlyClassAlarmScheduler.kt` 结合 `AlarmManager`、前台响铃服务（`EarlyClassAlarmService.kt`）、全屏响铃页（`EarlyClassAlarmActivity.kt`）与开机恢复广播（`EarlyClassAlarmBootReceiver.kt`）实现，支持自定义系统铃声；iOS 26+ 端在 `AppDelegate.swift` 中通过 `AlarmKit` 调度。 |
 | `work.shuyo.app/course_live_activity` | iOS 26+ | `CourseLiveActivityController.swift` 与 `ios/ScheduleWidget/CourseLiveActivity.swift` 基于 ActivityKit 在锁屏和灵动岛展示即将开始的课程地点与倒计时；创建失败或未开启时自动回退普通本地通知。 |
 | `work.shuyo.app/campus_map_location`（含 `/events`） | iOS | `CampusMapLocationController.swift` 提供离线校园地图的原生定位与持续位置流；Android 端对应使用 `geolocator_android`。地图画布本身由 `CampusMapCanvas` 在本地 WebView 中渲染离线 SVG（禁用外部网络跳转），搜索与地点详情保持为纯 Flutter 组件。 |
-| `work.shuyo.app/image_saver` | iOS / Android | `ImageSaver` 将公告或提示中的图片直接写入系统相册（iOS 使用 `Photos`，Android 使用 `MediaStore`）。 |
+| `work.shuyo.app/image_saver` | iOS / Android | `ImageSaver` 将公告、提示或校历中的图片写入系统相册（iOS 使用 `Photos`，Android 使用 `MediaStore`）。 |
 
 普通课程开始前提醒则跨平台统一由 `flutter_local_notifications`（配合 `timezone` 上海时区）在 Dart 侧调度。
 

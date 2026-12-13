@@ -240,7 +240,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   bool _refreshingCampusCardFromHome = false;
   String _scheduleSummaryText = '正在读取课表…';
   String _announcementSummaryText = '正在读取通知公告…';
-  String _academicCalendarSummaryText = '查看学校校历';
+  String? _academicCalendarSummaryText;
   DateTime? _lastWebVpnStatusFetchAttempt;
   DateTime? _lastNoticeRefreshAt;
   DateTime? _lastExitBackAt;
@@ -394,9 +394,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _syncOnboardingAccountStatus();
     unawaited(_refreshScheduleSummaryQuietly());
     unawaited(_loadAnnouncementSummaryFromCache());
-    if (!widget.isDemo) {
-      unawaited(_loadAcademicCalendarSummaryFromCache());
-    }
     if (!widget.isDemo && (Platform.isAndroid || Platform.isIOS)) {
       _widgetClickSubscription = HomeWidget.widgetClicked.listen((uri) {
         if (uri?.scheme == 'shuyo' && uri?.host == 'schedule') {
@@ -405,6 +402,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       });
     }
     if (!widget.isDemo) {
+      unawaited(_loadAcademicCalendarSummaryFromCache());
       widget.onboardingController
           .addListener(_handleOnboardingOverlayChanged);
       _androidUpdater.addListener(_onAndroidUpdaterChanged);
@@ -1569,9 +1567,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final calendar = await _academicCalendarRepository.loadCachedCalendar(
       AcademicCalendarApiClient.currentEntry,
     );
-    if (mounted && calendar != null) {
-      setState(() =>
-          _academicCalendarSummaryText = '查看 ${calendar.entry.displayTitle}');
+    final summary = calendar != null && calendar.entry.startYear != null
+        ? '查看 ${calendar.entry.displayTitle}'
+        : null;
+    if (mounted && summary != _academicCalendarSummaryText) {
+      setState(() => _academicCalendarSummaryText = summary);
     }
   }
 

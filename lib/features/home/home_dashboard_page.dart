@@ -35,7 +35,7 @@ class HomeDashboardPage extends StatefulWidget {
     required this.todayCourseContent,
     this.coursePreviewDate,
     required this.announcementContent,
-    this.academicCalendarContent = '查看学校校历',
+    this.academicCalendarContent,
     this.layout,
     this.isDemo = false,
     this.isEditingLayout = false,
@@ -62,7 +62,7 @@ class HomeDashboardPage extends StatefulWidget {
   final String todayCourseContent;
   final DateTime? coursePreviewDate;
   final String announcementContent;
-  final String academicCalendarContent;
+  final String? academicCalendarContent;
   final HomeLayout? layout;
   final bool isDemo;
   final bool isEditingLayout;
@@ -1671,7 +1671,8 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         HomeModule.todayCourse => widget.todayCourseContent,
         HomeModule.campusCard => widget.campusCardContent,
         HomeModule.announcements => widget.announcementContent,
-        HomeModule.academicCalendar => widget.academicCalendarContent,
+        HomeModule.academicCalendar =>
+          widget.academicCalendarContent ?? '查看本学年和往年校历',
         HomeModule.emptyClassroom => '查看可用教室',
         HomeModule.libraryBooking => '预约场馆座位',
         HomeModule.campusMap => '查找校园地点',

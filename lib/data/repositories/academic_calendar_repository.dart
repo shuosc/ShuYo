@@ -83,8 +83,8 @@ class AcademicCalendarRepository {
     required Future<T> Function() fetch,
     required bool forceRefresh,
   }) async {
-    final cached = await _readCache(key, decode);
-    if (!forceRefresh && cached != null) {
+    final cached = forceRefresh ? null : await _readCache(key, decode);
+    if (cached != null) {
       final age = _clock().difference(cached.fetchedAt);
       if (age >= Duration.zero && age < _refreshInterval) return cached.value;
     }
@@ -92,7 +92,7 @@ class AcademicCalendarRepository {
     try {
       value = await fetch();
     } on Object {
-      if (!forceRefresh && cached != null) return cached.value;
+      if (cached != null) return cached.value;
       rethrow;
     }
     try {
@@ -135,7 +135,7 @@ class AcademicCalendarRepository {
         calendar.imageUrls.any(
           (image) => !AcademicCalendarApiClient.isOfficialUrl(image),
         ) ||
-        (pdf != null && !AcademicCalendarApiClient.isOfficialUrl(pdf)) ||
+        (pdf != null && !AcademicCalendarApiClient.isPdfUrl(pdf)) ||
         (calendar.imageUrls.isEmpty && pdf == null)) {
       throw const FormatException('校历缓存无效');
     }
