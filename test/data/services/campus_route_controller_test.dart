@@ -140,6 +140,12 @@ void main() {
         controller.preferredTransport(CampusService.academic),
         CampusTransport.direct,
       );
+
+      // resetReachabilityCache clears transient direct pins as well.
+      controller.preferDirect(CampusService.classroom);
+      expect(controller.isDirectPreferred(CampusService.classroom), isTrue);
+      controller.resetReachabilityCache();
+      expect(controller.isDirectPreferred(CampusService.classroom), isFalse);
     });
 
     test('reverse-falls back to direct when WebVPN fails after direct cache',

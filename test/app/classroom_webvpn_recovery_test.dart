@@ -108,7 +108,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('重试'), findsOneWidget);
     expect(find.text('重试 WebVPN'), findsNothing);
+    expect(find.text('使用 WebVPN'), findsOneWidget);
     expect(account.recoveries, 1);
+
+    // Tapping "使用 WebVPN" releases the classroom direct pin and retries over WebVPN.
+    await tester.tap(find.text('使用 WebVPN'));
+    await tester.pumpAndSettle();
+    expect(
+      CampusRouteController.shared.isDirectPreferred(CampusService.classroom),
+      isFalse,
+    );
+    expect(account.recoveries, 2);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

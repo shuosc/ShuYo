@@ -23,6 +23,7 @@ class ClassroomApiException implements UserFacingException {
     this.statusCode,
     this.accessMode,
     this.cause,
+    this.fallbackEligible = false,
   });
 
   @override
@@ -30,6 +31,7 @@ class ClassroomApiException implements UserFacingException {
   final int? statusCode;
   final ClassroomAccessMode? accessMode;
   final Object? cause;
+  final bool fallbackEligible;
 
   static ClassroomApiException forRequest(
     Object error, {
@@ -42,6 +44,7 @@ class ClassroomApiException implements UserFacingException {
         statusCode: error.statusCode,
         accessMode: accessMode,
         cause: error,
+        fallbackEligible: error.fallbackEligible,
       );
     }
     final message = switch (error) {
@@ -100,6 +103,7 @@ class ClassroomApiClient {
   static bool _isFallbackTransportFailure(Object error) {
     if (error is ClassroomWebVpnAuthException) return false;
     if (error is ClassroomApiException) {
+      if (error.fallbackEligible) return true;
       final cause = error.cause;
       if (cause is TimeoutException ||
           cause is SocketException ||
@@ -109,7 +113,11 @@ class ClassroomApiClient {
         return true;
       }
       final status = error.statusCode;
-      return status == 403 || status == 502 || status == 503 || status == 504;
+      return status == 403 ||
+          status == 405 ||
+          status == 502 ||
+          status == 503 ||
+          status == 504;
     }
     return error is TimeoutException ||
         error is SocketException ||
@@ -228,17 +236,37 @@ class ClassroomApiClient {
       );
       final finalUri = response.request?.url;
       if (useWebVpn &&
-          finalUri != null &&
-          WebVpnGatewayService.isPortalUri(finalUri)) {
+          ((finalUri != null && WebVpnGatewayService.isPortalUri(finalUri)) ||
+              (response.statusCode >= 300 &&
+                  response.statusCode < 400 &&
+                  WebVpnGatewayService.isPortalRedirect(
+                    uri,
+                    response.headers['location'],
+                  )))) {
         throw const ClassroomWebVpnAuthException();
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        final status = response.statusCode;
+        // During 23:00–07:00 off-campus, classroom.cc.shu.edu.cn answers POST
+        // requests with 302 -> /notice/ (an HTML notice page). Treat direct
+        // redirects and gateway/access-restriction status codes as eligible
+        // for automatic WebVPN fallback.
+        final directRedirect = !useWebVpn && status >= 300 && status < 400;
         throw ClassroomApiException(
           '空教室查询失败，请稍后重试',
-          statusCode: response.statusCode,
+          statusCode: status,
+          fallbackEligible: directRedirect ||
+              status == 403 ||
+              status == 405 ||
+              status == 502 ||
+              status == 503 ||
+              status == 504,
         );
       }
-      final decoded = _decodeJson(response.bodyBytes);
+      final decoded = _decodeJson(
+        response.bodyBytes,
+        fallbackOnNonJson: !useWebVpn,
+      );
       final code = intValue(decoded['code']);
       if (code != 200) {
         throw ClassroomApiException(
@@ -292,16 +320,25 @@ class ClassroomApiClient {
     return headers;
   }
 
-  JsonMap _decodeJson(List<int> bodyBytes) {
+  JsonMap _decodeJson(
+    List<int> bodyBytes, {
+    bool fallbackOnNonJson = false,
+  }) {
     final body = utf8.decode(bodyBytes);
     final Object? decoded;
     try {
       decoded = jsonDecode(body);
     } on FormatException {
-      throw const ClassroomApiException('加载失败，请稍后重试');
+      throw ClassroomApiException(
+        '加载失败，请稍后重试',
+        fallbackEligible: fallbackOnNonJson,
+      );
     }
     if (decoded is! JsonMap) {
-      throw const ClassroomApiException('加载失败，请稍后重试');
+      throw ClassroomApiException(
+        '加载失败，请稍后重试',
+        fallbackEligible: fallbackOnNonJson,
+      );
     }
     return decoded;
   }

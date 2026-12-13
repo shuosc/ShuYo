@@ -430,6 +430,12 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
     final needsAuthentication =
         error is ClassroomWebVpnAuthException && !_webVpnServiceUnavailable;
     final tryDirect = widget.onPreferDirect ?? widget.onDisableWebVpn;
+    final directPinned =
+        _routeController.isDirectPreferred(CampusService.classroom);
+    final canSwitchToWebVpn = mode == ClassroomAccessMode.direct &&
+        directPinned &&
+        _routeController.webVpnFallbackEnabled &&
+        !_webVpnServiceUnavailable;
     final state = EmptyState(
       icon: initialLoad ? Icons.meeting_room_outlined : Icons.error_outline,
       title: initialLoad ? '空教室加载失败' : '查询失败',
@@ -439,13 +445,18 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
         needsAuthentication: needsAuthentication,
         retryingMode: _retryingMode,
         onRetry: () {
-          if (mode == ClassroomAccessMode.webVpn) {
+          final retryMode = mode == ClassroomAccessMode.webVpn
+              ? ClassroomAccessMode.webVpn
+              : directPinned
+                  ? ClassroomAccessMode.direct
+                  : null;
+          if (retryMode == ClassroomAccessMode.webVpn) {
             _routeController.clearDirectPreference(CampusService.classroom);
           }
           _retry(
             error,
             initialLoad: initialLoad,
-            accessMode: mode,
+            accessMode: retryMode,
           );
         },
         onTryDirect: tryDirect == null
@@ -456,6 +467,16 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
                   accessMode: ClassroomAccessMode.direct,
                   switchToDirect: tryDirect,
                 ),
+        onUseWebVpn: !canSwitchToWebVpn
+            ? null
+            : () {
+                _routeController.clearDirectPreference(CampusService.classroom);
+                _retry(
+                  error,
+                  initialLoad: initialLoad,
+                  accessMode: ClassroomAccessMode.webVpn,
+                );
+              },
       ),
     );
     if (!initialLoad) return state;
@@ -729,6 +750,7 @@ class _ClassroomFailureActions extends StatelessWidget {
     required this.retryingMode,
     required this.onRetry,
     required this.onTryDirect,
+    this.onUseWebVpn,
   });
 
   final ClassroomAccessMode accessMode;
@@ -736,6 +758,7 @@ class _ClassroomFailureActions extends StatelessWidget {
   final ClassroomAccessMode? retryingMode;
   final VoidCallback onRetry;
   final VoidCallback? onTryDirect;
+  final VoidCallback? onUseWebVpn;
 
   Widget _icon(ClassroomAccessMode mode, IconData fallback) =>
       retryingMode == mode
@@ -759,16 +782,35 @@ class _ClassroomFailureActions extends StatelessWidget {
       icon: _icon(accessMode, Icons.refresh),
       label: Text(retryLabel),
     );
-    if (accessMode == ClassroomAccessMode.direct ||
-        needsAuthentication ||
-        onTryDirect == null) {
+    final Widget? secondary;
+    final String? secondaryLabel;
+    if (accessMode == ClassroomAccessMode.webVpn &&
+        !needsAuthentication &&
+        onTryDirect != null) {
+      secondaryLabel = '尝试直连';
+      secondary = OutlinedButton.icon(
+        onPressed: busy ? null : onTryDirect,
+        icon: _icon(ClassroomAccessMode.direct, Icons.swap_horiz),
+        label: const Text('尝试直连'),
+      );
+    } else if (accessMode == ClassroomAccessMode.direct &&
+        !needsAuthentication &&
+        onUseWebVpn != null) {
+      secondaryLabel = '使用 WebVPN';
+      secondary = OutlinedButton.icon(
+        onPressed: busy ? null : onUseWebVpn,
+        icon: _icon(ClassroomAccessMode.webVpn, Icons.vpn_lock),
+        label: const Text('使用 WebVPN'),
+      );
+    } else {
+      secondaryLabel = null;
+      secondary = null;
+    }
+    if (secondary == null || secondaryLabel == null) {
       return retry;
     }
-    final direct = OutlinedButton.icon(
-      onPressed: busy ? null : onTryDirect,
-      icon: _icon(ClassroomAccessMode.direct, Icons.swap_horiz),
-      label: const Text('尝试直连'),
-    );
+    final secondaryButton = secondary;
+    final secondaryText = secondaryLabel;
     return LayoutBuilder(builder: (context, constraints) {
       double buttonWidth(String label) {
         final painter = TextPainter(
@@ -784,16 +826,17 @@ class _ClassroomFailureActions extends StatelessWidget {
         return width;
       }
 
-      final requiredWidth = buttonWidth('尝试直连') + buttonWidth('重试 WebVPN') + 12;
+      final requiredWidth =
+          buttonWidth(secondaryText) + buttonWidth(retryLabel) + 12;
       if (constraints.maxWidth < requiredWidth) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [direct, const SizedBox(height: 10), retry],
+          children: [secondaryButton, const SizedBox(height: 10), retry],
         );
       }
       return Row(
         mainAxisSize: MainAxisSize.min,
-        children: [direct, const SizedBox(width: 12), retry],
+        children: [secondaryButton, const SizedBox(width: 12), retry],
       );
     });
   }

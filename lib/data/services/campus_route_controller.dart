@@ -99,10 +99,15 @@ class CampusRouteController {
     }
   }
 
-  /// Resets all cached direct-failure marks (e.g., on app resume or network
-  /// transitions) so on-campus connectivity is detected promptly.
+  /// Resets cached direct-failure marks and transient per-service direct pins
+  /// (e.g., on app resume or network transitions) so connectivity changes and
+  /// closed-window transitions are picked up promptly.
   void resetReachabilityCache() {
     _directUnreachableAt.clear();
+    if (_directPreferredServices.isNotEmpty) {
+      _directPreferredServices.clear();
+      _revision++;
+    }
   }
 
   /// Chooses the starting transport for [service].

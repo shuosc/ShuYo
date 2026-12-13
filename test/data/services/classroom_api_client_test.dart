@@ -169,6 +169,122 @@ void main() {
   });
 
   test(
+      'falls back to WebVPN automatically during 23:00-07:00 when direct returns 302 /notice/ or HTML notice',
+      () async {
+    for (final directResponse in [
+      http.Response(
+        '<html><title>302 Found</title></html>',
+        302,
+        headers: {'location': 'https://classroom.cc.shu.edu.cn/notice/'},
+      ),
+      http.Response(
+        '<!DOCTYPE html><html><body>仅支持校内访问</body></html>',
+        200,
+        headers: {'content-type': 'text/html; charset=UTF-8'},
+      ),
+    ]) {
+      CampusRouteController.shared.resetForTesting();
+      enableWebVpnMode(directUnreachable: false);
+      final hosts = <String>[];
+      final client = ClassroomApiClient(
+        authService: ClassroomAuthService(
+          cookieLoader: (_) async => _portalCookies,
+        ),
+        httpClient: MockClient((request) async {
+          hosts.add(request.url.host);
+          if (request.url.host == ClassroomUrlResolver.directHost) {
+            return directResponse;
+          }
+          return http.Response('{"code":200,"data":{}}', 200);
+        }),
+      );
+
+      await client.fetchBuildingSchedule(
+        building: _building,
+        date: DateTime(2026, 12, 14),
+      );
+      expect(hosts, [
+        ClassroomUrlResolver.directHost,
+        ClassroomUrlResolver.webVpnHost,
+      ]);
+      // Next call within TTL goes straight to WebVPN without hitting /notice/.
+      await client.fetchBuildingSchedule(
+        building: _building,
+        date: DateTime(2026, 12, 15),
+      );
+      expect(hosts, [
+        ClassroomUrlResolver.directHost,
+        ClassroomUrlResolver.webVpnHost,
+        ClassroomUrlResolver.webVpnHost,
+      ]);
+    }
+  });
+
+  test(
+      'detects WebVPN gateway 302 Location redirect immediately without extra session probe',
+      () async {
+    enableWebVpnMode();
+    var probeCalls = 0;
+    final client = ClassroomApiClient(
+      authService: ClassroomAuthService(
+        cookieLoader: (_) async => _portalCookies,
+      ),
+      webVpnSessionValidator: () async {
+        probeCalls++;
+        return WebVpnSessionStatus.unavailable;
+      },
+      httpClient: MockClient((request) async {
+        return http.Response(
+          '',
+          302,
+          headers: {
+            'location':
+                'https://webvpn.shu.edu.cn?returnUrl=https%3A%2F%2Fhttps-classroom-cc-shu-edu-cn-443.webvpn.shu.edu.cn%2Fbuild%2FfindBuildRoomType',
+          },
+        );
+      }),
+    );
+
+    await expectLater(
+      client.fetchBuildingSchedule(
+        building: _building,
+        date: DateTime(2026, 12, 14),
+      ),
+      throwsA(isA<ClassroomWebVpnAuthException>()),
+    );
+    expect(probeCalls, 0);
+  });
+
+  test('business JSON errors on direct do not fall back to WebVPN', () async {
+    enableWebVpnMode(directUnreachable: false);
+    final hosts = <String>[];
+    final client = ClassroomApiClient(
+      authService: ClassroomAuthService(
+        cookieLoader: (_) async => _portalCookies,
+      ),
+      httpClient: MockClient((request) async {
+        hosts.add(request.url.host);
+        return http.Response(
+          '{"code":500,"msg":"参数错误"}',
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    await expectLater(
+      client.fetchBuildingSchedule(
+        building: _building,
+        date: DateTime(2026, 12, 14),
+      ),
+      throwsA(isA<ClassroomApiException>()
+          .having((e) => e.statusCode, 'business code', 500)
+          .having((e) => e.accessMode, 'route', ClassroomAccessMode.direct)),
+    );
+    expect(hosts, [ClassroomUrlResolver.directHost]);
+  });
+
+  test(
       'a request started directly stays direct if WebVPN is enabled while awaiting headers',
       () async {
     late http.Request sent;
