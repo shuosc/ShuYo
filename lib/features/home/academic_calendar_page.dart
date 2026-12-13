@@ -125,7 +125,7 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.isDemo ? '校历' : _selected.displayTitle),
+        title: Text(widget.isDemo ? '教学校历' : _selected.displayTitle),
         actions: [
           if (!widget.isDemo)
             IconButton(

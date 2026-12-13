@@ -10,10 +10,10 @@ void main() {
       'divider:overview-divider',
       'module:campus_card',
       'module:announcements',
-      'module:academic_calendar',
       'module:empty_classroom',
       'module:library_booking',
       'module:campus_map',
+      'module:academic_calendar',
       'group:services',
       'module:otp',
     ]);
@@ -25,10 +25,10 @@ void main() {
     final moved = initial.move(1, initial.entries.length - 1);
     expect(moved.visibleGroups.first.modules, [
       HomeModule.announcements,
-      HomeModule.academicCalendar,
       HomeModule.emptyClassroom,
       HomeModule.libraryBooking,
       HomeModule.campusMap,
+      HomeModule.academicCalendar,
     ]);
     expect(moved.visibleGroups.last.modules.last, HomeModule.todayCourse);
     expect(
@@ -88,10 +88,10 @@ void main() {
     expect(layout.visibleGroups.first.modules, [
       HomeModule.todayCourse,
       HomeModule.announcements,
-      HomeModule.academicCalendar,
       HomeModule.emptyClassroom,
       HomeModule.libraryBooking,
       HomeModule.campusMap,
+      HomeModule.academicCalendar,
     ]);
     expect(layout.visibleGroups.last.modules.first, HomeModule.otp);
   });
@@ -109,28 +109,31 @@ void main() {
       'divider:overview-divider',
       'divider:line',
       'module:announcements',
-      'module:academic_calendar',
       'module:empty_classroom',
       'module:library_booking',
       'module:campus_map',
+      'module:academic_calendar',
     ]);
     final withoutLine = restored.removeDivider('line');
     expect(withoutLine.toJson(), initial.toJson());
     expect(withoutLine.entries.where((entry) => entry.isGroup), hasLength(2));
   });
 
-  test('upgrading a saved layout inserts the calendar beside announcements',
+  test('upgrading a saved layout inserts the calendar below the campus map',
       () {
     final previous = HomeLayout(HomeLayout.defaults()
             .entries
             .where((entry) => entry.module != HomeModule.academicCalendar))
+        .moveEntryToGroup(
+            entryKey: 'module:campus_map',
+            targetGroupId: 'overview',
+            insertIndex: 1)
         .setEnabled(HomeModule.campusCard, false);
     final restored = HomeLayout.fromJson(previous.toJson());
-    final announcements = restored.entries
-        .indexWhere((entry) => entry.module == HomeModule.announcements);
-    expect(restored.entries[announcements + 1].module,
-        HomeModule.academicCalendar);
-    expect(restored.entries[announcements + 1].enabled, isTrue);
+    final campusMap = restored.entries
+        .indexWhere((entry) => entry.module == HomeModule.campusMap);
+    expect(restored.entries[campusMap + 1].module, HomeModule.academicCalendar);
+    expect(restored.entries[campusMap + 1].enabled, isTrue);
     expect(
       restored.entries
           .where((entry) => entry.module != HomeModule.academicCalendar)
@@ -142,19 +145,17 @@ void main() {
   test(
       'upgrading a customized tablet keeps columns and respects a hidden calendar',
       () {
-    final previous = HomeLayout(HomeLayout.tabletDefaults()
-            .entries
-            .where((entry) => entry.module != HomeModule.academicCalendar))
-        .moveEntryToGroup(
-            entryKey: 'module:announcements', targetGroupId: 'services');
+    final expected =
+        HomeLayout.tabletDefaults().setEnabled(HomeModule.campusCard, false);
+    final previous = HomeLayout(expected.entries
+        .where((entry) => entry.module != HomeModule.academicCalendar));
     final upgraded = HomeLayout.fromJson(previous.toJson());
-    expect(
-        upgraded.visibleGroups.first.modules.last, HomeModule.academicCalendar);
-    expect(upgraded.visibleGroups.last.modules,
-        previous.visibleGroups.last.modules);
-    expect(upgraded.visibleGroups.last.column, HomeLayoutColumn.right);
+    expect(upgraded.toJson(), expected.toJson());
 
-    final hidden = upgraded.setEnabled(HomeModule.academicCalendar, false);
+    final hidden = upgraded
+        .moveEntryToGroup(
+            entryKey: 'module:academic_calendar', targetGroupId: 'overview')
+        .setEnabled(HomeModule.academicCalendar, false);
     expect(HomeLayout.fromJson(hidden.toJson()).toJson(), hidden.toJson());
   });
 
@@ -193,7 +194,8 @@ void main() {
     }
   });
 
-  test('tablet defaults group the calendar with announcements on the left', () {
+  test('tablet defaults place the calendar below the campus map on the right',
+      () {
     final layout = HomeLayout.ipadDefaults();
     expect(layout.visibleGroups, hasLength(2));
     expect(layout.visibleGroups[0].id, 'overview');
@@ -203,7 +205,6 @@ void main() {
       'divider:overview-divider',
       'module:campus_card',
       'module:announcements',
-      'module:academic_calendar',
     ]);
     expect(layout.visibleGroups[1].id, 'services');
     expect(layout.visibleGroups[1].column, HomeLayoutColumn.right);
@@ -211,6 +212,7 @@ void main() {
       'module:empty_classroom',
       'module:library_booking',
       'module:campus_map',
+      'module:academic_calendar',
       'module:otp',
     ]);
 
@@ -307,7 +309,7 @@ void main() {
       'moveGroup pins the default card while reordering movable cards across 1-col and 2-col',
       () {
     var layout = HomeLayout.ipadDefaults()
-        .setEnabled(HomeModule.campusMap, false)
+        .setEnabled(HomeModule.libraryBooking, false)
         .addGroup('extra', column: HomeLayoutColumn.right);
     expect(layout.pinnedGroupId, 'overview');
 
@@ -348,7 +350,7 @@ void main() {
       ],
     );
     // Hidden module inside services was preserved across the move.
-    expect(movedToLeft.hiddenModules, [HomeModule.campusMap]);
+    expect(movedToLeft.hiddenModules, [HomeModule.libraryBooking]);
     expect(
       movedToLeft.entries.where((e) => e.isModule),
       hasLength(HomeModule.values.length),
@@ -458,10 +460,10 @@ void main() {
       HomeModule.todayCourse,
       HomeModule.campusCard,
       HomeModule.announcements,
-      HomeModule.academicCalendar,
       HomeModule.emptyClassroom,
       HomeModule.libraryBooking,
       HomeModule.campusMap,
+      HomeModule.academicCalendar,
       HomeModule.otp,
     ]);
 

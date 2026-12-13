@@ -216,7 +216,7 @@ void main() {
         findsOneWidget);
     expect(find.descendant(of: overview, matching: find.text('通知公告')),
         findsOneWidget);
-    expect(find.descendant(of: overview, matching: find.text('校历')),
+    expect(find.descendant(of: overview, matching: find.text('教学校历')),
         findsOneWidget);
     expect(find.descendant(of: overview, matching: find.text('空教室')),
         findsOneWidget);

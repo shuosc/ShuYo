@@ -1672,7 +1672,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         HomeModule.campusCard => widget.campusCardContent,
         HomeModule.announcements => widget.announcementContent,
         HomeModule.academicCalendar =>
-          widget.academicCalendarContent ?? '查看本学年和往年校历',
+          widget.academicCalendarContent ?? '查看校历',
         HomeModule.emptyClassroom => '查看可用教室',
         HomeModule.libraryBooking => '预约场馆座位',
         HomeModule.campusMap => '查找校园地点',

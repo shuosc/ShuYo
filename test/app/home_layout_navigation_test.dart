@@ -49,9 +49,11 @@ void main() {
     final calendar =
         find.byKey(const ValueKey('home-module:academic_calendar'));
     await tester.ensureVisible(calendar);
+    await tester.pumpAndSettle();
     await tester.tap(calendar);
     await tester.pumpAndSettle();
     expect(find.byType(AcademicCalendarPage), findsOneWidget);
+    expect(find.text('教学校历'), findsOneWidget);
     expect(find.textContaining('退出演示模式'), findsOneWidget);
   });
 
@@ -266,16 +268,7 @@ void main() {
     expect(find.byKey(const ValueKey('home-module:otp')), findsOneWidget);
   });
 
-  testWidgets(
-      'iPad groups the calendar with announcements and iPhone uses phone defaults',
-      (tester) async {
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-
-    // iPad landscape uses both columns.
-    tester.view.physicalSize = const Size(1194, 834);
-    await pumpShell(tester, platform: TargetPlatform.iOS);
+  void expectTabletColumns() {
     expect(find.byKey(const ValueKey('home-bento-grid')), findsOneWidget);
     expect(
       find.descendant(
@@ -284,27 +277,35 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:left')),
-        matching: find.byKey(const ValueKey('home-module:academic_calendar')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:right')),
-        matching: find.byKey(const ValueKey('home-module:empty_classroom')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:right')),
-        matching: find.byKey(const ValueKey('home-module:otp')),
-      ),
-      findsOneWidget,
-    );
+    final right = find.byKey(const ValueKey('home-column:right'));
+    for (final module in const [
+      HomeModule.emptyClassroom,
+      HomeModule.libraryBooking,
+      HomeModule.campusMap,
+      HomeModule.academicCalendar,
+      HomeModule.otp,
+    ]) {
+      expect(
+        find.descendant(
+          of: right,
+          matching: find.byKey(ValueKey('home-module:${module.id}')),
+        ),
+        findsOneWidget,
+      );
+    }
+  }
+
+  testWidgets(
+      'iPad places the calendar on the right and iPhone uses phone defaults',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    // iPad landscape uses both columns.
+    tester.view.physicalSize = const Size(1194, 834);
+    await pumpShell(tester, platform: TargetPlatform.iOS);
+    expectTabletColumns();
 
     // Rotate to iPad portrait (834x1194) -> single column (no 2-col grid).
     tester.view.physicalSize = const Size(834, 1194);
@@ -338,7 +339,7 @@ void main() {
   });
 
   testWidgets(
-      'Android tablet groups the calendar with announcements and phone uses phone defaults',
+      'Android tablet places the calendar on the right and phone uses phone defaults',
       (tester) async {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -347,35 +348,7 @@ void main() {
     // Android tablet landscape uses both columns.
     tester.view.physicalSize = const Size(1280, 800);
     await pumpShell(tester, platform: TargetPlatform.android);
-    expect(find.byKey(const ValueKey('home-bento-grid')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:left')),
-        matching: find.byKey(const ValueKey('home-module:announcements')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:left')),
-        matching: find.byKey(const ValueKey('home-module:academic_calendar')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:right')),
-        matching: find.byKey(const ValueKey('home-module:empty_classroom')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:right')),
-        matching: find.byKey(const ValueKey('home-module:otp')),
-      ),
-      findsOneWidget,
-    );
+    expectTabletColumns();
 
     // Settings -> 首页布局 uses platform-adaptive BackButtonIcon on Android tablet too.
     await tester.tap(find.byTooltip('设置'));

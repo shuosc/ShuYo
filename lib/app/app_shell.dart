@@ -1567,9 +1567,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final calendar = await _academicCalendarRepository.loadCachedCalendar(
       AcademicCalendarApiClient.currentEntry,
     );
-    final summary = calendar != null && calendar.entry.startYear != null
-        ? '查看 ${calendar.entry.displayTitle}'
-        : null;
+    final year = calendar?.entry.startYear;
+    final summary = year == null ? null : '$year–${year + 1} 学年';
     if (mounted && summary != _academicCalendarSummaryText) {
       setState(() => _academicCalendarSummaryText = summary);
     }
