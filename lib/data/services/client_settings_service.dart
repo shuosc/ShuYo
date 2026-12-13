@@ -10,6 +10,10 @@ import '../models/announcement_source.dart';
 import '../models/home_layout.dart';
 import '../../shared/theme/custom_background.dart';
 
+typedef HomeAppearance = ({bool expandedHeader, bool skyEnabled});
+
+const defaultHomeAppearance = (expandedHeader: false, skyEnabled: false);
+
 class ClientNotificationSettings {
   const ClientNotificationSettings({
     required this.scheduleEnabled,
@@ -64,6 +68,8 @@ class ClientSettingsService {
   static const startupTabKey = 'client.startup.tab';
   static const demoStartupTabKey = 'demo.startup.tab';
   static const homeLayoutKey = 'client.home.layout.v1';
+  static const expandedHomeHeaderKey = 'client.home.expanded_header';
+  static const campusSkyEnabledKey = 'client.home.campus_sky';
   static const demoHomeLayoutKey = 'demo.home.layout.v1';
   static final _backgroundImageName =
       RegExp(r'^custom_background_[0-9]+\.png$');
@@ -258,8 +264,61 @@ class ClientSettingsService {
     return prefs.getBool(webVpnEnabledKey) ?? false;
   }
 
-  Future<String?> loadThemeId() async {
+  Future<SharedPreferences> _themePreferences() async {
     final prefs = await _preferencesLoader();
+    if (prefs.getString(themeIdKey) != 'campus_daylight') return prefs;
+
+    // Preserve the old appearance before retiring the daylight palette.
+    final followed = prefs.getBool(followSystemThemeKey) == true;
+    for (final key in [expandedHomeHeaderKey, campusSkyEnabledKey]) {
+      if (!prefs.containsKey(key)) {
+        await _writeBoolPreference(prefs, key, !followed);
+      }
+    }
+    if (!followed) {
+      await _writeBoolPreference(prefs, followSystemThemeKey, true);
+    }
+    if (!await prefs.remove(themeIdKey)) {
+      await prefs.reload();
+      throw StateError(themeIdKey);
+    }
+    return prefs;
+  }
+
+  Future<HomeAppearance> loadHomeAppearance() async {
+    final prefs = await _themePreferences();
+    return (
+      expandedHeader: prefs.getBool(expandedHomeHeaderKey) ??
+          defaultHomeAppearance.expandedHeader,
+      skyEnabled: prefs.getBool(campusSkyEnabledKey) ??
+          defaultHomeAppearance.skyEnabled,
+    );
+  }
+
+  Future<void> saveExpandedHomeHeader(bool expanded) async {
+    await _writeBoolPreference(
+        await _preferencesLoader(), expandedHomeHeaderKey, expanded);
+  }
+
+  Future<void> saveCampusSkyEnabled(bool enabled) async {
+    await _writeBoolPreference(
+        await _preferencesLoader(), campusSkyEnabledKey, enabled);
+  }
+
+  Future<void> _writeBoolPreference(
+      SharedPreferences prefs, String key, bool value) async {
+    try {
+      if (!await prefs.setBool(key, value)) {
+        throw StateError(key);
+      }
+    } on Object {
+      await prefs.reload();
+      rethrow;
+    }
+  }
+
+  Future<String?> loadThemeId() async {
+    final prefs = await _themePreferences();
     return prefs.getString(themeIdKey);
   }
 
@@ -269,13 +328,14 @@ class ClientSettingsService {
   }
 
   Future<bool> loadFollowSystemTheme() async {
-    final prefs = await _preferencesLoader();
-    return prefs.getBool(followSystemThemeKey) ?? false;
+    final prefs = await _themePreferences();
+    return prefs.getBool(followSystemThemeKey) ??
+        !prefs.containsKey(themeIdKey);
   }
 
   Future<void> saveFollowSystemTheme(bool enabled) async {
-    final prefs = await _preferencesLoader();
-    await prefs.setBool(followSystemThemeKey, enabled);
+    final prefs = await _themePreferences();
+    await _writeBoolPreference(prefs, followSystemThemeKey, enabled);
   }
 
   Future<CustomBackground?> loadCustomBackground() async {

@@ -1,9 +1,27 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shuyo/data/models/home_layout.dart';
 import 'package:shuyo/features/home/home_dashboard_page.dart';
+import 'package:shuyo/shared/shuyo_text_styles.dart';
 import 'package:shuyo/shared/theme/custom_background.dart';
 import 'package:shuyo/shared/theme/shuyo_theme.dart';
+
+class _FixedRandom implements Random {
+  _FixedRandom(this.index);
+
+  final int index;
+
+  @override
+  int nextInt(int max) => index % max;
+
+  @override
+  bool nextBool() => false;
+
+  @override
+  double nextDouble() => 0;
+}
 
 void main() {
   final loginEntry = find.byKey(const ValueKey('home-login-entry'));
@@ -121,6 +139,9 @@ void main() {
           {required bool loggedIn,
           bool syncing = false,
           bool expired = false,
+          bool titleHeader = false,
+          DateTime? campusTime,
+          Random? greetingRandom,
           String? displayName,
           ShuYoThemeSpec? theme,
           HomeLayout? layout,
@@ -140,6 +161,10 @@ void main() {
         home: Scaffold(
           body: HomeDashboardPage(
             layout: layout,
+            expandedHomeHeader: titleHeader,
+            campusTime:
+                campusTime ?? (titleHeader ? DateTime(2026, 9, 4, 9) : null),
+            greetingRandom: greetingRandom,
             hasAcademicAccount: loggedIn,
             academicSessionExpired: expired,
             academicDisplayName: loggedIn ? displayName ?? '25120000' : null,
@@ -157,6 +182,67 @@ void main() {
           ),
         ),
       );
+
+  testWidgets('title header is the only account entry in all login states',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 810);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var taps = 0;
+    final overview = find.byKey(const ValueKey('home-card:overview'));
+    double? cardTop;
+    TextStyle? loginStyle;
+    for (final (loggedIn, expired, syncing) in [
+      (true, false, false),
+      (false, true, false),
+      (false, false, false),
+      (true, false, true),
+    ]) {
+      await tester.pumpWidget(page(
+        loggedIn: loggedIn,
+        expired: expired,
+        syncing: syncing,
+        titleHeader: true,
+        onLogin: () => taps++,
+      ));
+      expect(loginEntry, findsOneWidget);
+      expect(find.descendant(of: overview, matching: loginEntry), findsNothing);
+      cardTop ??= tester.getTopLeft(overview).dy;
+      expect(tester.getTopLeft(overview).dy, cardTop);
+      final action = syncing
+          ? find.byType(CircularProgressIndicator)
+          : loggedIn
+              ? find.byIcon(Icons.account_circle_outlined)
+              : find.text(expired ? '重新登录' : '立即登录');
+      expect(find.descendant(of: loginEntry, matching: action), findsOneWidget);
+      if (!loggedIn && !syncing) {
+        final label = tester.widget<Text>(action);
+        loginStyle ??= label.style;
+        expect(label.style, loginStyle);
+        final capsule = find.byWidgetPredicate((widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is ShapeDecoration &&
+            (widget.decoration as ShapeDecoration).shape is StadiumBorder);
+        expect(find.ancestor(of: action, matching: capsule), findsNothing);
+      }
+      final titleGreeting = find.byKey(const ValueKey('home-title-greeting'));
+      expect(
+        tester.widget<Text>(titleGreeting).data!.replaceAll('\n', ''),
+        isIn(homeGreetingsForTime(DateTime(2026, 9, 4, 9))),
+      );
+      for (final target in [
+        titleGreeting,
+        find.text('9 月 4 日　星期五'),
+        action
+      ]) {
+        final before = taps;
+        await tester.tap(target);
+        await tester.pump();
+        expect(taps, before + (syncing ? 0 : 1));
+      }
+    }
+  });
 
   testWidgets('campus card shares the row ripple but refresh stays separate',
       (tester) async {
@@ -428,5 +514,110 @@ void main() {
 
     await tester.tap(loginEntry);
     expect(loginCalls, 1);
+  });
+
+  test('late-night greetings apply from 23:00 through 04:59', () {
+    final evening = homeGreetingsForTime(DateTime(2026, 12, 13, 22, 59));
+    final lateNightStart = homeGreetingsForTime(DateTime(2026, 12, 13, 23, 0));
+    final lateNightEnd = homeGreetingsForTime(DateTime(2026, 12, 14, 4, 59));
+    final morning = homeGreetingsForTime(DateTime(2026, 12, 14, 5, 0));
+
+    expect(evening, contains('晚上好，今天辛苦了'));
+    expect(evening, isNot(contains('夜深了，记得休息')));
+    expect(lateNightStart, containsAll(['夜深了，记得休息', '披星戴月，也别忘了好好睡觉']));
+    expect(lateNightEnd, equals(lateNightStart));
+    expect(morning, contains('早安，有个好心情'));
+    expect(morning, isNot(contains('夜深了，记得休息')));
+  });
+
+  testWidgets(
+      'default and title styles share the greeting pool and cache per period',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 810);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final random = _FixedRandom(1);
+    await tester.pumpWidget(page(
+      loggedIn: true,
+      titleHeader: false,
+      campusTime: DateTime(2026, 12, 13, 23, 54),
+      greetingRandom: random,
+    ));
+    expect(find.text('披星戴月，也别忘了好好睡觉'), findsOneWidget);
+
+    await tester.pumpWidget(page(
+      loggedIn: true,
+      titleHeader: true,
+      campusTime: DateTime(2026, 12, 13, 23, 55),
+      greetingRandom: _FixedRandom(0),
+    ));
+    expect(find.text('披星戴月，\n也别忘了好好睡觉'), findsOneWidget);
+
+    await tester.pumpWidget(page(
+      loggedIn: true,
+      titleHeader: true,
+      campusTime: DateTime(2026, 12, 14, 5, 0),
+      greetingRandom: _FixedRandom(0),
+    ));
+    expect(find.text('早上好，今天也顺利'), findsOneWidget);
+  });
+
+  testWidgets(
+      'title header shrinks to displaySmall and breaks at comma when too wide',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final titleGreeting = find.byKey(const ValueKey('home-title-greeting'));
+
+    // Short greeting stays single-line at displayLarge on phone.
+    tester.view.physicalSize = const Size(390, 810);
+    await tester.pumpWidget(page(
+      loggedIn: true,
+      titleHeader: true,
+      campusTime: DateTime(2026, 12, 13, 23, 30),
+      greetingRandom: _FixedRandom(0),
+    ));
+    var text = tester.widget<Text>(titleGreeting);
+    expect(text.data, '夜深了，记得休息');
+    expect(text.semanticsLabel, isNull);
+    expect(text.style?.fontSize, ShuYoTextStyles.theme.displayLarge!.fontSize);
+
+    // Long greeting breaks at comma and shrinks to displaySmall on phone.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(page(
+      loggedIn: true,
+      titleHeader: true,
+      campusTime: DateTime(2026, 12, 13, 23, 30),
+      greetingRandom: _FixedRandom(1),
+    ));
+    text = tester.widget<Text>(titleGreeting);
+    expect(text.data, '披星戴月，\n也别忘了好好睡觉');
+    expect(text.semanticsLabel, '披星戴月，也别忘了好好睡觉');
+    expect(text.style?.fontSize, ShuYoTextStyles.theme.displaySmall!.fontSize);
+
+    // Same long greeting stays single-line at displayLarge on tablet.
+    tester.view.physicalSize = const Size(1210, 834);
+    await tester.pumpAndSettle();
+    text = tester.widget<Text>(titleGreeting);
+    expect(text.data, '披星戴月，也别忘了好好睡觉');
+    expect(text.semanticsLabel, isNull);
+    expect(text.style?.fontSize, ShuYoTextStyles.theme.displayLarge!.fontSize);
+
+    // Comma-less long greeting still shrinks to displaySmall on narrow phones.
+    tester.view.physicalSize = const Size(360, 810);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(page(
+      loggedIn: true,
+      titleHeader: true,
+      campusTime: DateTime(2026, 1, 1, 10, 0),
+      greetingRandom: _FixedRandom(1),
+    ));
+    text = tester.widget<Text>(titleGreeting);
+    expect(text.data, '元气满满迎接新的一年！');
+    expect(text.semanticsLabel, isNull);
+    expect(text.style?.fontSize, ShuYoTextStyles.theme.displaySmall!.fontSize);
   });
 }

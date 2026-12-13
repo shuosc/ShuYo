@@ -38,6 +38,7 @@ import '../home/home_layout_page.dart';
 import 'changelog_page.dart';
 import 'client_feedback_page.dart';
 import 'contributors_page.dart';
+import 'home_style_card.dart';
 import 'privacy_data_page.dart';
 import 'third_party_licenses_page.dart';
 import '../onboarding/startup_onboarding.dart';
@@ -60,6 +61,8 @@ class ClientSettingsPage extends StatefulWidget {
   const ClientSettingsPage({
     super.key,
     required this.settingsService,
+    this.homeAppearance = defaultHomeAppearance,
+    this.onHomeAppearanceChanged,
     this.onOpenHomeLayout,
     this.homeLayout,
     this.onHomeLayoutChanged,
@@ -87,6 +90,8 @@ class ClientSettingsPage extends StatefulWidget {
   });
 
   final ClientSettingsService settingsService;
+  final HomeAppearance homeAppearance;
+  final ValueChanged<HomeAppearance>? onHomeAppearanceChanged;
   final VoidCallback? onOpenHomeLayout;
   final HomeLayout? homeLayout;
   final Future<void> Function(HomeLayout)? onHomeLayoutChanged;
@@ -117,6 +122,7 @@ class ClientSettingsPage extends StatefulWidget {
 }
 
 class _ClientSettingsPageState extends State<ClientSettingsPage> {
+  late HomeAppearance _homeAppearance = widget.homeAppearance;
   final GlobalKey<NavigatorState> _detailNavigatorKey =
       GlobalKey<NavigatorState>();
   late _SettingsSection _selectedSection = switch (widget.initialSection) {
@@ -145,6 +151,21 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
       widget.onOpenHomeLayout != null ||
       widget.homeLayout != null ||
       widget.onHomeLayoutChanged != null;
+
+  Future<void> _saveHomeAppearance(HomeAppearance next) async {
+    final changed = widget.onHomeAppearanceChanged;
+    if (!widget.isDemo) {
+      if (next.expandedHeader != _homeAppearance.expandedHeader) {
+        await widget.settingsService
+            .saveExpandedHomeHeader(next.expandedHeader);
+      }
+      if (next.skyEnabled != _homeAppearance.skyEnabled) {
+        await widget.settingsService.saveCampusSkyEnabled(next.skyEnabled);
+      }
+    }
+    _homeAppearance = next;
+    changed?.call(next);
+  }
 
   Future<void> _saveHomeLayout(HomeLayout layout) async {
     if (widget.onHomeLayoutChanged != null) {
@@ -179,6 +200,9 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
     return switch (section) {
       _SettingsSection.theme => _ThemeSettingsPage(
           settingsService: widget.settingsService,
+          homeAppearance: _homeAppearance,
+          onHomeAppearanceChanged: _saveHomeAppearance,
+          onPhotoActivated: (appearance) => _homeAppearance = appearance,
           selectedThemeId: widget.selectedThemeId,
           followSystemTheme: widget.followSystemTheme,
           onThemeChanged: widget.onThemeChanged,
@@ -314,7 +338,7 @@ class _ClientSettingsPageState extends State<ClientSettingsPage> {
       padding: split ? EdgeInsets.fromLTRB(0, 6, 0, 16 + bottomInset) : null,
       children: [
         row(
-          title: '主题切换',
+          title: '外观设置',
           icon: Icons.palette_outlined,
           section: _SettingsSection.theme,
         ),
@@ -1302,6 +1326,9 @@ class _PermissionItem extends StatelessWidget {
 class _ThemeSettingsPage extends StatefulWidget {
   const _ThemeSettingsPage({
     required this.settingsService,
+    required this.homeAppearance,
+    required this.onHomeAppearanceChanged,
+    required this.onPhotoActivated,
     required this.selectedThemeId,
     required this.followSystemTheme,
     required this.onThemeChanged,
@@ -1312,6 +1339,9 @@ class _ThemeSettingsPage extends StatefulWidget {
   });
 
   final ClientSettingsService settingsService;
+  final HomeAppearance homeAppearance;
+  final Future<void> Function(HomeAppearance) onHomeAppearanceChanged;
+  final ValueChanged<HomeAppearance> onPhotoActivated;
   final String selectedThemeId;
   final bool followSystemTheme;
   final Future<void> Function(String themeId) onThemeChanged;
@@ -1325,6 +1355,8 @@ class _ThemeSettingsPage extends StatefulWidget {
 }
 
 class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
+  late HomeAppearance _homeAppearance = widget.homeAppearance;
+  bool _savingHomeAppearance = false;
   late String _selectedThemeId;
   late bool _followSystemTheme;
   String? _savingThemeId;
@@ -1340,6 +1372,38 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
     _selectedThemeId = widget.selectedThemeId;
     _followSystemTheme = widget.followSystemTheme;
     _customBackground = widget.customBackground;
+  }
+
+  Future<void> _selectHomeAppearance(
+      {bool? expandedHeader, bool? skyEnabled}) async {
+    final next = (
+      expandedHeader: expandedHeader ?? _homeAppearance.expandedHeader,
+      skyEnabled: skyEnabled ?? _homeAppearance.skyEnabled,
+    );
+    if (_savingHomeAppearance || next == _homeAppearance) return;
+    setState(() => _savingHomeAppearance = true);
+    try {
+      await widget.onHomeAppearanceChanged(next);
+      if (mounted) setState(() => _homeAppearance = next);
+    } on Object catch (error) {
+      if (mounted) {
+        _showSnack(context,
+            UserErrorMessage.format(error, fallback: '外观设置保存失败，请稍后重试'));
+      }
+    } finally {
+      if (mounted) setState(() => _savingHomeAppearance = false);
+    }
+  }
+
+  void _photoActivated() {
+    if (!_homeAppearance.skyEnabled) return;
+    // The app saved the switch with the photo. Sync both open settings routes.
+    _homeAppearance = (
+      expandedHeader: _homeAppearance.expandedHeader,
+      skyEnabled: false,
+    );
+    widget.onPhotoActivated(_homeAppearance);
+    _showSnack(context, '已使用背景照片，昼夜星图已关闭');
   }
 
   @override
@@ -1364,7 +1428,7 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
     final colors = context.shuyoColors;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final page = Scaffold(
-      appBar: _settingsAppBar(title: '主题切换', embedded: widget.embedded),
+      appBar: _settingsAppBar(title: '外观设置', embedded: widget.embedded),
       body: ShuYoReadablePane(
         maxWidth: ShuYoLayout.contentMaxWidth,
         child: ListView.builder(
@@ -1372,13 +1436,44 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
           itemCount: ShuYoThemes.all.length + 2,
           itemBuilder: (context, index) {
             if (index == 0) {
-              return _SettingsSwitchRow(
-                title: '跟随系统',
-                value: _followSystemTheme,
-                enabled: _savingThemeId == null &&
-                    !_savingFollowSystemTheme &&
-                    !_savingCustom,
-                onChanged: _toggleFollowSystemTheme,
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 12),
+                  const _AboutGroupTitle('首页样式'),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                    child: Row(
+                      children: [
+                        for (final expanded in [false, true]) ...[
+                          if (expanded) const SizedBox(width: 12),
+                          Expanded(
+                            child: HomeStyleCard(
+                              expanded: expanded,
+                              selected:
+                                  expanded == _homeAppearance.expandedHeader,
+                              onTap: _savingHomeAppearance || _savingCustom
+                                  ? null
+                                  : () => _selectHomeAppearance(
+                                      expandedHeader: expanded),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  _buildCampusSkyTile(context),
+                  const SizedBox(height: 12),
+                  const _AboutGroupTitle('主题配色'),
+                  _SettingsSwitchRow(
+                    title: '跟随系统',
+                    value: _followSystemTheme,
+                    enabled: _savingThemeId == null &&
+                        !_savingFollowSystemTheme &&
+                        !_savingCustom,
+                    onChanged: _toggleFollowSystemTheme,
+                  ),
+                ],
               );
             }
             if (index == ShuYoThemes.all.length + 1) {
@@ -1421,6 +1516,59 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
     );
   }
 
+  Widget _buildCampusSkyTile(BuildContext context) {
+    final hasPhoto = !_followSystemTheme &&
+        _selectedThemeId == ShuYoThemes.customBackgroundId &&
+        _customBackground?.hasPhoto == true;
+    final enabled = !hasPhoto && _homeAppearance.skyEnabled;
+    final canToggle = !hasPhoto &&
+        !_savingHomeAppearance &&
+        !_savingCustom &&
+        _savingThemeId == null &&
+        !_savingFollowSystemTheme;
+    void toggle(bool value) => _selectHomeAppearance(skyEnabled: value);
+
+    // Keep the information button separate from the switch's semantics.
+    return ListTile(
+      title: Row(
+        children: [
+          const Flexible(child: Text('昼夜星图')),
+          IconButton(
+            tooltip: '昼夜星图说明',
+            icon: const Icon(Icons.info_outline, size: 18),
+            color: context.shuyoColors.textSecondary,
+            onPressed: _showCampusSkyInfo,
+          ),
+        ],
+      ),
+      subtitle: hasPhoto ? const Text('清除背景照片或切换配色后可开启') : null,
+      onTap: canToggle ? () => toggle(!enabled) : null,
+      trailing: Switch(
+        key: const ValueKey('campus-sky-switch'),
+        value: enabled,
+        onChanged: canToggle ? toggle : null,
+      ),
+    );
+  }
+
+  Future<void> _showCampusSkyInfo() => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('昼夜星图'),
+          content: const Text(
+            '依据上海大学宝山校区的经纬度与当前时间，实时演算太阳起落与天色光影；'
+            '开启深色模式后，亮星随星时在星盘中缓缓流转，还原此刻宝山的真实天穹。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+
   Widget _buildCustomBackgroundRow(BuildContext context) {
     final selected = !_followSystemTheme &&
         _selectedThemeId == ShuYoThemes.customBackgroundId;
@@ -1447,6 +1595,7 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
                   saving: _savingCustom,
                 ),
           onTap: _savingCustom ||
+                  _savingHomeAppearance ||
                   _savingFollowSystemTheme ||
                   _savingThemeId != null
               ? null
@@ -1461,7 +1610,9 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
                 Row(
                   children: [
                     TextButton.icon(
-                      onPressed: _savingCustom ? null : _replacePhoto,
+                      onPressed: _savingCustom || _savingHomeAppearance
+                          ? null
+                          : _replacePhoto,
                       icon: const Icon(Icons.photo_outlined, size: 18),
                       label: Text(settings.hasPhoto ? '更换照片' : '选择照片'),
                     ),
@@ -1698,6 +1849,7 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
     });
     try {
       await widget.onThemeChanged(ShuYoThemes.customBackgroundId);
+      if (mounted && _customBackground?.hasPhoto == true) _photoActivated();
     } on Object catch (error) {
       if (!mounted) return;
       _showSnack(
@@ -1761,6 +1913,7 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
         _selectedThemeId = ShuYoThemes.customBackgroundId;
         _followSystemTheme = false;
       });
+      _photoActivated();
     } on Object catch (error) {
       if (newFile != null) {
         await widget.settingsService.discardCustomBackgroundPhoto(newFile);
@@ -1864,16 +2017,13 @@ class _ThemeSettingsPageState extends State<_ThemeSettingsPage> {
     }
     setState(() {
       _followSystemTheme = enabled;
+      _selectedThemeId = ShuYoThemes.systemThemeIdFor(
+        MediaQuery.platformBrightnessOf(context),
+      );
       _savingFollowSystemTheme = true;
     });
     try {
       await widget.onFollowSystemThemeChanged(enabled);
-      if (mounted && enabled) {
-        final brightness = MediaQuery.platformBrightnessOf(context);
-        setState(() {
-          _selectedThemeId = ShuYoThemes.systemThemeIdFor(brightness);
-        });
-      }
     } on Object catch (error) {
       if (!mounted) {
         return;

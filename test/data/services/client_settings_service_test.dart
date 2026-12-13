@@ -13,6 +13,131 @@ import 'package:shuyo/shared/theme/custom_background.dart';
 import 'package:shuyo/shared/theme/shuyo_theme.dart';
 
 void main() {
+  test('the default home and system palette need no initial writes', () async {
+    SharedPreferences.setMockInitialValues({});
+    final service = ClientSettingsService();
+    expect(await service.loadThemeId(), isNull);
+    expect(await service.loadFollowSystemTheme(), isTrue);
+    expect(await service.loadHomeAppearance(), defaultHomeAppearance);
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    await service.saveFollowSystemTheme(false);
+    await (await SharedPreferences.getInstance()).reload();
+    expect(await ClientSettingsService().loadFollowSystemTheme(), isFalse);
+    expect(await ClientSettingsService().loadHomeAppearance(),
+        defaultHomeAppearance);
+  });
+
+  test('home appearance is readable even if preferences reject writes',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = _RejectingPreferences(await SharedPreferences.getInstance());
+    final service = ClientSettingsService(preferencesLoader: () async => prefs);
+    expect(await service.loadHomeAppearance(), defaultHomeAppearance);
+    await expectLater(service.saveCampusSkyEnabled(true), throwsStateError);
+    expect(await service.loadHomeAppearance(), defaultHomeAppearance);
+  });
+
+  for (final (saved, followed, expected) in [
+    (null, false, true),
+    (null, true, false),
+    (false, false, false),
+    (true, true, true),
+  ]) {
+    test('retire daylight once with header=$saved and system=$followed',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        ClientSettingsService.themeIdKey: 'campus_daylight',
+        if (saved != null) ClientSettingsService.expandedHomeHeaderKey: saved,
+        ClientSettingsService.followSystemThemeKey: followed,
+      });
+      final service = ClientSettingsService();
+      expect(await service.loadThemeId(), isNull);
+      expect(await service.loadFollowSystemTheme(), isTrue);
+      expect(await service.loadHomeAppearance(),
+          (expandedHeader: expected, skyEnabled: !followed));
+      await service.saveFollowSystemTheme(false);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      expect(prefs.containsKey(ClientSettingsService.themeIdKey), isFalse);
+      expect(await ClientSettingsService().loadFollowSystemTheme(), isFalse);
+      expect(
+          (await ClientSettingsService().loadHomeAppearance()).expandedHeader,
+          expected);
+    });
+  }
+
+  test(
+      'header-first startup migrates the retired palette without losing the header',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      ClientSettingsService.themeIdKey: 'campus_daylight',
+    });
+    final service = ClientSettingsService();
+    expect((await service.loadHomeAppearance()).expandedHeader, isTrue);
+    expect(await service.loadFollowSystemTheme(), isTrue);
+    expect(await service.loadThemeId(), isNull);
+  });
+
+  test('an explicit opt-out before the first read survives migration',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      ClientSettingsService.themeIdKey: 'campus_daylight',
+    });
+    final service = ClientSettingsService();
+    await service.saveFollowSystemTheme(false);
+    await (await SharedPreferences.getInstance()).reload();
+    expect(await service.loadFollowSystemTheme(), isFalse);
+    expect(await service.loadThemeId(), isNull);
+    expect((await service.loadHomeAppearance()).expandedHeader, isTrue);
+  });
+
+  for (final (theme, followSystem, expanded) in [
+    (ShuYoThemes.systemDarkId, true, false),
+    ('paper_light', false, false),
+    (ShuYoThemes.customBackgroundId, false, false),
+  ]) {
+    test('inherit header once from $theme with followSystem=$followSystem',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        ClientSettingsService.themeIdKey: theme,
+        if (followSystem) ClientSettingsService.followSystemThemeKey: true,
+      });
+      final service = ClientSettingsService();
+      expect((await service.loadHomeAppearance()).expandedHeader, expanded);
+      expect(await service.loadThemeId(), theme);
+      expect(await service.loadFollowSystemTheme(), followSystem);
+      await service.saveFollowSystemTheme(false);
+      const nextTheme = ShuYoThemes.systemLightId;
+      await service.saveThemeId(nextTheme);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      expect(
+          (await ClientSettingsService().loadHomeAppearance()).expandedHeader,
+          expanded);
+
+      await service.saveExpandedHomeHeader(!expanded);
+      expect(await service.loadThemeId(), nextTheme);
+      expect(await service.loadFollowSystemTheme(), isFalse);
+      await service.saveThemeId(theme);
+      await service.saveFollowSystemTheme(followSystem);
+      await prefs.reload();
+      expect(
+          (await ClientSettingsService().loadHomeAppearance()).expandedHeader,
+          !expanded);
+    });
+  }
+
+  test('a rejected header write restores the last saved choice', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final rejecting = _RejectingPreferences(prefs);
+    final service =
+        ClientSettingsService(preferencesLoader: () async => rejecting);
+    await ClientSettingsService().saveExpandedHomeHeader(true);
+    await expectLater(service.saveExpandedHomeHeader(false), throwsStateError);
+    expect((await service.loadHomeAppearance()).expandedHeader, isTrue);
+  });
+
   test('a rejected Home layout write restores the preferences cache', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -521,11 +646,23 @@ class _RejectingPreferences implements SharedPreferences {
   final SharedPreferences delegate;
   bool rejectWrites = true;
   String? _rejectedKey;
-  String? _rejectedValue;
+  Object? _rejectedValue;
+
+  @override
+  bool? getBool(String key) =>
+      key == _rejectedKey ? _rejectedValue as bool? : delegate.getBool(key);
+
+  @override
+  Future<bool> setBool(String key, bool value) async {
+    if (!rejectWrites) return delegate.setBool(key, value);
+    _rejectedKey = key;
+    _rejectedValue = value;
+    return false;
+  }
 
   @override
   String? getString(String key) =>
-      key == _rejectedKey ? _rejectedValue : delegate.getString(key);
+      key == _rejectedKey ? _rejectedValue as String? : delegate.getString(key);
 
   @override
   Future<bool> setString(String key, String value) async {

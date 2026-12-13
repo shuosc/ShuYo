@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app/shuyo_app.dart';
+import 'core/campus_sky.dart';
 import 'data/services/app_data_migration_service.dart';
 import 'data/services/academic_schedule_widget_service.dart';
 import 'data/services/client_settings_service.dart';
@@ -13,6 +15,12 @@ import 'shared/theme/custom_background.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+      const ['HYG Database v4.2'],
+      await rootBundle.loadString(CampusStarCatalog.licenseAsset),
+    );
+  });
   if (!kIsWeb && Platform.isIOS) {
     try {
       await HomeWidget.setAppGroupId(

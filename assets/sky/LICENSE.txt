@@ -1,0 +1,12 @@
+HYG Database v4.2 (2025) by David Nash / The Astronomy Nexus
+https://www.astronexus.com/projects/hyg
+https://www.astronexus.com/downloads/catalogs/hygdata_v42.csv.gz
+
+ShuYo adapted the catalog into bright_stars.csv by excluding the Sun
+and entries without B-V, sorting by apparent visual magnitude and keeping
+the brightest 500. Columns are J2000 right ascension (hours), declination
+(degrees), apparent visual magnitude and B-V color index.
+
+The original database and this adapted catalog are both licensed under
+Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+https://creativecommons.org/licenses/by-sa/4.0/

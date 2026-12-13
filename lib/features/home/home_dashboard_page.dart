@@ -34,6 +34,9 @@ class HomeDashboardPage extends StatefulWidget {
     required this.onOpenOtp,
     required this.todayCourseContent,
     this.coursePreviewDate,
+    this.campusTime,
+    this.expandedHomeHeader = false,
+    this.showSky = false,
     required this.announcementContent,
     this.academicCalendarContent,
     this.layout,
@@ -41,6 +44,7 @@ class HomeDashboardPage extends StatefulWidget {
     this.isEditingLayout = false,
     this.onLayoutChanged,
     this.openAddSheetSignal = 0,
+    @visibleForTesting this.greetingRandom,
   });
 
   final bool hasAcademicAccount;
@@ -61,6 +65,9 @@ class HomeDashboardPage extends StatefulWidget {
   final VoidCallback onOpenOtp;
   final String todayCourseContent;
   final DateTime? coursePreviewDate;
+  final DateTime? campusTime;
+  final bool expandedHomeHeader;
+  final bool showSky;
   final String announcementContent;
   final String? academicCalendarContent;
   final HomeLayout? layout;
@@ -68,13 +75,18 @@ class HomeDashboardPage extends StatefulWidget {
   final bool isEditingLayout;
   final ValueChanged<HomeLayout>? onLayoutChanged;
   final int openAddSheetSignal;
+  final Random? greetingRandom;
 
   @override
   State<HomeDashboardPage> createState() => _HomeDashboardPageState();
 }
 
 class _HomeDashboardPageState extends State<HomeDashboardPage> {
-  static String? _sessionGreetingText;
+  final Random _defaultGreetingRandom = Random();
+  DateTime? _greetingDate;
+  _HomeGreetingPeriod? _greetingPeriod;
+  bool _greetingIsFestival = false;
+  String? _cachedGreeting;
   int _customIdCounter = 0;
 
   late final TactileReorderController _reorderController;
@@ -586,8 +598,13 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
     final customBackground = CustomBackgroundScope.maybeOf(context) != null;
-    final background =
-        customBackground ? Colors.transparent : colors.background;
+    final time = widget.expandedHomeHeader && !widget.isEditingLayout
+        ? widget.campusTime
+        : null;
+    final background = customBackground || widget.showSky
+        ? Colors.transparent
+        : colors.background;
+    final accountInHeader = time != null;
     final layout = _effectiveLayout;
     final isEditing = widget.isEditingLayout;
     final pinnedGroupId = layout.pinnedGroupId;
@@ -602,7 +619,8 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
           !visible.any((g) => g.id == pinnedGroupId)) {
         final pinned =
             allGroups.where((g) => g.id == pinnedGroupId).firstOrNull;
-        groups = pinned == null ? visible : [pinned, ...visible];
+        groups =
+            pinned == null || accountInHeader ? visible : [pinned, ...visible];
       } else {
         groups = visible;
       }
@@ -617,42 +635,54 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     ];
     final orderedGroups = groups;
 
-    final accountRow = _HomeRow(
-      key: const ValueKey('home-login-entry'),
-      title: widget.isAcademicLoginCompleting
-          ? '正在完成校园登录'
-          : widget.hasAcademicAccount
-              ? widget.academicDisplayName?.isNotEmpty == true
-                  ? '你好，${widget.academicDisplayName}！'
-                  : '你好！'
-              : widget.academicSessionExpired
-                  ? '重新登录'
-                  : '立即登录',
-      content: widget.isAcademicLoginCompleting
-          ? '正在获取课表…'
-          : widget.hasAcademicAccount
-              ? _greeting()
-              : widget.academicSessionExpired
-                  ? '登录已失效，请重新登录'
-                  : '登录后同步个人数据',
-      trailing: SizedBox(
-        width: kMinInteractiveDimension,
-        height: kMinInteractiveDimension,
-        child: Center(
-          child: widget.isAcademicLoginCompleting
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 3),
-                )
-              : const Icon(Icons.account_circle_outlined),
-        ),
-      ),
-      onTap:
-          isEditing || widget.isAcademicLoginCompleting ? null : widget.onLogin,
-    );
+    const accountKey = ValueKey('home-login-entry');
+    final accountTitle = widget.isAcademicLoginCompleting
+        ? '正在完成校园登录'
+        : widget.hasAcademicAccount
+            ? widget.academicDisplayName?.isNotEmpty == true
+                ? '你好，${widget.academicDisplayName}！'
+                : '你好！'
+            : widget.academicSessionExpired
+                ? '重新登录'
+                : '立即登录';
+    final onAccountTap =
+        isEditing || widget.isAcademicLoginCompleting ? null : widget.onLogin;
+    final accountRow = accountInHeader
+        ? null
+        : _HomeRow(
+            key: accountKey,
+            title: accountTitle,
+            content: widget.isAcademicLoginCompleting
+                ? '正在获取课表…'
+                : widget.hasAcademicAccount
+                    ? _greeting(widget.campusTime)
+                    : widget.academicSessionExpired
+                        ? '登录已失效，请重新登录'
+                        : '登录后同步个人数据',
+            trailing: SizedBox(
+              width: kMinInteractiveDimension,
+              height: kMinInteractiveDimension,
+              child: Center(
+                child: widget.isAcademicLoginCompleting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      )
+                    : const Icon(Icons.account_circle_outlined),
+              ),
+            ),
+            onTap: onAccountTap,
+          );
 
     final regular = usesExpandedLayout(context);
+    final expandedHeader = time == null
+        ? null
+        : _buildTitleHeader(context, time,
+            regular: regular,
+            accountTitle: accountTitle,
+            onTap: onAccountTap,
+            key: accountKey);
     final twoColumnsEligible = usesHomeTwoColumnLayout(context);
     final showTwoColumns = twoColumnsEligible &&
         (isEditing || (leftGroups.isNotEmpty && rightGroups.isNotEmpty));
@@ -694,7 +724,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     final standaloneAccountCard = _HomeCard(
       key: const ValueKey('home-account'),
       regular: regular,
-      children: [accountRow],
+      children: [if (accountRow != null) accountRow],
     );
 
     final pinnedLeftGroup =
@@ -713,7 +743,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         orderedGroups.where((g) => g.id == firstGroupId).firstOrNull;
 
     final leftCards = <Widget>[
-      if (orderedGroups.isEmpty) standaloneAccountCard,
+      if (orderedGroups.isEmpty && !accountInHeader) standaloneAccountCard,
       for (var i = 0; i < leftGroups.length; i++)
         buildGroupCard(
           leftGroups[i],
@@ -730,7 +760,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         ),
     ];
     final singleColumnCards = <Widget>[
-      if (orderedGroups.isEmpty) standaloneAccountCard,
+      if (orderedGroups.isEmpty && !accountInHeader) standaloneAccountCard,
       for (var i = 0; i < orderedGroups.length; i++)
         buildGroupCard(
           orderedGroups[i],
@@ -844,6 +874,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                 28 + bottomInset,
               ),
               children: [
+                if (expandedHeader != null) expandedHeader,
                 if (widget.isDemo) ...[
                   demoBanner(margin: EdgeInsets.zero),
                   const SizedBox(height: 14),
@@ -956,12 +987,125 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
             isEditing ? const ScrollCacheExtent.pixels(2000) : null,
         padding: EdgeInsets.only(top: 6, bottom: 16 + bottomInset),
         children: [
+          if (expandedHeader != null) expandedHeader,
           if (widget.isDemo) ...[
             demoBanner(),
             const SizedBox(height: 10),
           ],
           if (isEditing) buildEditingSingleColumn() else ...singleColumnCards,
         ],
+      ),
+    );
+  }
+
+  Widget _buildTitleHeader(
+    BuildContext context,
+    DateTime time, {
+    required bool regular,
+    required String accountTitle,
+    required VoidCallback? onTap,
+    required Key key,
+  }) {
+    final colors = context.shuyoColors;
+    final actionStyle = ShuYoTextStyles.theme.labelLarge!;
+    // Reserve the same space for the four-character login label in every state.
+    final actionWidth =
+        MediaQuery.textScalerOf(context).scale(actionStyle.fontSize!) * 4 + 24;
+    final Widget action;
+    if (widget.isAcademicLoginCompleting) {
+      action = SizedBox.square(
+        dimension: 22,
+        child: CircularProgressIndicator(
+            strokeWidth: 2.5, semanticsLabel: accountTitle),
+      );
+    } else if (widget.hasAcademicAccount) {
+      action = Tooltip(
+        message: accountTitle,
+        child: Icon(Icons.account_circle_outlined,
+            size: 30, color: colors.textSecondary, semanticLabel: '账号管理'),
+      );
+    } else {
+      action = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Text(accountTitle,
+            style: actionStyle.copyWith(color: colors.onAccentSoft)),
+      );
+    }
+    final greeting = _greeting(time);
+    return Padding(
+      padding: EdgeInsets.only(bottom: regular ? 20 : 8),
+      child: TextButton(
+        key: key,
+        onPressed: onTap,
+        style: ButtonStyle(
+          padding: WidgetStatePropertyAll(
+              EdgeInsets.fromLTRB(regular ? 8 : 22, 4, regular ? 8 : 22, 4)),
+          splashFactory: NoSplash.splashFactory,
+          overlayColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.pressed) ? Colors.transparent : null),
+          foregroundBuilder: (context, states, child) => AnimatedOpacity(
+            duration: const Duration(milliseconds: 120),
+            opacity: states.contains(WidgetState.pressed) ? .6 : 1,
+            child: child,
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final defaultStyle = DefaultTextStyle.of(context);
+                  final singleLineStyle = defaultStyle.style
+                      .merge(ShuYoTextStyles.theme.displayLarge)
+                      .copyWith(color: colors.textPrimary);
+                  final twoLineStyle = defaultStyle.style
+                      .merge(ShuYoTextStyles.theme.displaySmall)
+                      .copyWith(color: colors.textPrimary);
+                  final fitsSingleLine = _fitsSingleLine(
+                    context,
+                    greeting,
+                    singleLineStyle,
+                    constraints.maxWidth,
+                  );
+                  final displayGreeting = fitsSingleLine
+                      ? greeting
+                      : _breakGreetingAtComma(greeting);
+                  final isMultiLine = !fitsSingleLine &&
+                      (displayGreeting.contains('\n') ||
+                          !_fitsSingleLine(
+                            context,
+                            displayGreeting,
+                            twoLineStyle,
+                            constraints.maxWidth,
+                          ));
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        displayGreeting,
+                        key: const ValueKey('home-title-greeting'),
+                        semanticsLabel:
+                            displayGreeting == greeting ? null : greeting,
+                        style: fitsSingleLine ? singleLineStyle : twoLineStyle,
+                      ),
+                      SizedBox(height: isMultiLine ? 6 : 8),
+                      Text(
+                        '${time.month} 月 ${time.day} 日　星期${'日一二三四五六'[time.weekday % 7]}',
+                        style: ShuYoTextStyles.theme.bodyMedium
+                            ?.copyWith(color: colors.textSecondary),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: actionWidth,
+              child: Align(alignment: Alignment.centerRight, child: action),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -975,7 +1119,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     required bool twoColumns,
     required String cardContainerId,
     required int indexInContainer,
-    required Widget accountRow,
+    required Widget? accountRow,
   }) {
     final colors = context.shuyoColors;
     final isEditing = widget.isEditingLayout;
@@ -985,7 +1129,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         key: ValueKey('home-card:${group.id}'),
         regular: regular,
         children: [
-          if (isFirst) accountRow,
+          if (isFirst && accountRow != null) accountRow,
           for (final entry in group.entries)
             if (entry.isDivider)
               Divider(
@@ -1018,7 +1162,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         isModuleDragActive: isModuleDragActive,
         isDropHighlighted: isDropHighlighted,
         children: [
-          if (isFirst) accountRow,
+          if (isFirst && accountRow != null) accountRow,
           for (var index = 0; index < group.entries.length; index++)
             _buildEditableEntry(
               context,
@@ -1762,132 +1906,188 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     };
   }
 
-  String _greeting() {
-    final cached = _sessionGreetingText;
-    if (cached != null) {
-      return cached;
-    }
-
-    final now = DateTime.now();
-    final special = _specialGreeting(now);
-    if (special != null) {
-      return _cacheGreeting(special);
-    }
-
-    final hour = now.hour;
-    if (hour < 6) {
-      return _cacheGreeting(_pick(const [
-        '夜深了，记得休息',
-        '披星戴月，也别忘了好好睡觉',
-        '夜色渐深，明天又是崭新开始',
-      ]));
-    }
-    if (hour < 11) {
-      return _cacheGreeting(_pick(const [
-        '早上好，今天也顺利',
-        '一日之计在于晨',
-        '学习与生活，此刻渐入佳境',
-        '早安，有个好心情',
-        '保持节奏，灵感正发生',
-      ]));
-    }
-    if (hour < 14) {
-      return _cacheGreeting(_pick(const [
-        '快到中午啦',
-        '忙碌过半，先好好吃顿午餐',
-        '停下片刻，稍作休息',
-      ]));
-    }
-    if (hour < 18) {
-      return _cacheGreeting(_pick(const [
-        '下午好，保持节奏',
-        '下午的悠闲时光～',
-      ]));
-    }
-    return _cacheGreeting(_pick(const [
-      '晚上好，今天辛苦了',
-      '忙碌一天，晚上放松一下',
-      '晚风轻轻，愿你今晚好梦',
-      '晚上好～',
-    ]));
+  bool _fitsSingleLine(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double maxWidth,
+  ) {
+    if (!maxWidth.isFinite) return true;
+    final defaultStyle = DefaultTextStyle.of(context);
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textAlign: defaultStyle.textAlign ?? TextAlign.start,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+      locale: Localizations.maybeLocaleOf(context),
+      textWidthBasis: defaultStyle.textWidthBasis,
+      textHeightBehavior: defaultStyle.textHeightBehavior,
+    )..layout(maxWidth: maxWidth);
+    final fits = !painter.didExceedMaxLines;
+    painter.dispose();
+    return fits;
   }
 
-  String _cacheGreeting(String greeting) {
-    _sessionGreetingText = greeting;
-    return greeting;
+  String _breakGreetingAtComma(String text) {
+    final mid = text.length / 2;
+    int? best;
+    var bestDistance = double.infinity;
+    var index = text.indexOf('，');
+    while (index >= 0 && index < text.length - 1) {
+      final distance = (index + 1 - mid).abs();
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = index;
+      }
+      index = text.indexOf('，', index + 1);
+    }
+    if (best == null) return text;
+    return '${text.substring(0, best + 1)}\n${text.substring(best + 1)}';
   }
 
-  String? _specialGreeting(DateTime date) {
-    final lunarGreeting = _lunarGreeting(date);
-    if (lunarGreeting != null) {
-      return lunarGreeting;
+  String _greeting(DateTime? campusTime) {
+    final time = campusTime ?? DateTime.now();
+    final sameDay =
+        _greetingDate != null && DateUtils.isSameDay(time, _greetingDate);
+    final period = _greetingPeriodFor(time);
+    if (_cachedGreeting != null &&
+        sameDay &&
+        (_greetingIsFestival || _greetingPeriod == period)) {
+      return _cachedGreeting!;
     }
-    final key = '${date.month}-${date.day}';
-    const specialGreetings = <String, List<String>>{
-      '1-1': ['新年快乐，愿新岁胜旧年！🎉', '元气满满迎接新的一年！'],
-      '2-14': ['愿你被温柔和快乐包围', '今天也要好好爱自己'],
-      '3-8': ['祝你自在明媚，闪闪发光'],
-      '5-1': ['劳动节快乐，愿努力都有收获！'],
-      '6-1': ['儿童节快乐，愿你永远保有童心！'],
-      '9-10': ['教师节快乐，为老师送上一份祝福吧！'],
-      '10-1': ['盛世华诞，举国同庆'],
-    };
-    final greetings = specialGreetings[key];
-    return greetings == null ? null : _pick(greetings);
-  }
-
-  String? _lunarGreeting(DateTime date) {
-    final festivals = Lunar.fromDate(date).getFestivals();
-    if (_hasFestival(festivals, '除夕')) {
-      return _pick(const [
-        '冬尽今宵促，年开明日长。',
-        '残腊即又尽，东风应渐闻。',
-      ]);
-    }
-    if (_hasFestival(festivals, '春节')) {
-      return _pick(const [
-        '爆竹声中一岁除，春风送暖入屠苏。',
-        '不须迎向东郊去，春在千门万户中。',
-        '松竹含新秋，轩窗有余清。',
-        '愿得长如此，年年物候新。',
-      ]);
-    }
-    if (_hasFestival(festivals, '端午')) {
-      return _pick(const [
-        '端午安康，愿岁岁常欢愉。',
-        '彩线轻缠红玉臂，小符斜挂绿云鬟。',
-      ]);
-    }
-    if (_hasFestival(festivals, '中秋')) {
-      return _pick(const [
-        '但愿人长久，千里共婵娟。',
-        '海上生明月，天涯共此时。',
-      ]);
-    }
-    if (_hasFestival(festivals, '清明')) {
-      return _pick(const [
-        '寄相思于草木，留期许在心间。',
-        '燕子来时新社，梨花落后清明。',
-      ]);
-    }
-    if (_hasFestival(festivals, '元宵')) {
-      return _pick(const [
-        '今年元夜时，月与灯依旧。',
-        '东风夜放花千树，更吹落、星如雨。',
-      ]);
-    }
-    return null;
-  }
-
-  bool _hasFestival(List<String> festivals, String name) {
-    return festivals.any((festival) =>
-        festival == name || festival == '$name节' || festival.contains(name));
+    final special = _specialGreetingsForDate(time);
+    final pool = special ?? _greetingsForPeriod(period);
+    _greetingDate = time;
+    _greetingPeriod = period;
+    _greetingIsFestival = special != null;
+    return _cachedGreeting = _pick(pool);
   }
 
   String _pick(List<String> values) {
-    return values[Random().nextInt(values.length)];
+    final random = widget.greetingRandom ?? _defaultGreetingRandom;
+    return values[random.nextInt(values.length)];
   }
 }
+
+enum _HomeGreetingPeriod { lateNight, morning, noon, afternoon, evening }
+
+const _lateNightGreetings = <String>[
+  '夜深了，记得休息',
+  '披星戴月，也别忘了好好睡觉',
+  '夜色渐深，明天又是崭新开始',
+];
+
+const _morningGreetings = <String>[
+  '早上好，今天也顺利',
+  '一日之计在于晨',
+  '学习与生活，此刻渐入佳境',
+  '早安，有个好心情',
+  '保持节奏，灵感正发生',
+];
+
+const _noonGreetings = <String>[
+  '快到中午啦',
+  '忙碌过半，先好好吃顿午餐',
+  '停下片刻，稍作休息',
+];
+
+const _afternoonGreetings = <String>[
+  '下午好，保持节奏',
+  '下午的悠闲时光～',
+];
+
+const _eveningGreetings = <String>[
+  '晚上好，今天辛苦了',
+  '忙碌一天，晚上放松一下',
+  '晚风轻轻，愿你今晚好梦',
+  '晚上好～',
+];
+
+const _specialGreetingsByMonthDay = <String, List<String>>{
+  '1-1': ['新年快乐，愿新岁胜旧年！🎉', '元气满满迎接新的一年！'],
+  '2-14': ['愿你被温柔和快乐包围', '今天也要好好爱自己'],
+  '3-8': ['祝你自在明媚，闪闪发光'],
+  '5-1': ['劳动节快乐，愿努力都有收获！'],
+  '6-1': ['儿童节快乐，愿你永远保有童心！'],
+  '9-10': ['教师节快乐，为老师送上一份祝福吧！'],
+  '10-1': ['盛世华诞，举国同庆'],
+};
+
+_HomeGreetingPeriod _greetingPeriodFor(DateTime time) => switch (time.hour) {
+      < 5 || >= 23 => _HomeGreetingPeriod.lateNight,
+      < 11 => _HomeGreetingPeriod.morning,
+      < 14 => _HomeGreetingPeriod.noon,
+      < 18 => _HomeGreetingPeriod.afternoon,
+      _ => _HomeGreetingPeriod.evening,
+    };
+
+List<String> _greetingsForPeriod(_HomeGreetingPeriod period) =>
+    switch (period) {
+      _HomeGreetingPeriod.lateNight => _lateNightGreetings,
+      _HomeGreetingPeriod.morning => _morningGreetings,
+      _HomeGreetingPeriod.noon => _noonGreetings,
+      _HomeGreetingPeriod.afternoon => _afternoonGreetings,
+      _HomeGreetingPeriod.evening => _eveningGreetings,
+    };
+
+List<String>? _lunarGreetingsForDate(DateTime date) {
+  final festivals = Lunar.fromDate(date).getFestivals();
+  if (_hasFestival(festivals, '除夕')) {
+    return const [
+      '冬尽今宵促，年开明日长。',
+      '残腊即又尽，东风应渐闻。',
+    ];
+  }
+  if (_hasFestival(festivals, '春节')) {
+    return const [
+      '爆竹声中一岁除，春风送暖入屠苏。',
+      '不须迎向东郊去，春在千门万户中。',
+      '松竹含新秋，轩窗有余清。',
+      '愿得长如此，年年物候新。',
+    ];
+  }
+  if (_hasFestival(festivals, '端午')) {
+    return const [
+      '端午安康，愿岁岁常欢愉。',
+      '彩线轻缠红玉臂，小符斜挂绿云鬟。',
+    ];
+  }
+  if (_hasFestival(festivals, '中秋')) {
+    return const [
+      '但愿人长久，千里共婵娟。',
+      '海上生明月，天涯共此时。',
+    ];
+  }
+  if (_hasFestival(festivals, '清明')) {
+    return const [
+      '寄相思于草木，留期许在心间。',
+      '燕子来时新社，梨花落后清明。',
+    ];
+  }
+  if (_hasFestival(festivals, '元宵')) {
+    return const [
+      '今年元夜时，月与灯依旧。',
+      '东风夜放花千树，更吹落、星如雨。',
+    ];
+  }
+  return null;
+}
+
+bool _hasFestival(List<String> festivals, String name) {
+  return festivals.any((festival) =>
+      festival == name || festival == '$name节' || festival.contains(name));
+}
+
+List<String>? _specialGreetingsForDate(DateTime date) {
+  return _lunarGreetingsForDate(date) ??
+      _specialGreetingsByMonthDay['${date.month}-${date.day}'];
+}
+
+@visibleForTesting
+List<String> homeGreetingsForTime(DateTime time) =>
+    _specialGreetingsForDate(time) ??
+    _greetingsForPeriod(_greetingPeriodFor(time));
 
 class _DashedRRectPainter extends CustomPainter {
   const _DashedRRectPainter({
