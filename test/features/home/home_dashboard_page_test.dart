@@ -202,8 +202,7 @@ void main() {
             widget is DecoratedBox &&
             widget.decoration is ShapeDecoration &&
             (widget.decoration as ShapeDecoration).shape is StadiumBorder);
-        expect(find.ancestor(of: action, matching: capsule),
-            expired ? findsNothing : findsOneWidget);
+        expect(find.ancestor(of: action, matching: capsule), findsNothing);
       }
       for (final target in [
         find.text('早安，有个好心情'),
