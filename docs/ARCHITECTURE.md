@@ -40,7 +40,7 @@ flowchart TD
 | --- | --- |
 | `lib/main.dart` | 应用入口：初始化 iOS App Group、执行数据迁移、预读启动主题与自定义背景后启动 `ShuYoApp`。 |
 | `lib/app/` | `ShuYoApp` 负责启动加载、主题注入与引导切换；`AppShell` 持有主导航框架、登录与 WebVPN 状态协调、后台静默刷新与演示模式切换。 |
-| `lib/core/` | 无 UI、无 IO 的纯规则与常量，包括标签页定义（`AppTab`）、本科/研究生体系差异（`CampusSystem`）、URL 路由解析（`*_url_resolver.dart`）、更新策略与 `UserFacingException`。 |
+| `lib/core/` | 无 UI、无 IO 的纯规则与常量，包括标签页定义（`AppTab`）、本科/研究生体系差异（`CampusSystem`）、校内服务路由描述（`CampusServiceRoute` / `*_url_resolver.dart`）、更新策略与 `UserFacingException`。 |
 | `lib/data/models/` | 不可变业务数据模型与序列化逻辑（课表、多学期课表集合、学业进度与排名、公告、校园卡、空教室、校园地图、课评、动态口令、首页布局等）。 |
 | `lib/data/services/` | 具体协议与 IO 实现：HTTP 客户端、HTML/JSON 解析器、Cookie 与凭据存储、本地缓存、系统通知/闹钟/小组件服务。 |
 | `lib/data/repositories/` | 面向页面的数据入口，负责组合远端客户端与本地缓存（如缓存优先读取、刷新回写、失败保留旧快照）。 |
@@ -56,34 +56,36 @@ flowchart TD
 - **培养体系分流（`CampusSystem`）**：
   - 本科生系统（`undergraduate`）开放全部 4 个主标签：首页、课评、学业、日程；
   - 研究生系统（`graduate`）仅开放首页与日程，使用独立的 `GraduateScheduleApiClient` 与 `GraduateSessionStore`。
-- **多业务会话复用**：统一认证登录建立 SSO 会话（`ShuSsoSessionStore`），教务、校园卡、动态口令、图书馆预约等业务按需换取各自业务会话；支持账号密码登录与企业微信扫码（`WeComAuthService`）。
-- **无感恢复与降级**：业务请求遇到登录失效（例如教务返回 901 或跳转至登录页）时，优先通过 `requestWithAcademicSessionRecovery` 或 `UnifiedAccountService.recoverWebVpn` 尝试静默复用 SSO 恢复会话；无法静默恢复时才提示用户重新登录，且不会误清除已有有效凭据。
+- **统一认证与多业务会话复用**：本科生登录通过统一认证与 `eportal` 门户（`AcademicNativeAuthService.forUndergraduatePortal`）建立 SSO 会话（`ShuSsoSessionStore`）与 `eportal` 访问令牌，不依赖教务系统连通性；教务、校园卡、动态口令、图书馆预约等业务按需换取各自会话，支持账号密码与企业微信登录（`WeComAuthService`）。登录后在后台按需同步课表、学业与排名，页面通过 `ValueNotifier<bool>` 感知后台同步状态并避免重复触发。
+- **无感恢复与降级**：业务请求遇到登录失效（例如教务返回 901 或跳转至登录页）时，优先通过 `requestWithAcademicSessionRecovery` 或 `UnifiedAccountService.recoverWebVpn` 静默复用 SSO 恢复会话；后台预热或弱网失败不清除主校园登录态，仅在无法恢复 SSO 时提示重新登录。
 
 ### 3.2 网络路由与 WebVPN 边界
 
-不同校内服务的网络策略在 `lib/core/*_url_resolver.dart` 中集中管理，避免在页面或业务客户端里散落拼接域名：
+校内服务的域名映射与通道选择由 `CampusServiceRoutes`（`lib/core/campus_service_route.dart`）、`CampusRouteController`、`WebVpnGatewayService` 与各业务 `*_url_resolver.dart` 协同管理，避免在页面或业务客户端里散落拼接地址：
 
-- **教务系统（`AcademicUrlResolver`）**：刻意固定直连，不走 WebVPN，避免切换空教室/校内通道时意外使课表会话失效。
-- **空教室（`ClassroomUrlResolver`）与动态口令（`OtpUrlResolver`）**：跟随全局 WebVPN 开关在直连域名与 WebVPN 网关域名之间切换；空教室同时在 `ClassroomAccessWindow` 中维护校外开放时段（每日 07:00–23:00）的提示与直连回退判断。
-- **图书馆预约**：统一在 `LibraryBookingPage` 下适配两套学校后端协议——`ThereBookingClient` 与 `ChaoxingBookingClient`（通过 `ChaoxingBookingAdapter` 对齐接口），并按需走直连或 WebVPN。
+- **直连优先与按需回退**：全局 WebVPN 开关控制「直连不可用时是否通过 WebVPN 访问校内服务」（登录后默认开启，并尊重用户的显式关闭选择）。支持 WebVPN 的服务（教务 `jwxt`、空教室、动态口令、图书馆 `there`）统一优先尝试直连；直连失败时由 `CampusRouteController` 记录短时不可达状态，并在开关开启且 WebVPN 服务可用时回退至 WebVPN 代理。
+- **教务双桶会话隔离（`AcademicAuthService`）**：教务直连与 WebVPN 代理各自维护独立的 Cookie 缓存桶（`academic.auth.cached_cookies.direct` 与 `academic.auth.cached_cookies.jwxt_webvpn`），与门户 `webvpn-token` 隔离，避免切换通道时互相覆盖会话。
+- **空教室与动态口令**：空教室在 `ClassroomAccessWindow` 中维护校外开放时段（每日 07:00–23:00）的提示判断，页面内的「尝试直连」通过 `CampusRouteController.preferDirect` 仅作用于空教室服务本身，不改动全局 WebVPN 开关；动态口令（`OtpUrlResolver`）与空教室共享同一套按需回退策略。
+- **图书馆预约与直连专用服务**：`LibraryBookingPage` 统一适配 `ThereBookingClient`（支持直连与 WebVPN 回退）和 `ChaoxingBookingClient`（通过 `ChaoxingBookingAdapter` 对齐接口，固定直连）；预约、签到、取消等写操作锁定当前已验证的传输通道，不跨通道重试。研究生系统（`yjs`）与门户/校园卡（`eportal`）同样固定直连。
 
 ### 3.3 校内服务与 ShuYo 自建服务边界
 
 | 来源 | 涵盖模块 | 说明 |
 | --- | --- | --- |
-| 学校公开/校内系统 | 课表、学业修读与排名、空教室、校园卡、动态口令、图书馆预约、学校/学院通知公告 | 客户端直接与学校对应系统交互，凭据与业务会话仅保存在用户本机。 |
-| ShuYo 服务（`api.shuyo.work`） | 课评、课表分享、学生身份认证、应用反馈、系统公告与更新检查 | 仅在用户主动使用相关功能或检查公告/更新时请求，涉及写入与分享的操作通过 `StudentIdentityService` 校验身份会话。 |
+| 学校公开/校内系统 | 课表、学业修读与排名、空教室、校园卡、动态口令、图书馆预约、学校/学院通知公告 | 客户端直接与学校对应系统（或在直连不可达时经学校 WebVPN 网关）交互，凭据与业务会话仅保存在用户本机。 |
+| ShuYo 服务（`api.shuyo.work`） | 课评、课表分享、学生身份认证、应用反馈、系统公告与更新检查 | 仅在用户主动使用相关功能或检查公告/更新时请求，涉及写入与分享的操作通过 `StudentIdentityService` 校验学生身份（本科生优先使用 `eportal` 访问令牌核验，同时支持 `jwxt` 与研究生 `yjs` 会话）。 |
 | 纯离线本地资源 | 校园地图（`assets/campus_map/`）、图书馆规则与问答（`assets/library_booking/`）、演示数据（`assets/demo/`）、贡献者快照（`assets/contributors/`） | 随应用打包，无网络也可使用。 |
 
 ### 3.4 本地存储与数据迁移
 
-- **敏感凭据（`SecureAppStore`）**：在 Android / iOS 上通过 `flutter_secure_storage` 写入系统安全存储，保存 SSO/教务/校园卡/学生身份会话与 Cookie（`SessionCookieJar`）。针对 iOS 卸载重装后 Keychain 可能残留的问题，首次安装标记（`shuyo.secure_storage.initialized.v1`）会在新安装启动时主动清理旧敏感键，避免继承上一次安装的登录态。
-- **非敏感配置与业务缓存**：主题、首页布局、显示偏好、课表/公告/预约缓存等存于 `SharedPreferences` 与应用本地文件目录；演示模式的所有改动只在内存会话内生效，不污染真实账户存储。
+- **敏感凭据（`SecureAppStore`）**：在 Android / iOS 上通过 `flutter_secure_storage` 写入系统安全存储，保存 SSO、教务直连/WebVPN 双桶 Cookie、WebVPN、`eportal` 令牌、研究生与学生身份会话（`SessionCookieJar`）。针对 iOS 卸载重装后 Keychain 可能残留的问题，首次安装标记（`shuyo.secure_storage.initialized.v1`）会在新安装启动时主动清理旧敏感键，避免继承上一次安装的登录态。
+- **非敏感配置与业务缓存**：主题、首页布局、显示偏好、网络偏好、课表/公告/预约缓存等存于 `SharedPreferences` 与应用本地文件目录；演示模式的所有改动只在内存会话内生效，不污染真实账户存储。
 - **Schema 迁移（`AppDataMigrationService`）**：在 `main()` 预加载主题之前执行，按版本号清理已下线功能遗留的偏好、缓存目录与 Cookie。
 
 ### 3.5 错误处理与文案边界
 
 - 面向用户的业务异常统一实现 [UserFacingException](../lib/core/user_facing_exception.dart)，保留技术字段（如 `statusCode`、`code`）供日志与测试断言使用，而 `message` 只包含用户可读中文提示，不暴露原始 HTTP 状态码或协议术语。
+- 校内网络连接异常通过 [AcademicNetworkException](../lib/data/services/academic_network_error.dart) 结合通道类型、超时状态与 WebVPN 可用性映射为明确的校园网或 VPN 引导提示。
 - 界面层统一通过 [UserErrorMessage.format](../lib/shared/user_error_message.dart) 格式化任意捕获到的错误，兜底转换 `TimeoutException`、`SocketException`、`HandshakeException`、`ClientException` 等底层异常，避免把原始 Dart 异常字符串直接展示给用户。
 
 ## 4. 自适应 UI 与主题体系
