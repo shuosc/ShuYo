@@ -14,6 +14,7 @@ import 'package:shuyo/data/services/client_settings_service.dart';
 import 'package:shuyo/data/services/session_cookie_jar.dart';
 import 'package:shuyo/features/home/home_dashboard_page.dart';
 import 'package:shuyo/features/onboarding/startup_onboarding.dart';
+import 'package:shuyo/shared/shuyo_text_styles.dart';
 import 'package:shuyo/shared/theme/campus_sky_background.dart';
 import 'package:shuyo/shared/theme/shuyo_theme.dart';
 
@@ -50,6 +51,13 @@ void main() {
     expect(tester.widget<HomeDashboardPage>(_home).campusTime,
         same(sky.campusTime));
     expect(Theme.of(tester.element(_home)).brightness, brightness);
+  }
+
+  void expectTitleGreeting(WidgetTester tester, DateTime instant) {
+    final greeting =
+        tester.widget<Text>(find.byKey(const ValueKey('home-title-greeting')));
+    final expected = homeGreetingsForTime(CampusSky.at(instant).campusTime);
+    expect(greeting.data!.replaceAll('\n', ''), isIn(expected));
   }
 
   testWidgets(
@@ -150,7 +158,7 @@ void main() {
     expectSky(tester, instant, Brightness.light);
     expect(
         tester.widget<CampusSkyBackground>(_sky).sky.altitude, greaterThan(-4));
-    expect(find.text('晚上好，今天辛苦了'), findsOneWidget);
+    expectTitleGreeting(tester, instant);
     final before = reads;
     instant = DateTime.utc(2026, 3, 20, 10, 21);
     await tester.pump(const Duration(seconds: 49));
@@ -168,17 +176,13 @@ void main() {
     await tester.pump();
     expect(reads, before + 2);
     expectSky(tester, instant, Brightness.light);
-    expect(find.text('早安，有个好心情'), findsOneWidget);
+    expectTitleGreeting(tester, instant);
     expect(find.text('3 月 21 日　星期六'), findsOneWidget);
-    for (final (hour, greeting) in [
-      (4, '停下片刻，稍作休息'),
-      (7, '下午好，保持节奏'),
-      (16, '夜深了，记得休息')
-    ]) {
+    for (final hour in [4, 7, 14, 15, 16]) {
       instant = DateTime.utc(2026, 3, 21, hour);
       await tester.pump(const Duration(minutes: 1));
       expectSky(tester, instant, Brightness.light);
-      expect(find.text(greeting), findsOneWidget);
+      expectTitleGreeting(tester, instant);
     }
     expect(find.text('3 月 22 日　星期日'), findsOneWidget);
 
@@ -188,7 +192,10 @@ void main() {
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.pumpAndSettle();
     expectSky(tester, instant, Brightness.dark);
-    expect(find.text('教师节快乐，为老师送上一份祝福吧！'), findsOneWidget);
+    final phoneTeachersDay = find.text('教师节快乐，\n为老师送上一份祝福吧！');
+    expect(phoneTeachersDay, findsOneWidget);
+    expect(tester.widget<Text>(phoneTeachersDay).style?.fontSize,
+        ShuYoTextStyles.theme.displaySmall!.fontSize);
     await tester
         .runAsync(() => rootBundle.loadString('assets/sky/bright_stars.csv'));
     await tester.pump();
@@ -198,6 +205,10 @@ void main() {
     expect(stars.where(firstLine.overlaps), isEmpty);
     tester.view.physicalSize = const Size(1210, 834);
     await tester.pumpAndSettle();
+    final tabletTeachersDay = find.text('教师节快乐，为老师送上一份祝福吧！');
+    expect(tabletTeachersDay, findsOneWidget);
+    expect(tester.widget<Text>(tabletTeachersDay).style?.fontSize,
+        ShuYoTextStyles.theme.displayLarge!.fontSize);
     expect(_stars(tester), isNotEmpty);
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     await tester.pumpAndSettle();
@@ -210,7 +221,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 810);
     await tester.pumpAndSettle();
     expect(_stars(tester), isEmpty);
-    expect(find.text('停下片刻，稍作休息'), findsOneWidget);
+    expectTitleGreeting(tester, instant);
 
     await tap(find.byTooltip('设置'));
     await tap(find.text('首页布局'));
@@ -371,10 +382,17 @@ void main() {
         expectSky(tester, time, Brightness.light);
       }
 
-      await showHome(DateTime.utc(2026, 9, 11, 4), expanded: false);
+      final noonInstant = DateTime.utc(2026, 9, 11, 4);
+      await showHome(noonInstant, expanded: false);
       final account = find.byKey(const ValueKey('home-login-entry'));
-      expect(find.descendant(of: account, matching: find.text('停下片刻，稍作休息')),
-          findsOneWidget);
+      final classicGreeting = (tester
+              .widget<ListTile>(find.descendant(
+                  of: account, matching: find.byType(ListTile)))
+              .subtitle! as Text)
+          .data!;
+      expect(
+          classicGreeting,
+          isIn(homeGreetingsForTime(CampusSky.at(noonInstant).campusTime)));
       expect(find.text('9 月 11 日　星期五'), findsNothing);
       await tester.tap(account);
       await tester.pumpAndSettle();
@@ -382,7 +400,8 @@ void main() {
       ScaffoldMessenger.of(tester.element(_home)).removeCurrentSnackBar();
       await showHome(instant, expanded: true);
       expect(find.text('9 月 10 日　星期四'), findsOneWidget);
-      final greeting = find.text('教师节快乐，为老师送上一份祝福吧！');
+      final greeting = find.text(
+          tablet ? '教师节快乐，为老师送上一份祝福吧！' : '教师节快乐，\n为老师送上一份祝福吧！');
       final date = find.text('9 月 10 日　星期四');
       final notice = find.text('请在设置中退出演示模式');
       expect(notice, findsNothing);
