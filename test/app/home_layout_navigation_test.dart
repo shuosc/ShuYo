@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/app/app_shell.dart';
 import 'package:shuyo/data/models/home_layout.dart';
 import 'package:shuyo/data/services/client_settings_service.dart';
+import 'package:shuyo/features/home/academic_calendar_page.dart';
 import 'package:shuyo/features/onboarding/startup_onboarding.dart';
 import 'package:shuyo/shared/theme/shuyo_theme.dart';
 
@@ -41,6 +42,20 @@ void main() {
     ));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('the calendar module opens its route from the home layout',
+      (tester) async {
+    await pumpShell(tester);
+    final calendar =
+        find.byKey(const ValueKey('home-module:academic_calendar'));
+    await tester.ensureVisible(calendar);
+    await tester.pumpAndSettle();
+    await tester.tap(calendar);
+    await tester.pumpAndSettle();
+    expect(find.byType(AcademicCalendarPage), findsOneWidget);
+    expect(find.text('教学校历'), findsOneWidget);
+    expect(find.textContaining('退出演示模式'), findsOneWidget);
+  });
 
   testWidgets(
       'compact settings pushes WYSIWYG Home editor directly, saves and returns to settings',
@@ -253,16 +268,7 @@ void main() {
     expect(find.byKey(const ValueKey('home-module:otp')), findsOneWidget);
   });
 
-  testWidgets(
-      'iOS iPad uses balanced 3+4 defaults while iOS iPhone retains 6+1 defaults',
-      (tester) async {
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-
-    // iOS iPad landscape (1194x834) -> balanced 3+4 defaults in 2 columns.
-    tester.view.physicalSize = const Size(1194, 834);
-    await pumpShell(tester, platform: TargetPlatform.iOS);
+  void expectTabletColumns() {
     expect(find.byKey(const ValueKey('home-bento-grid')), findsOneWidget);
     expect(
       find.descendant(
@@ -271,27 +277,42 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:right')),
-        matching: find.byKey(const ValueKey('home-module:empty_classroom')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:right')),
-        matching: find.byKey(const ValueKey('home-module:otp')),
-      ),
-      findsOneWidget,
-    );
+    final right = find.byKey(const ValueKey('home-column:right'));
+    for (final module in const [
+      HomeModule.emptyClassroom,
+      HomeModule.libraryBooking,
+      HomeModule.campusMap,
+      HomeModule.academicCalendar,
+      HomeModule.otp,
+    ]) {
+      expect(
+        find.descendant(
+          of: right,
+          matching: find.byKey(ValueKey('home-module:${module.id}')),
+        ),
+        findsOneWidget,
+      );
+    }
+  }
+
+  testWidgets(
+      'iPad places the calendar on the right and iPhone uses phone defaults',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    // iPad landscape uses both columns.
+    tester.view.physicalSize = const Size(1194, 834);
+    await pumpShell(tester, platform: TargetPlatform.iOS);
+    expectTabletColumns();
 
     // Rotate to iPad portrait (834x1194) -> single column (no 2-col grid).
     tester.view.physicalSize = const Size(834, 1194);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home-bento-grid')), findsNothing);
 
-    // iOS iPhone (393x852) -> original 6+1 defaults.
+    // iPhone uses a single column.
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(393, 852);
@@ -318,37 +339,16 @@ void main() {
   });
 
   testWidgets(
-      'Android tablet uses balanced 3+4 defaults while Android phone retains 6+1 defaults',
+      'Android tablet places the calendar on the right and phone uses phone defaults',
       (tester) async {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
 
-    // Android tablet landscape (1280x800, e.g. Pixel Tablet) -> balanced 3+4 defaults.
+    // Android tablet landscape uses both columns.
     tester.view.physicalSize = const Size(1280, 800);
     await pumpShell(tester, platform: TargetPlatform.android);
-    expect(find.byKey(const ValueKey('home-bento-grid')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:left')),
-        matching: find.byKey(const ValueKey('home-module:announcements')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:right')),
-        matching: find.byKey(const ValueKey('home-module:empty_classroom')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-column:right')),
-        matching: find.byKey(const ValueKey('home-module:otp')),
-      ),
-      findsOneWidget,
-    );
+    expectTabletColumns();
 
     // Settings -> 首页布局 uses platform-adaptive BackButtonIcon on Android tablet too.
     await tester.tap(find.byTooltip('设置'));
@@ -364,7 +364,7 @@ void main() {
       findsOneWidget,
     );
 
-    // Android phone (411x914) -> retains original 6+1 defaults.
+    // Android phone uses a single column.
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(411, 914);

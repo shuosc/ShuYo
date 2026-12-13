@@ -28,6 +28,7 @@ IconData homeModuleIcon(HomeModule module) => switch (module) {
       HomeModule.todayCourse => Icons.event,
       HomeModule.campusCard => Icons.account_balance_wallet_outlined,
       HomeModule.announcements => Icons.developer_board,
+      HomeModule.academicCalendar => Icons.calendar_month_outlined,
       HomeModule.emptyClassroom => Icons.location_on,
       HomeModule.libraryBooking => Icons.local_library_outlined,
       HomeModule.campusMap => Icons.map_outlined,

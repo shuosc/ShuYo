@@ -13,6 +13,7 @@ void main() {
       'module:empty_classroom',
       'module:library_booking',
       'module:campus_map',
+      'module:academic_calendar',
       'group:services',
       'module:otp',
     ]);
@@ -27,6 +28,7 @@ void main() {
       HomeModule.emptyClassroom,
       HomeModule.libraryBooking,
       HomeModule.campusMap,
+      HomeModule.academicCalendar,
     ]);
     expect(moved.visibleGroups.last.modules.last, HomeModule.todayCourse);
     expect(
@@ -89,6 +91,7 @@ void main() {
       HomeModule.emptyClassroom,
       HomeModule.libraryBooking,
       HomeModule.campusMap,
+      HomeModule.academicCalendar,
     ]);
     expect(layout.visibleGroups.last.modules.first, HomeModule.otp);
   });
@@ -109,10 +112,51 @@ void main() {
       'module:empty_classroom',
       'module:library_booking',
       'module:campus_map',
+      'module:academic_calendar',
     ]);
     final withoutLine = restored.removeDivider('line');
     expect(withoutLine.toJson(), initial.toJson());
     expect(withoutLine.entries.where((entry) => entry.isGroup), hasLength(2));
+  });
+
+  test('upgrading a saved layout inserts the calendar below the campus map',
+      () {
+    final previous = HomeLayout(HomeLayout.defaults()
+            .entries
+            .where((entry) => entry.module != HomeModule.academicCalendar))
+        .moveEntryToGroup(
+            entryKey: 'module:campus_map',
+            targetGroupId: 'overview',
+            insertIndex: 1)
+        .setEnabled(HomeModule.campusCard, false);
+    final restored = HomeLayout.fromJson(previous.toJson());
+    final campusMap = restored.entries
+        .indexWhere((entry) => entry.module == HomeModule.campusMap);
+    expect(restored.entries[campusMap + 1].module, HomeModule.academicCalendar);
+    expect(restored.entries[campusMap + 1].enabled, isTrue);
+    expect(
+      restored.entries
+          .where((entry) => entry.module != HomeModule.academicCalendar)
+          .map((entry) => entry.toJson()),
+      previous.entries.map((entry) => entry.toJson()),
+    );
+  });
+
+  test(
+      'upgrading a customized tablet keeps columns and respects a hidden calendar',
+      () {
+    final expected =
+        HomeLayout.tabletDefaults().setEnabled(HomeModule.campusCard, false);
+    final previous = HomeLayout(expected.entries
+        .where((entry) => entry.module != HomeModule.academicCalendar));
+    final upgraded = HomeLayout.fromJson(previous.toJson());
+    expect(upgraded.toJson(), expected.toJson());
+
+    final hidden = upgraded
+        .moveEntryToGroup(
+            entryKey: 'module:academic_calendar', targetGroupId: 'overview')
+        .setEnabled(HomeModule.academicCalendar, false);
+    expect(HomeLayout.fromJson(hidden.toJson()).toJson(), hidden.toJson());
   });
 
   test('duplicate or malformed dividers do not duplicate keys or lose modules',
@@ -150,8 +194,7 @@ void main() {
     }
   });
 
-  test(
-      'ipadDefaults balances overview (3+greeting) on left and services (4) on right',
+  test('tablet defaults place the calendar below the campus map on the right',
       () {
     final layout = HomeLayout.ipadDefaults();
     expect(layout.visibleGroups, hasLength(2));
@@ -169,6 +212,7 @@ void main() {
       'module:empty_classroom',
       'module:library_booking',
       'module:campus_map',
+      'module:academic_calendar',
       'module:otp',
     ]);
 
@@ -265,7 +309,7 @@ void main() {
       'moveGroup pins the default card while reordering movable cards across 1-col and 2-col',
       () {
     var layout = HomeLayout.ipadDefaults()
-        .setEnabled(HomeModule.campusMap, false)
+        .setEnabled(HomeModule.libraryBooking, false)
         .addGroup('extra', column: HomeLayoutColumn.right);
     expect(layout.pinnedGroupId, 'overview');
 
@@ -306,7 +350,7 @@ void main() {
       ],
     );
     // Hidden module inside services was preserved across the move.
-    expect(movedToLeft.hiddenModules, [HomeModule.campusMap]);
+    expect(movedToLeft.hiddenModules, [HomeModule.libraryBooking]);
     expect(
       movedToLeft.entries.where((e) => e.isModule),
       hasLength(HomeModule.values.length),
@@ -419,6 +463,7 @@ void main() {
       HomeModule.emptyClassroom,
       HomeModule.libraryBooking,
       HomeModule.campusMap,
+      HomeModule.academicCalendar,
       HomeModule.otp,
     ]);
 

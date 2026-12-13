@@ -23,6 +23,7 @@ class HomeDashboardPage extends StatefulWidget {
     required this.onLogin,
     required this.onOpenAcademicSystem,
     required this.onOpenAnnouncements,
+    this.onOpenAcademicCalendar,
     required this.onOpenEmptyClassroom,
     this.onOpenLibraryBooking,
     this.onOpenCampusCard,
@@ -34,6 +35,7 @@ class HomeDashboardPage extends StatefulWidget {
     required this.todayCourseContent,
     this.coursePreviewDate,
     required this.announcementContent,
+    this.academicCalendarContent,
     this.layout,
     this.isDemo = false,
     this.isEditingLayout = false,
@@ -48,6 +50,7 @@ class HomeDashboardPage extends StatefulWidget {
   final VoidCallback onLogin;
   final VoidCallback onOpenAcademicSystem;
   final VoidCallback onOpenAnnouncements;
+  final VoidCallback? onOpenAcademicCalendar;
   final VoidCallback onOpenEmptyClassroom;
   final VoidCallback? onOpenLibraryBooking;
   final VoidCallback? onOpenCampusCard;
@@ -59,6 +62,7 @@ class HomeDashboardPage extends StatefulWidget {
   final String todayCourseContent;
   final DateTime? coursePreviewDate;
   final String announcementContent;
+  final String? academicCalendarContent;
   final HomeLayout? layout;
   final bool isDemo;
   final bool isEditingLayout;
@@ -1667,6 +1671,8 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
         HomeModule.todayCourse => widget.todayCourseContent,
         HomeModule.campusCard => widget.campusCardContent,
         HomeModule.announcements => widget.announcementContent,
+        HomeModule.academicCalendar =>
+          widget.academicCalendarContent ?? '查看校历',
         HomeModule.emptyClassroom => '查看可用教室',
         HomeModule.libraryBooking => '预约场馆座位',
         HomeModule.campusMap => '查找校园地点',
@@ -1717,6 +1723,13 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
           title: _moduleTitle(module),
           content: _moduleSubtitle(module),
           onTap: widget.onOpenAnnouncements,
+        ),
+      HomeModule.academicCalendar => _HomeRow(
+          key: key,
+          icon: homeModuleIcon(module),
+          title: _moduleTitle(module),
+          content: _moduleSubtitle(module),
+          onTap: widget.onOpenAcademicCalendar,
         ),
       HomeModule.emptyClassroom => _HomeRow(
           key: key,

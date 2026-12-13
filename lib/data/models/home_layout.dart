@@ -5,6 +5,7 @@ enum HomeModule {
   emptyClassroom('empty_classroom', '空教室', 'overview'),
   libraryBooking('library_booking', '图书馆预约', 'overview'),
   campusMap('campus_map', '校园地图', 'overview'),
+  academicCalendar('academic_calendar', '教学校历', 'overview'),
   otp('otp', '动态口令', 'services');
 
   const HomeModule(this.id, this.title, this.defaultGroupId);
@@ -103,7 +104,7 @@ class HomeLayout {
 
   final List<HomeLayoutEntry> entries;
 
-  /// Phone / default 6+1 layout (preserved unchanged for backward compatibility).
+  /// Phone layout uses each module's default group and declaration order.
   factory HomeLayout.defaults() => HomeLayout([
         const HomeLayoutEntry.group('overview'),
         for (final module in HomeModule.values
@@ -118,8 +119,7 @@ class HomeLayout {
           HomeLayoutEntry.module(module),
       ]);
 
-  /// Tablet balanced 3+4 layout for iPad and Android tablets (4 rows on left
-  /// including greeting row, 4 rows on right).
+  /// Tablets keep the overview on the left and campus services on the right.
   factory HomeLayout.tabletDefaults() => HomeLayout(const [
         HomeLayoutEntry.group('overview', column: HomeLayoutColumn.left),
         HomeLayoutEntry.module(HomeModule.todayCourse),
@@ -130,6 +130,7 @@ class HomeLayout {
         HomeLayoutEntry.module(HomeModule.emptyClassroom),
         HomeLayoutEntry.module(HomeModule.libraryBooking),
         HomeLayoutEntry.module(HomeModule.campusMap),
+        HomeLayoutEntry.module(HomeModule.academicCalendar),
         HomeLayoutEntry.module(HomeModule.otp),
       ]);
 
@@ -171,8 +172,7 @@ class HomeLayout {
     }
     if (modules.isEmpty) return HomeLayout.defaults();
 
-    // Newly introduced modules join the end of their default group, while
-    // existing order and hidden modules remain intact.
+    // Add missing modules without moving or re-enabling saved ones.
     for (final module in HomeModule.values.where((m) => !modules.contains(m))) {
       final groupIndex = entries.indexWhere(
           (entry) => entry.isGroup && entry.groupId == module.defaultGroupId);
@@ -181,6 +181,12 @@ class HomeLayout {
         final nextGroup =
             entries.indexWhere((entry) => entry.isGroup, groupIndex + 1);
         if (nextGroup >= 0) insertAt = nextGroup;
+      }
+      // The map is in different cards on phones and tablets.
+      if (module == HomeModule.academicCalendar) {
+        final campusMap =
+            entries.indexWhere((entry) => entry.module == HomeModule.campusMap);
+        if (campusMap >= 0) insertAt = campusMap + 1;
       }
       entries.insert(insertAt, HomeLayoutEntry.module(module));
     }

@@ -15,12 +15,22 @@ class ImageSaver {
   static Future<void> saveNetworkImage(String url) async {
     final uri = Uri.parse(url);
     final response = await _download(uri);
-    final mimeType = response.mimeType ?? _mimeTypeFromPath(uri.path);
-    final filename = _filenameFor(uri, mimeType);
+    await saveImageBytes(url, response.bytes, mimeType: response.mimeType);
+  }
+
+  static Future<void> saveImageBytes(
+    String url,
+    Uint8List bytes, {
+    String? mimeType,
+  }) async {
+    if (bytes.isEmpty) throw const UserMessageException('图片内容为空');
+    final uri = Uri.parse(url);
+    final type = mimeType ?? _mimeTypeFromPath(uri.path);
+    final filename = _filenameFor(uri, type);
     await _channel.invokeMethod<void>('saveImage', {
-      'bytes': response.bytes,
+      'bytes': bytes,
       'filename': filename,
-      'mimeType': mimeType,
+      'mimeType': type,
     });
   }
 
@@ -53,12 +63,8 @@ class ImageSaver {
     await for (final chunk in response.timeout(HttpTimeout.streamIdle)) {
       builder.add(chunk);
     }
-    final bytes = builder.takeBytes();
-    if (bytes.isEmpty) {
-      throw const UserMessageException('图片内容为空');
-    }
     return _DownloadedImage(
-      bytes: bytes,
+      bytes: builder.takeBytes(),
       mimeType: response.headers.contentType?.mimeType,
     );
   }
