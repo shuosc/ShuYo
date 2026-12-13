@@ -484,15 +484,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester.widget<ListTile>(find.widgetWithText(ListTile, '显示设置')).onTap,
-      isNull,
+      isNotNull,
     );
     await tester.tap(find.text('显示设置'));
     await tester.pumpAndSettle();
     final toggle = tester
         .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '显示绩点'));
     expect(toggle.value, isFalse);
-    expect(toggle.overlayColor?.resolve({WidgetState.pressed}),
-        Colors.transparent);
+    expect(toggle.overlayColor, isNull);
     await tester.tap(find.text('显示绩点'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('完成'));

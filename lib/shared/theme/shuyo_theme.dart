@@ -36,9 +36,9 @@ class ShuYoThemeSpec {
       onSurfaceVariant: transparentBackground ? colors.textSecondary : null,
       primaryContainer: transparentBackground ? colors.accentSoft : null,
       onPrimaryContainer: transparentBackground ? colors.onAccentSoft : null,
-      surfaceContainerLow: transparentBackground ? colors.surfaceAlt : null,
-      surfaceContainer: transparentBackground ? colors.surface : null,
-      surfaceContainerHigh: transparentBackground ? colors.surfaceMuted : null,
+      surfaceContainerLow: colors.surfaceAlt,
+      surfaceContainer: colors.surface,
+      surfaceContainerHigh: colors.surface,
       surfaceContainerHighest: colors.surfaceMuted,
       outline: colors.borderStrong,
       outlineVariant: transparentBackground ? colors.border : null,
@@ -120,8 +120,14 @@ class ShuYoThemeSpec {
         surfaceTintColor: Colors.transparent,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: colors.surface,
+        backgroundColor: colors.brightness == Brightness.light
+            ? Colors.white
+            : colors.surface,
         surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: colors.border),
+        ),
         titleTextStyle: ShuYoTextStyles.sectionTitle(
           color: colors.textPrimary,
         ),

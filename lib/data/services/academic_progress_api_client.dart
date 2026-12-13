@@ -6,19 +6,26 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../core/academic_url_resolver.dart';
+import '../../core/campus_service_route.dart';
 import '../../core/client_user_agent.dart';
 import '../models/academic_progress.dart';
 import 'academic_auth_service.dart';
+import 'academic_network_error.dart';
 import 'academic_progress_parser.dart';
 import 'academic_schedule_api_client.dart';
+import 'campus_route_controller.dart';
 import 'http_timeout.dart';
+import 'webvpn_gateway_service.dart';
 
 class AcademicProgressApiClient {
   AcademicProgressApiClient({
     AcademicAuthService? authService,
     http.Client? httpClient,
+    CampusRouteController? routeController,
   })  : _authService = authService ?? AcademicAuthService(),
-        _httpClient = httpClient ?? IOClient(HttpClient());
+        _httpClient = httpClient ??
+            IOClient(HttpClient()..connectionTimeout = HttpTimeout.connect),
+        _routeController = routeController ?? CampusRouteController.shared;
 
   static const _progressIndexPath =
       '/jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?echarts=1&gnmkdm=N105515&layout=default';
@@ -31,24 +38,50 @@ class AcademicProgressApiClient {
 
   final AcademicAuthService _authService;
   final http.Client _httpClient;
+  final CampusRouteController _routeController;
 
-  Future<AcademicProgress> fetchProgress() async {
-    final indexUri = AcademicUrlResolver.uri(_progressIndexPath);
-    final cookie = await _authService.cookieHeader(targetUri: indexUri);
-    if (cookie == null || cookie.isEmpty) {
-      throw const AcademicAuthException('请先登录上大校园账户');
-    }
-    final indexResponse = await HttpTimeout.request(
-      _httpClient.get(indexUri, headers: _headers(cookie, indexUri)),
-      message: '学业信息请求超时，请稍后重试',
+  Future<AcademicProgress> fetchProgress() {
+    return _routeController.runRead(
+      service: CampusService.academic,
+      isTransportFailure: (error) => error is AcademicNetworkException,
+      isWebVpnAuthError: (error) => error is AcademicWebVpnAuthException,
+      operation: _fetchProgressForTransport,
     );
-    _ensureResponse(indexResponse);
+  }
+
+  Future<AcademicProgress> _fetchProgressForTransport(
+    CampusTransport transport,
+  ) async {
+    final indexUri =
+        AcademicUrlResolver.uri(_progressIndexPath, transport: transport);
+    final resolved = await _authService.resolveCookieHeaderForTransport(
+      targetUri: indexUri,
+      transport: transport,
+    );
+    if (resolved.missingWebVpnToken) {
+      throw const AcademicWebVpnAuthException();
+    }
+    final cookie = resolved.cookieHeader;
+    if (cookie == null || cookie.isEmpty) {
+      throw AcademicAuthException.forTransport(
+        '请先登录校园账户',
+        transport: transport,
+      );
+    }
+    final indexResponse = await runAcademicNetworkRequest(
+      () => _httpClient.get(indexUri, headers: _headers(cookie, indexUri)),
+      transport: transport,
+      webVpnSupported: true,
+      webVpnEnabled: _routeController.webVpnFallbackEnabled,
+      webVpnUnavailable: _routeController.isWebVpnServiceUnavailable(),
+    );
+    _ensureResponse(indexResponse, transport: transport);
     final index = await compute(
       AcademicProgressParser.parseIndex,
       indexResponse.body,
     );
     if (index.studentId.isEmpty) {
-      throw const AcademicApiException('教务系统未返回学号，无法同步学业信息');
+      throw const AcademicApiException('未能获取学号信息，暂时无法同步学业信息');
     }
 
     final nodes = [...index.nodes];
@@ -67,6 +100,7 @@ class AcademicProgressApiClient {
           index: index,
           cookie: cookie,
           referer: indexUri,
+          transport: transport,
         );
         return (indexInNodes, courses);
       }));
@@ -75,7 +109,11 @@ class AcademicProgressApiClient {
       }
     }
     final certificates = nodes.any((node) => node.id == 'zgzsxx')
-        ? await _fetchCertificates(cookie: cookie, referer: indexUri)
+        ? await _fetchCertificates(
+            cookie: cookie,
+            referer: indexUri,
+            transport: transport,
+          )
         : const <AcademicCertificate>[];
     return AcademicProgress(
       studentId: index.studentId,
@@ -93,15 +131,19 @@ class AcademicProgressApiClient {
   Future<List<AcademicCertificate>> _fetchCertificates({
     required String cookie,
     required Uri referer,
+    required CampusTransport transport,
   }) async {
-    final response = await HttpTimeout.request(
-      _httpClient.post(
-        AcademicUrlResolver.uri(_certificatePath),
+    final response = await runAcademicNetworkRequest(
+      () => _httpClient.post(
+        AcademicUrlResolver.uri(_certificatePath, transport: transport),
         headers: _headers(cookie, referer, formRequest: true),
       ),
-      message: '资格证书请求超时，请稍后重试',
+      transport: transport,
+      webVpnSupported: true,
+      webVpnEnabled: _routeController.webVpnFallbackEnabled,
+      webVpnUnavailable: _routeController.isWebVpnServiceUnavailable(),
     );
-    _ensureResponse(response);
+    _ensureResponse(response, transport: transport);
     return AcademicProgressParser.parseCertificates(response.body);
   }
 
@@ -110,9 +152,11 @@ class AcademicProgressApiClient {
     required AcademicProgressIndex index,
     required String cookie,
     required Uri referer,
+    required CampusTransport transport,
   }) async {
     final uri = AcademicUrlResolver.uri(
       node.courseKind == '1' ? _coursePath : _otherCoursePath,
+      transport: transport,
     );
     final body = <String, String>{
       'fromXh_id': '',
@@ -133,15 +177,18 @@ class AcademicProgressApiClient {
         body[key] = index.formValues[key] ?? '';
       }
     }
-    final response = await HttpTimeout.request(
-      _httpClient.post(
+    final response = await runAcademicNetworkRequest(
+      () => _httpClient.post(
         uri,
         headers: _headers(cookie, referer, formRequest: true),
         body: body,
       ),
-      message: '学业课程请求超时，请稍后重试',
+      transport: transport,
+      webVpnSupported: true,
+      webVpnEnabled: _routeController.webVpnFallbackEnabled,
+      webVpnUnavailable: _routeController.isWebVpnServiceUnavailable(),
     );
-    _ensureResponse(response);
+    _ensureResponse(response, transport: transport);
     return AcademicProgressParser.parseCourses(response.body);
   }
 
@@ -163,22 +210,44 @@ class AcademicProgressApiClient {
         },
       };
 
-  void _ensureResponse(http.Response response) {
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      throw AcademicAuthException('教务登录已失效', response.statusCode);
+  void _ensureResponse(
+    http.Response response, {
+    required CampusTransport transport,
+  }) {
+    final finalUri = response.request?.url;
+    if (transport == CampusTransport.webVpn &&
+        finalUri != null &&
+        WebVpnGatewayService.isPortalUri(finalUri)) {
+      throw AcademicWebVpnAuthException(
+        'WebVPN 登录已失效，请在账号管理中恢复后重试',
+        response.statusCode,
+      );
+    }
+    if (response.statusCode == 401 ||
+        response.statusCode == 403 ||
+        response.statusCode == 901) {
+      throw AcademicAuthException.forTransport(
+        '教务登录已失效',
+        statusCode: response.statusCode,
+        transport: transport,
+      );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AcademicApiException(
-        '教务系统请求失败',
+        '教务系统请求失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }
     final lower = response.body.toLowerCase();
     if (lower.contains('/oauth2/login') ||
         lower.contains('newsso.shu.edu.cn') ||
+        lower.contains('newsso-shu-edu-cn') ||
         lower.contains('jwglxt/xtgl/login_slogin') ||
         lower.contains('name="yhm"')) {
-      throw const AcademicAuthException('教务登录已失效，请重新登录');
+      throw AcademicAuthException.forTransport(
+        '教务登录已失效，请重新登录',
+        transport: transport,
+      );
     }
   }
 }

@@ -186,7 +186,7 @@ extension AcademicScheduleCollection on AcademicScheduleRepository {
     final term = schedule.term;
     final owner = await _dataOwner();
     if ((_isGraduate || owner != null) && owner != term.studentId) {
-      throw const AcademicApiException('教务返回的课表与当前账号不匹配');
+      throw const AcademicApiException('获取的课表与当前账户不匹配');
     }
     final key = academicTermKey(term.yearCode, term.termCode);
     final empty = schedule.sessions.isEmpty && schedule.untimedCourses.isEmpty;
@@ -230,7 +230,7 @@ extension AcademicScheduleCollection on AcademicScheduleRepository {
       await _mirrorPrimary((await _collection.load(term.studentId, key))!);
     }
     if (conflict) {
-      throw const AcademicApiException('同步期间产生了新的本地修改，已保留本地版本，请再次确认更新');
+      throw const AcademicApiException('同步期间产生了新的本地修改，已保留当前课表，请重新确认更新');
     }
   }
 
@@ -248,7 +248,7 @@ extension AcademicScheduleCollection on AcademicScheduleRepository {
     final schedule = await _fetchTerm(_queryFor(record), studentId: studentId);
     await _checkAccount(studentId, generation);
     if (schedule.term.studentId != studentId) {
-      throw const AcademicApiException('教务返回的课表与当前账号不匹配');
+      throw const AcademicApiException('获取的课表与当前账户不匹配');
     }
     final empty = schedule.sessions.isEmpty && schedule.untimedCourses.isEmpty;
     await _acceptRemote(schedule,
@@ -327,7 +327,7 @@ extension AcademicScheduleCollection on AcademicScheduleRepository {
       return base.copyWith(
         availability: ScheduleAvailability.failed,
         checkedAt: now,
-        lastError: error is AcademicApiException ? error.message : '请求失败，请稍后重试',
+        lastError: UserErrorMessage.format(error, fallback: '请求失败，请稍后重试'),
       );
     });
   }
@@ -509,6 +509,7 @@ extension AcademicScheduleCollection on AcademicScheduleRepository {
           if (record.hasSavedSchedule) record.key,
       };
       var consecutiveFailures = 0;
+      AcademicNetworkException? lastNetworkError;
       for (final query in terms) {
         await _checkAccount(studentId, generation);
         final previous = await _collection.load(studentId, query.key);
@@ -532,12 +533,14 @@ extension AcademicScheduleCollection on AcademicScheduleRepository {
             await _checkAccount(studentId, generation);
             await _acceptRemote(schedule);
             consecutiveFailures = 0;
+            lastNetworkError = null;
           } on AcademicAuthException {
             rethrow;
           } on Object catch (error) {
             await _checkAccount(studentId, generation);
             failures++;
             consecutiveFailures++;
+            lastNetworkError = error is AcademicNetworkException ? error : null;
             await _recordDiscoveryFailure(studentId, query, error, now);
           }
         }
@@ -561,12 +564,23 @@ extension AcademicScheduleCollection on AcademicScheduleRepository {
         await _collection.setMetadata(
             studentId, 'discoveryCompleted', now.toIso8601String());
       }
+      final pausedMessage = consecutiveFailures >= 3
+          ? lastNetworkError != null
+              ? AcademicNetworkException.pausedDiscoveryMessageFor(
+                  lastNetworkError,
+                  webVpnEnabled:
+                      CampusRouteController.shared.webVpnFallbackEnabled,
+                  webVpnUnavailable:
+                      CampusRouteController.shared.isWebVpnServiceUnavailable(),
+                )
+              : '连续多个学期请求失败，查找已暂停，请稍后重试'
+          : null;
       discoveryState.value = ScheduleDiscoveryState(
         checked: checked,
         total: total,
         saved: updatedRecords.where((record) => record.hasSavedSchedule).length,
         failed: failures,
-        message: consecutiveFailures >= 3 ? '连续多个学期请求失败，查找已暂停，可稍后重试' : null,
+        message: pausedMessage,
       );
     } on AcademicAuthException {
       discoveryState.value = ScheduleDiscoveryState(
@@ -582,7 +596,7 @@ extension AcademicScheduleCollection on AcademicScheduleRepository {
         checked: checked,
         total: total,
         failed: failures,
-        message: error is AcademicApiException ? error.message : '查找课表失败，可稍后重试',
+        message: UserErrorMessage.format(error, fallback: '查找课表失败，请稍后重试'),
       );
     }
   }

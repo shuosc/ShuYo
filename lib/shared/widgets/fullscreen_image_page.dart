@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/services/image_saver.dart';
+import '../user_error_message.dart';
+import '../layout/adaptive_presentation.dart';
 
 typedef ImageBytesLoader = Future<Uint8List> Function(
   String url, {
@@ -148,18 +150,19 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
     }
     const sheetBackground = Color(0xFF111111);
     const actionForeground = Color(0xFFF2F2F2);
-    final action = await showModalBottomSheet<_ImageAction>(
+    final action = await showShuYoActionSheet<_ImageAction>(
       context: context,
       backgroundColor: sheetBackground,
-      showDragHandle: false,
       builder: (context) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+        final isForm = ShuYoSheetPresentation.isFormSheetOf(context);
+        return ShuYoSheetSurface(
+          backgroundColor: Colors.transparent,
+          topPadding: isForm ? 12 : 4,
+          bottomPadding: 14,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!isForm)
                 Container(
                   width: 36,
                   height: 4,
@@ -169,27 +172,26 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
+              ListTile(
+                iconColor: actionForeground,
+                textColor: actionForeground,
+                leading: const Icon(Icons.download_outlined),
+                title: Text(urls.length > 1 ? '保存当前图片' : '保存图片'),
+                onTap: () {
+                  Navigator.of(context).pop(_ImageAction.saveCurrent);
+                },
+              ),
+              if (urls.length > 1)
                 ListTile(
                   iconColor: actionForeground,
                   textColor: actionForeground,
-                  leading: const Icon(Icons.download_outlined),
-                  title: Text(urls.length > 1 ? '保存当前图片' : '保存图片'),
+                  leading: const Icon(Icons.collections_outlined),
+                  title: Text('保存全部图片（${urls.length}）'),
                   onTap: () {
-                    Navigator.of(context).pop(_ImageAction.saveCurrent);
+                    Navigator.of(context).pop(_ImageAction.saveAll);
                   },
                 ),
-                if (urls.length > 1)
-                  ListTile(
-                    iconColor: actionForeground,
-                    textColor: actionForeground,
-                    leading: const Icon(Icons.collections_outlined),
-                    title: Text('保存全部图片 (${urls.length})'),
-                    onTap: () {
-                      Navigator.of(context).pop(_ImageAction.saveAll);
-                    },
-                  ),
-              ],
-            ),
+            ],
           ),
         );
       },
@@ -206,7 +208,7 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('正在保存图片...')));
+      ..showSnackBar(const SnackBar(content: Text('正在保存图片…')));
     try {
       await _save(url);
       if (!mounted) {
@@ -221,7 +223,11 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
       }
       messenger
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('保存失败：$error')));
+        ..showSnackBar(SnackBar(
+          content: Text(
+            UserErrorMessage.format(error, fallback: '图片保存失败，请稍后重试'),
+          ),
+        ));
     }
   }
 
@@ -229,7 +235,7 @@ class _FullscreenImagePageState extends State<FullscreenImagePage> {
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('正在保存 ${urls.length} 张图片...')));
+      ..showSnackBar(SnackBar(content: Text('正在保存 ${urls.length} 张图片…')));
     var saved = 0;
     for (final url in urls) {
       try {

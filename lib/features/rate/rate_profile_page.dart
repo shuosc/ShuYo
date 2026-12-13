@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/course_review.dart';
 import '../../data/repositories/course_review_repository.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -71,7 +72,7 @@ class _RateProfilePageState extends State<RateProfilePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除这条评价？'),
+        title: const Text('删除这条评价'),
         content: Text(
             '「${item.unit.course.name} · ${item.unit.teacher.name}」的评价会被删除，统计会同步更新。删除后可以重新评价。'),
         actions: [
@@ -98,30 +99,36 @@ class _RateProfilePageState extends State<RateProfilePage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
+    final hPad = regular ? 24.0 : 16.0;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(title: const Text('个人中心')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            RateCard(
-              padding: EdgeInsets.zero,
-              onTap: () => openRateFeedbackList(context, _repo),
-              child: ListTile(
-                leading: const Icon(Icons.flag_outlined),
-                title: const Text('课评反馈'),
-                subtitle: Text(
-                    _repo.isDemo ? '演示模式暂不支持课评反馈' : '课程或教师信息有误、找不到课程、功能建议',
-                    style: ShuYoTextStyles.meta(color: colors.textTertiary)),
-                trailing: const Icon(Icons.chevron_right),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
+            children: [
+              RateCard(
+                padding: EdgeInsets.zero,
+                onTap: () => openRateFeedbackList(context, _repo),
+                child: ListTile(
+                  leading: const Icon(Icons.flag_outlined),
+                  title: const Text('课评反馈'),
+                  subtitle: Text(
+                      _repo.isDemo ? '演示模式暂不支持课评反馈' : '课程或教师信息有误、找不到课程、功能建议',
+                      style: ShuYoTextStyles.meta(color: colors.textTertiary)),
+                  trailing: const Icon(Icons.chevron_right),
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-            const RateSectionTitle(title: '我的评价'),
-            ..._reviewSection(colors),
-          ],
+              const SizedBox(height: 20),
+              const RateSectionTitle(title: '我的评价'),
+              ..._reviewSection(colors),
+            ],
+          ),
         ),
       ),
     );
@@ -133,7 +140,7 @@ class _RateProfilePageState extends State<RateProfilePage> {
         EmptyState(
           icon: Icons.verified_user_outlined,
           title: '尚未完成身份认证',
-          message: '认证后可以查看和管理你发布的评价。',
+          message: '认证后可以查看和管理你发布的评价',
           action: FilledButton(onPressed: _verify, child: const Text('去认证')),
         ),
       ];
@@ -152,14 +159,14 @@ class _RateProfilePageState extends State<RateProfilePage> {
       if (reviews.blocked)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          child: Text('该账户暂无法发布评价，如有疑问请通过课评反馈联系我们。',
+          child: Text('该账户暂无法发布评价，如有疑问请通过课评反馈联系我们',
               style: ShuYoTextStyles.meta(color: colors.danger)),
         ),
       if (reviews.reviews.isEmpty)
         const EmptyState(
           icon: Icons.rate_review_outlined,
           title: '还没有评价',
-          message: '在课程详情页点击「发布评价」即可评价。',
+          message: '在课程详情页点击「发布评价」即可评价',
         )
       else
         RateListCard(children: [

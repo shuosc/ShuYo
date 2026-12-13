@@ -425,6 +425,148 @@ void main() {
     expect(service.isVerified, isTrue);
     service.dispose();
   });
+
+  test(
+      'undergraduate verification prefers stored eportal token without touching jwxt',
+      () async {
+    final secure = _MemorySecureStore();
+    await secure.write(
+      SecureAppStore.campusCardSessionKey,
+      jsonEncode({
+        'access_token': 'eportal-token-fixture-999999',
+        'studentId': '25120281',
+      }),
+    );
+    final school = _SchoolAuth();
+    final accounts = AcademicAccountStore();
+    await accounts.saveStudentId('25120281');
+
+    final service = StudentIdentityService(
+      secureStore: secure,
+      accountStore: accounts,
+      academicAuthService: school,
+      httpClient: MockClient((request) async {
+        expect(request.url.path, '/api/v1/student/sessions');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['schoolSession'], {
+          'source': 'eportal',
+          'token': 'eportal-token-fixture-999999',
+        });
+        expect(body['expectedStudentId'], '25120281');
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'token': 'a' * 43,
+              'maskedStudentId': '25****81',
+              'expiresAt': '2099-01-01T00:00:00Z',
+            },
+          }),
+          201,
+        );
+      }),
+    );
+    addTearDown(service.dispose);
+    await service.grantConsent();
+    final session = await service.bindCurrentStudent(manual: true);
+    expect(session.studentId, '25120281');
+    expect(session.maskedStudentId, '25****81');
+    expect(school.reads, 0);
+  });
+
+  test('refreshes an expired stored eportal token once before failing enrollment',
+      () async {
+    final secure = _MemorySecureStore();
+    await secure.write(
+      SecureAppStore.campusCardSessionKey,
+      jsonEncode({
+        'access_token': 'stale-eportal-token-000000',
+        'studentId': '25120281',
+      }),
+    );
+    final accounts = AcademicAccountStore();
+    await accounts.saveStudentId('25120281');
+    final seenTokens = <String>[];
+    var refreshes = 0;
+
+    final service = StudentIdentityService(
+      secureStore: secure,
+      accountStore: accounts,
+      academicAuthService: _SchoolAuth(),
+      eportalTokenRefresher: (expectedId) async {
+        expect(expectedId, '25120281');
+        refreshes++;
+        return 'fresh-eportal-token-111111';
+      },
+      httpClient: MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final token =
+            (body['schoolSession'] as Map<String, dynamic>)['token'] as String;
+        seenTokens.add(token);
+        if (token == 'stale-eportal-token-000000') {
+          return http.Response(
+            jsonEncode({
+              'success': false,
+              'code': 'session_expired',
+              'error': '学校会话已过期，请重新登录校园账户。',
+            }),
+            401,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'token': 'a' * 43,
+              'maskedStudentId': '25****81',
+              'expiresAt': '2099-01-01T00:00:00Z',
+            },
+          }),
+          201,
+        );
+      }),
+    );
+    addTearDown(service.dispose);
+    await service.grantConsent();
+    final session = await service.bindCurrentStudent(manual: true);
+    expect(session.studentId, '25120281');
+    expect(refreshes, 1);
+    expect(
+      seenTokens,
+      ['stale-eportal-token-000000', 'fresh-eportal-token-111111'],
+    );
+  });
+
+  test('data deletion supports eportal token verification', () async {
+    final service = StudentIdentityService(
+      secureStore: _MemorySecureStore(),
+      httpClient: MockClient((request) async {
+        expect(request.url.path, '/api/v1/student/data-deletion/verify');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['schoolSession'], {
+          'source': 'eportal',
+          'token': 'one-time-eportal-token-555555',
+        });
+        expect(body['expectedStudentId'], '25120281');
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'token': 'b' * 43,
+              'maskedStudentId': '25****81',
+              'expiresAt': '2099-01-01T00:00:00Z',
+            },
+          }),
+          200,
+        );
+      }),
+    );
+    addTearDown(service.dispose);
+    final grant = await service.beginDataDeletion(
+      system: CampusSystem.undergraduate,
+      eportalToken: 'one-time-eportal-token-555555',
+      expectedStudentId: '25120281',
+    );
+    expect(grant.maskedStudentId, '25****81');
+  });
 }
 
 http.Response _issuedSession() => http.Response(

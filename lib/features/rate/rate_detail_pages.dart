@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/course_review.dart';
 import '../../data/repositories/course_review_repository.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import 'rate_navigation.dart';
@@ -35,68 +36,74 @@ class _RateCoursePageState extends State<RateCoursePage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
+    final hPad = regular ? 24.0 : 16.0;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(title: const Text('课程')),
-      body: FutureBuilder<RateCourseDetail>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-                child: CircularProgressIndicator(strokeWidth: 3));
-          }
-          if (snapshot.hasError) {
-            return RateLoadError(
-                error: snapshot.error,
-                onRetry: () => setState(() => _future = _load()));
-          }
-          final detail = snapshot.data!;
-          final mine = widget.highlightedUnitIds.toSet();
-          final units = [
-            ...detail.units.where((unit) => mine.contains(unit.id)),
-            ...detail.units.where((unit) => !mine.contains(unit.id)),
-          ];
-          return RefreshIndicator(
-            onRefresh: () async {
-              final next = _load();
-              setState(() => _future = next);
-              await next;
-            },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-              children: [
-                Text(detail.course.name,
-                    style: ShuYoTextStyles.title(
-                        color: colors.textPrimary,
-                        size: 17,
-                        weight: FontWeight.w500)),
-                const SizedBox(height: 4),
-                Text(detail.course.metaText,
-                    style: ShuYoTextStyles.meta(color: colors.textTertiary)),
-                const SizedBox(height: 16),
-                RateSectionTitle(title: '授课教师（${units.length}）'),
-                RateListCard(children: [
-                  for (final unit in units)
-                    RateListTile(
-                      title: unit.teacher.displayName,
-                      subtitle: unit.teacher.title,
-                      badge: mine.contains(unit.id) ? '你的老师' : null,
-                      average: unit.average,
-                      count: unit.reviewCount,
-                      onTap: () =>
-                          openRateUnit(context, widget.repository, unit.id),
-                    ),
-                ]),
-                const SizedBox(height: 12),
-                RateFeedbackLink(
-                  onTap: () => openRateFeedbackComposer(
-                      context, widget.repository,
-                      course: detail.course),
-                ),
-              ],
-            ),
-          );
-        },
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<RateCourseDetail>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3));
+            }
+            if (snapshot.hasError) {
+              return RateLoadError(
+                  error: snapshot.error,
+                  onRetry: () => setState(() => _future = _load()));
+            }
+            final detail = snapshot.data!;
+            final mine = widget.highlightedUnitIds.toSet();
+            final units = [
+              ...detail.units.where((unit) => mine.contains(unit.id)),
+              ...detail.units.where((unit) => !mine.contains(unit.id)),
+            ];
+            return RefreshIndicator(
+              onRefresh: () async {
+                final next = _load();
+                setState(() => _future = next);
+                await next;
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
+                children: [
+                  Text(detail.course.name,
+                      style: ShuYoTextStyles.title(
+                          color: colors.textPrimary,
+                          size: 17,
+                          weight: FontWeight.w500)),
+                  const SizedBox(height: 4),
+                  Text(detail.course.metaText,
+                      style: ShuYoTextStyles.meta(color: colors.textTertiary)),
+                  const SizedBox(height: 16),
+                  RateSectionTitle(title: '授课教师（${units.length}）'),
+                  RateListCard(children: [
+                    for (final unit in units)
+                      RateListTile(
+                        title: unit.teacher.displayName,
+                        subtitle: unit.teacher.title,
+                        badge: mine.contains(unit.id) ? '你的老师' : null,
+                        average: unit.average,
+                        count: unit.reviewCount,
+                        onTap: () =>
+                            openRateUnit(context, widget.repository, unit.id),
+                      ),
+                  ]),
+                  const SizedBox(height: 12),
+                  RateFeedbackLink(
+                    onTap: () => openRateFeedbackComposer(
+                        context, widget.repository,
+                        course: detail.course),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -125,52 +132,58 @@ class _RateTeacherPageState extends State<RateTeacherPage> {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
+    final hPad = regular ? 24.0 : 16.0;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(title: const Text('教师')),
-      body: FutureBuilder<RateTeacherDetail>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-                child: CircularProgressIndicator(strokeWidth: 3));
-          }
-          if (snapshot.hasError) {
-            return RateLoadError(
-                error: snapshot.error,
-                onRetry: () => setState(() => _future = _load()));
-          }
-          final detail = snapshot.data!;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              Text(detail.teacher.name,
-                  style: ShuYoTextStyles.title(
-                      color: colors.textPrimary,
-                      size: 20,
-                      weight: FontWeight.w500)),
-              const SizedBox(height: 4),
-              Text(
-                [detail.teacher.college, detail.teacher.title]
-                    .where((part) => part.isNotEmpty)
-                    .join(' · '),
-                style: ShuYoTextStyles.meta(color: colors.textTertiary),
-              ),
-              const SizedBox(height: 16),
-              RateSectionTitle(title: '所授课程（${detail.units.length}）'),
-              RateListCard(children: [
-                for (final unit in detail.units)
-                  RateListTile(
-                    title: unit.course.name,
-                    subtitle: unit.course.metaText,
-                    average: unit.average,
-                    count: unit.reviewCount,
-                    onTap: () =>
-                        openRateUnit(context, widget.repository, unit.id),
-                  ),
-              ]),
-            ],
-          );
-        },
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<RateTeacherDetail>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3));
+            }
+            if (snapshot.hasError) {
+              return RateLoadError(
+                  error: snapshot.error,
+                  onRetry: () => setState(() => _future = _load()));
+            }
+            final detail = snapshot.data!;
+            return ListView(
+              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24 + bottomInset),
+              children: [
+                Text(detail.teacher.name,
+                    style: ShuYoTextStyles.title(
+                        color: colors.textPrimary,
+                        size: 20,
+                        weight: FontWeight.w500)),
+                const SizedBox(height: 4),
+                Text(
+                  [detail.teacher.college, detail.teacher.title]
+                      .where((part) => part.isNotEmpty)
+                      .join(' · '),
+                  style: ShuYoTextStyles.meta(color: colors.textTertiary),
+                ),
+                const SizedBox(height: 16),
+                RateSectionTitle(title: '所授课程（${detail.units.length}）'),
+                RateListCard(children: [
+                  for (final unit in detail.units)
+                    RateListTile(
+                      title: unit.course.name,
+                      subtitle: unit.course.metaText,
+                      average: unit.average,
+                      count: unit.reviewCount,
+                      onTap: () =>
+                          openRateUnit(context, widget.repository, unit.id),
+                    ),
+                ]),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -237,50 +250,173 @@ class _RateUnitPageState extends State<RateUnitPage> {
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
+    final regular = usesExpandedLayout(context);
+    final stats = detail != null && detail.unit.reviewCount > 0
+        ? [
+            for (final stat in detail.stats)
+              if (stat.key != RateQuestion.overallKey) stat,
+          ]
+        : const <RateQuestionStat>[];
+    final isWide =
+        regular && MediaQuery.sizeOf(context).width >= 900 && stats.isNotEmpty;
     return Scaffold(
       appBar: AppBar(title: const Text('课程评价')),
       body: detail == null
           ? (_error != null
               ? RateLoadError(error: _error, onRetry: _load)
               : const Center(child: CircularProgressIndicator(strokeWidth: 3)))
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-                  _UnitHeader(
-                    unit: detail.unit,
-                    onOpenCourse: () =>
-                        openRateCourse(context, _repo, detail.unit.course.id),
-                    onOpenTeacher: () =>
-                        openRateTeacher(context, _repo, detail.unit.teacher.id),
-                  ),
-                  if (detail.unit.reviewCount > 0)
-                    for (final stat in detail.stats)
-                      if (stat.key != RateQuestion.overallKey) ...[
-                        const SizedBox(height: 12),
-                        _QuestionStatCard(stat: stat),
-                      ],
-                  const SizedBox(height: 12),
-                  RateFeedbackLink(
-                    onTap: () => openRateFeedbackComposer(context, _repo,
-                        unit: detail.unit),
-                  ),
-                ],
-              ),
-            ),
-      bottomNavigationBar: detail == null
+          : isWide
+              ? _wideBody(detail, stats)
+              : _singleColumnBody(detail, regular: regular),
+      bottomNavigationBar: detail == null || isWide
           ? null
           : SafeArea(
+              top: false,
               minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: FilledButton(
-                onPressed: _loading ? null : _publish,
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48)),
-                child: Text(_mine == null ? '发布评价' : '修改我的评价'),
+              child: ShuYoReadablePane(
+                maxWidth: ShuYoLayout.contentMaxWidth,
+                shrinkWrapHeight: true,
+                child: FilledButton(
+                  onPressed: _loading ? null : _publish,
+                  style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48)),
+                  child: Text(_mine == null ? '发布评价' : '修改我的评价'),
+                ),
               ),
             ),
+    );
+  }
+
+  Widget _singleColumnBody(RateUnitDetail detail, {required bool regular}) {
+    return ShuYoReadablePane(
+      maxWidth: ShuYoLayout.contentMaxWidth,
+      child: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            _UnitHeader(
+              unit: detail.unit,
+              onOpenCourse: () =>
+                  openRateCourse(context, _repo, detail.unit.course.id),
+              onOpenTeacher: () =>
+                  openRateTeacher(context, _repo, detail.unit.teacher.id),
+            ),
+            if (detail.unit.reviewCount > 0)
+              for (final stat in detail.stats)
+                if (stat.key != RateQuestion.overallKey) ...[
+                  const SizedBox(height: 12),
+                  _QuestionStatCard(stat: stat),
+                ],
+            const SizedBox(height: 12),
+            RateFeedbackLink(
+              onTap: () =>
+                  openRateFeedbackComposer(context, _repo, unit: detail.unit),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _wideBody(RateUnitDetail detail, List<RateQuestionStat> stats) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final leftStats = <RateQuestionStat>[];
+    final rightStats = <RateQuestionStat>[];
+    var leftWeight = 0;
+    var rightWeight = 0;
+    for (final stat in stats) {
+      final weight = stat.options.isEmpty ? 2 : stat.options.length + 2;
+      if (leftWeight <= rightWeight) {
+        leftStats.add(stat);
+        leftWeight += weight;
+      } else {
+        rightStats.add(stat);
+        rightWeight += weight;
+      }
+    }
+    return ShuYoReadablePane(
+      maxWidth: ShuYoLayout.canvasMaxWidth,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 320,
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(bottom: 24 + bottomInset),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _UnitHeader(
+                      unit: detail.unit,
+                      onOpenCourse: () =>
+                          openRateCourse(context, _repo, detail.unit.course.id),
+                      onOpenTeacher: () => openRateTeacher(
+                          context, _repo, detail.unit.teacher.id),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _loading ? null : _publish,
+                      style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48)),
+                      child: Text(_mine == null ? '发布评价' : '修改我的评价'),
+                    ),
+                    const SizedBox(height: 8),
+                    RateFeedbackLink(
+                      onTap: () => openRateFeedbackComposer(context, _repo,
+                          unit: detail.unit),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 24),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.only(bottom: 24 + bottomInset),
+                  children: [
+                    if (stats.length == 1)
+                      _QuestionStatCard(stat: stats.single)
+                    else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < leftStats.length; i++) ...[
+                                  if (i > 0) const SizedBox(height: 12),
+                                  _QuestionStatCard(stat: leftStats[i]),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < rightStats.length; i++) ...[
+                                  if (i > 0) const SizedBox(height: 12),
+                                  _QuestionStatCard(stat: rightStats[i]),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -55,7 +55,9 @@ class AcademicAccountStore {
     final key = _key(studentIdKey, system);
     if (preferences.getString(key)?.trim() != normalized) {
       final secure = SecureAppStore(preferencesLoader: _preferencesLoader);
-      await secure.delete(SecureAppStore.campusCardSessionKey);
+      if (!await _campusCardSessionMatchesStudent(secure, normalized)) {
+        await secure.delete(SecureAppStore.campusCardSessionKey);
+      }
       if (await loadDataStudentId(system: system) != normalized) {
         await secure.delete(SecureAppStore.campusCardBalanceKey);
         await secure.delete(SecureAppStore.campusCardSnapshotKey);
@@ -68,6 +70,25 @@ class AcademicAccountStore {
       if (system == CampusSystem.undergraduate)
         preferences.remove(legacySessionExpiredKey),
     ]);
+  }
+
+  Future<bool> _campusCardSessionMatchesStudent(
+    SecureAppStore secure,
+    String studentId,
+  ) async {
+    try {
+      final raw = await secure.read(SecureAppStore.campusCardSessionKey);
+      if (raw == null || raw.isEmpty) return false;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return false;
+      final token = decoded['access_token']?.toString().trim() ?? '';
+      final savedId = decoded['studentId']?.toString().trim() ?? '';
+      return token.isNotEmpty &&
+          savedId.isNotEmpty &&
+          savedId.toLowerCase() == studentId.toLowerCase();
+    } on Object {
+      return false;
+    }
   }
 
   Future<String?> loadDataStudentId({CampusSystem? system}) async {

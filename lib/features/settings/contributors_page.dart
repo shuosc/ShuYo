@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/models/github_contributor.dart';
 import '../../data/services/github_contributors_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/widgets/empty_state.dart';
@@ -61,9 +62,12 @@ class _ContributorsPageState extends State<ContributorsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('贡献者')),
-      body: _loading && _contributors == null
-          ? const Center(child: CircularProgressIndicator())
-          : _buildContent(context),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: _loading && _contributors == null
+            ? const Center(child: CircularProgressIndicator())
+            : _buildContent(context),
+      ),
     );
   }
 
@@ -93,10 +97,14 @@ class _ContributorsPageState extends State<ContributorsPage> {
         ),
       );
     }
+    final bottomInset = usesExpandedLayout(context)
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      padding: EdgeInsets.fromLTRB(0, 8, 0, 32 + bottomInset),
       itemCount: contributors.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+      separatorBuilder: (_, __) =>
+          const Divider(height: 1, indent: 20, endIndent: 20),
       itemBuilder: (context, index) => _ContributorRow(
         contributor: contributors[index],
         onTap: () => _openProfile(contributors[index]),
@@ -153,9 +161,8 @@ class _ContributorRow extends StatelessWidget {
     );
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [

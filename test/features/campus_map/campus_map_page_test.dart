@@ -832,6 +832,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('高德地图'), findsNothing);
-    expect(find.text('未检测到已安装的地图应用'), findsOneWidget);
+    expect(find.text('未找到可用的地图应用'), findsOneWidget);
   });
 }

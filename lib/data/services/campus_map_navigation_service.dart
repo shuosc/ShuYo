@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/user_facing_exception.dart';
 import '../models/campus_map.dart';
 
 enum CampusMapNavigationProvider {
@@ -15,10 +16,14 @@ enum CampusMapNavigationProvider {
   final String label;
 }
 
-class CampusMapNavigationException implements Exception {
+class CampusMapNavigationException implements UserFacingException {
   const CampusMapNavigationException(this.message);
 
+  @override
   final String message;
+
+  @override
+  String toString() => message;
 }
 
 class CampusMapNavigationService {

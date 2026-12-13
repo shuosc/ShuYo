@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/course_review.dart';
 import '../../data/repositories/course_review_repository.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/widgets/empty_state.dart';
@@ -88,33 +89,37 @@ class _RateSearchPageState extends State<RateSearchPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('搜索课程')),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: RateSearchField(
-              controller: _controller,
-              autofocus: widget.initialQuery.isEmpty,
-              onChanged: _onChanged,
-              onSubmitted: (value) {
-                _debounce?.cancel();
-                unawaited(_search(value));
-              },
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: RateSearchField(
+                controller: _controller,
+                autofocus: widget.initialQuery.isEmpty,
+                onChanged: _onChanged,
+                onSubmitted: (value) {
+                  _debounce?.cancel();
+                  unawaited(_search(value));
+                },
+              ),
             ),
-          ),
-          SizedBox(
-            height: 2,
-            child:
-                _loading ? const LinearProgressIndicator(minHeight: 2) : null,
-          ),
-          Expanded(child: _results()),
-        ],
+            SizedBox(
+              height: 2,
+              child:
+                  _loading ? const LinearProgressIndicator(minHeight: 2) : null,
+            ),
+            Expanded(child: _results()),
+          ],
+        ),
       ),
     );
   }
 
   Widget _results() {
     final colors = context.shuyoColors;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     if (_error != null) {
       return RateLoadError(
           error: _error, onRetry: () => _search(_controller.text));
@@ -123,7 +128,7 @@ class _RateSearchPageState extends State<RateSearchPage> {
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
-          '可以输入课程名、教师名或课程号，用空格组合多个条件，例如「高等数学 王」。',
+          '可以输入课程名、教师名或课程号，用空格组合多个条件，例如「高等数学 王」',
           style: ShuYoTextStyles.bodyCompact(color: colors.textTertiary),
         ),
       );
@@ -132,7 +137,7 @@ class _RateSearchPageState extends State<RateSearchPage> {
       return EmptyState(
         icon: Icons.search_off,
         title: '没有找到相关课程',
-        message: '换个关键词试试，或者告诉我们缺少了什么。',
+        message: '换个关键词试试，或者告诉我们缺少了什么',
         action: TextButton(
           onPressed: () => openRateFeedbackComposer(context, _repo),
           child: const Text('反馈缺失的课程'),
@@ -141,7 +146,7 @@ class _RateSearchPageState extends State<RateSearchPage> {
     }
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottomInset),
       children: [
         if (_result.units.isNotEmpty) ...[
           const RateSectionTitle(title: '课程与教师'),

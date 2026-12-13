@@ -4,10 +4,12 @@ import '../../data/models/client_backend.dart';
 import '../../data/repositories/client_backend_repository.dart';
 import '../../data/services/student_identity_service.dart';
 import '../../shared/compact_number.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/time_format.dart';
+import '../../shared/user_error_message.dart';
 import '../../shared/widgets/empty_state.dart';
 import 'student_identity_page.dart';
 
@@ -59,66 +61,75 @@ class _ClientFeedbackPageState extends State<ClientFeedbackPage> {
           ),
         ],
       ),
-      body: FutureBuilder<List<ClientFeedbackTicket>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-                child: CircularProgressIndicator(strokeWidth: 3));
-          }
-          if (snapshot.hasError) {
-            return EmptyState(
-              icon: Icons.feedback_outlined,
-              title: '加载失败',
-              message: snapshot.error.toString(),
-              action: TextButton.icon(
-                onPressed: () => _refresh(force: true),
-                icon: const Icon(Icons.refresh),
-                label: const Text('重试'),
-              ),
-            );
-          }
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<List<ClientFeedbackTicket>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3));
+            }
+            if (snapshot.hasError) {
+              return EmptyState(
+                icon: Icons.feedback_outlined,
+                title: '加载失败',
+                message: UserErrorMessage.format(
+                  snapshot.error!,
+                  fallback: '加载失败，请稍后重试',
+                ),
+                action: TextButton.icon(
+                  onPressed: () => _refresh(force: true),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('重试'),
+                ),
+              );
+            }
 
-          final tickets = snapshot.data ?? const <ClientFeedbackTicket>[];
-          final colors = context.shuyoColors;
-          return RefreshIndicator(
-            onRefresh: () => _refresh(force: true),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              children: [
-                _ComposerCard(
-                  formKey: _formKey,
-                  titleController: _titleController,
-                  contentController: _contentController,
-                  contactController: _contactController,
-                  submitting: _submitting,
-                  onSubmit: () => _submit(),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  '我的反馈',
-                  style: ShuYoTextStyles.sectionTitle(
-                    color: colors.textPrimary,
+            final tickets = snapshot.data ?? const <ClientFeedbackTicket>[];
+            final colors = context.shuyoColors;
+            final bottomInset = usesExpandedLayout(context)
+                ? MediaQuery.paddingOf(context).bottom
+                : 0.0;
+            return RefreshIndicator(
+              onRefresh: () => _refresh(force: true),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottomInset),
+                children: [
+                  _ComposerCard(
+                    formKey: _formKey,
+                    titleController: _titleController,
+                    contentController: _contentController,
+                    contactController: _contactController,
+                    submitting: _submitting,
+                    onSubmit: () => _submit(),
                   ),
-                ),
-                const SizedBox(height: 10),
-                if (tickets.isEmpty)
-                  const _EmptyTicketState()
-                else
-                  ...tickets.map(
-                    (ticket) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _TicketTile(
-                        ticket: ticket,
-                        onTap: () => _openDetail(ticket),
-                      ),
+                  const SizedBox(height: 18),
+                  Text(
+                    '我的反馈',
+                    style: ShuYoTextStyles.sectionTitle(
+                      color: colors.textPrimary,
                     ),
                   ),
-              ],
-            ),
-          );
-        },
+                  const SizedBox(height: 10),
+                  if (tickets.isEmpty)
+                    const _EmptyTicketState()
+                  else
+                    ...tickets.map(
+                      (ticket) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _TicketTile(
+                          ticket: ticket,
+                          onTap: () => _openDetail(ticket),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -150,7 +161,10 @@ class _ClientFeedbackPageState extends State<ClientFeedbackPage> {
       });
     } on Object catch (error) {
       if (mounted) {
-        _showSnack(context, '刷新失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '刷新失败，请稍后重试'),
+        );
       }
     }
   }
@@ -182,14 +196,17 @@ class _ClientFeedbackPageState extends State<ClientFeedbackPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('提交前请先完成身份验证'),
-            action: SnackBarAction(label: '去验证', onPressed: _openIdentity),
+            content: const Text('提交前请先完成身份认证'),
+            action: SnackBarAction(label: '去认证', onPressed: _openIdentity),
           ),
         );
       }
     } on Object catch (error) {
       if (mounted) {
-        _showSnack(context, '提交失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '提交失败，请稍后重试'),
+        );
       }
     } finally {
       if (mounted) {
@@ -258,124 +275,135 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
           ),
         ],
       ),
-      body: FutureBuilder<ClientFeedbackTicket>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-                child: CircularProgressIndicator(strokeWidth: 3));
-          }
-          if (snapshot.hasError) {
-            return EmptyState(
-              icon: Icons.feedback_outlined,
-              title: '加载失败',
-              message: snapshot.error.toString(),
-              action: TextButton.icon(
-                onPressed: _refresh,
-                icon: const Icon(Icons.refresh),
-                label: const Text('重试'),
-              ),
-            );
-          }
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: FutureBuilder<ClientFeedbackTicket>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3));
+            }
+            if (snapshot.hasError) {
+              return EmptyState(
+                icon: Icons.feedback_outlined,
+                title: '加载失败',
+                message: UserErrorMessage.format(
+                  snapshot.error!,
+                  fallback: '加载失败，请稍后重试',
+                ),
+                action: TextButton.icon(
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('重试'),
+                ),
+              );
+            }
 
-          final ticket = snapshot.data!;
-          final colors = context.shuyoColors;
-          return RefreshIndicator(
-            onRefresh: _refresh,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              children: [
-                _Section(
-                  title: '反馈信息',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              ticket.title,
-                              style: ShuYoTextStyles.title(
-                                color: colors.textPrimary,
-                                size: 16,
-                                height: 1.24,
-                                weight: FontWeight.w500,
+            final ticket = snapshot.data!;
+            final colors = context.shuyoColors;
+            final bottomInset = usesExpandedLayout(context)
+                ? MediaQuery.paddingOf(context).bottom
+                : 0.0;
+            return RefreshIndicator(
+              onRefresh: _refresh,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottomInset),
+                children: [
+                  _Section(
+                    title: '反馈信息',
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                ticket.title,
+                                style: ShuYoTextStyles.title(
+                                  color: colors.textPrimary,
+                                  size: 16,
+                                  height: 1.24,
+                                  weight: FontWeight.w500,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          _StatusBadge(status: ticket.status),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _MetaRow(
-                          label: '提交时间',
-                          value: TimeFormat.compact(ticket.createdAt)),
-                      const SizedBox(height: 8),
-                      _MetaRow(
-                        label: '最近更新',
-                        value: TimeFormat.compact(ticket.updatedAt),
-                      ),
-                      const SizedBox(height: 8),
-                      _MetaRow(
-                        label: '客户端版本',
-                        value: _visibleVersion(ticket.appVersion),
-                      ),
-                      if (ticket.contact.trim().isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        _MetaRow(label: '联系方式', value: ticket.contact),
-                      ],
-                    ],
-                  ),
-                ),
-                if (ticket.lookupToken.isEmpty &&
-                    ticket.status != 'closed') ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: _refreshing ? null : () => _close(ticket),
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('关闭这条反馈'),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                _Section(
-                  title: '内容',
-                  child: Text(
-                    ticket.content,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 14.5,
-                      height: 1.46,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                _Section(
-                  title: '回复',
-                  child: ticket.replies.isEmpty
-                      ? Text(
-                          '暂无回复',
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 13.5,
-                          ),
-                        )
-                      : Column(
-                          children: [
-                            for (var i = 0; i < ticket.replies.length; i++) ...[
-                              _ReplyTile(reply: ticket.replies[i]),
-                              if (i != ticket.replies.length - 1)
-                                const SizedBox(height: 10),
-                            ],
+                            const SizedBox(width: 10),
+                            _StatusBadge(status: ticket.status),
                           ],
                         ),
-                ),
-              ],
-            ),
-          );
-        },
+                        const SizedBox(height: 12),
+                        _MetaRow(
+                            label: '提交时间',
+                            value: TimeFormat.compact(ticket.createdAt)),
+                        const SizedBox(height: 8),
+                        _MetaRow(
+                          label: '最近更新',
+                          value: TimeFormat.compact(ticket.updatedAt),
+                        ),
+                        const SizedBox(height: 8),
+                        _MetaRow(
+                          label: '应用版本',
+                          value: _visibleVersion(ticket.appVersion),
+                        ),
+                        if (ticket.contact.trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          _MetaRow(label: '联系方式', value: ticket.contact),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (ticket.lookupToken.isEmpty &&
+                      ticket.status != 'closed') ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _refreshing ? null : () => _close(ticket),
+                      icon: const Icon(Icons.check_circle_outline),
+                      label: const Text('关闭这条反馈'),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  _Section(
+                    title: '内容',
+                    child: Text(
+                      ticket.content,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 14.5,
+                        height: 1.46,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  _Section(
+                    title: '回复',
+                    child: ticket.replies.isEmpty
+                        ? Text(
+                            '暂无回复',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 13.5,
+                            ),
+                          )
+                        : Column(
+                            children: [
+                              for (var i = 0;
+                                  i < ticket.replies.length;
+                                  i++) ...[
+                                _ReplyTile(reply: ticket.replies[i]),
+                                if (i != ticket.replies.length - 1)
+                                  const SizedBox(height: 10),
+                              ],
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -396,7 +424,10 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
       });
     } on Object catch (error) {
       if (mounted) {
-        _showSnack(context, '刷新失败：$error');
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '刷新失败，请稍后重试'),
+        );
       }
     } finally {
       if (mounted) {
@@ -410,7 +441,7 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('关闭反馈'),
-        content: const Text('关闭后，这条反馈仍可查看，但你不能自行重新打开。'),
+        content: const Text('关闭后，这条反馈仍可查看，但不能重新打开'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -427,7 +458,12 @@ class _ClientFeedbackDetailPageState extends State<ClientFeedbackDetailPage> {
       final closed = await widget.repository.closeFeedback(ticket);
       if (mounted) setState(() => _future = Future.value(closed));
     } on Object catch (error) {
-      if (mounted) _showSnack(context, '关闭失败：$error');
+      if (mounted) {
+        _showSnack(
+          context,
+          UserErrorMessage.format(error, fallback: '关闭失败，请稍后重试'),
+        );
+      }
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -502,7 +538,7 @@ class _ComposerCard extends StatelessWidget {
               controller: contactController,
               maxLength: 120,
               decoration: const InputDecoration(
-                labelText: '联系方式（可选）',
+                labelText: '联系方式（选填）',
                 counterText: '',
               ),
             ),
@@ -540,61 +576,59 @@ class _TicketTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceAlt,
+    return Material(
+      color: colors.surfaceAlt,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.borderStrong),
+        side: BorderSide(color: colors.borderStrong),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: ListTile(
-          onTap: onTap,
-          title: Text(
-            ticket.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ShuYoTextStyles.title(
-              color: colors.textPrimary,
-              size: 15.5,
-              height: 1.24,
-              weight: FontWeight.w500,
-            ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: onTap,
+        title: Text(
+          ticket.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: ShuYoTextStyles.title(
+            color: colors.textPrimary,
+            size: 15.5,
+            height: 1.24,
+            weight: FontWeight.w500,
           ),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  ticket.content,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 13.5,
-                    height: 1.46,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _SmallBadge(
-                        text: ticket.lookupToken.isEmpty ? '认证反馈' : '旧版反馈'),
-                    _SmallBadge(text: ticket.status),
-                    _SmallBadge(text: TimeFormat.compact(ticket.updatedAt)),
-                    if (ticket.replies.isNotEmpty)
-                      _SmallBadge(
-                          text: '${compactCount(ticket.replies.length)} 回复'),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          trailing: const Icon(Icons.chevron_right),
         ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                ticket.content,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.46,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _SmallBadge(
+                      text: ticket.lookupToken.isEmpty ? '认证反馈' : '旧版反馈'),
+                  _SmallBadge(text: ticket.status),
+                  _SmallBadge(text: TimeFormat.compact(ticket.updatedAt)),
+                  if (ticket.replies.isNotEmpty)
+                    _SmallBadge(
+                        text: '${compactCount(ticket.replies.length)} 回复'),
+                ],
+              ),
+            ],
+          ),
+        ),
+        trailing: const Icon(Icons.chevron_right),
       ),
     );
   }
@@ -779,7 +813,7 @@ class _EmptyTicketState extends StatelessWidget {
       child: EmptyState(
         icon: Icons.chat_bubble_outline,
         title: '暂无反馈',
-        message: '提交后会显示在这里。',
+        message: '提交后会显示在这里',
       ),
     );
   }

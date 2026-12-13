@@ -144,7 +144,7 @@ class ChaoxingBookingAdapter extends ThereBookingClient {
     _sessionUserId = null;
     _clearData();
     throw const ThereBookingException(
-        ThereFailureKind.business, '图书馆预约账号与当前校园账号不一致，请重新登录');
+        ThereFailureKind.business, '图书馆预约账户与当前校园账户不一致，请重新登录');
   }
 
   static BookingVenue? _venueForRoom(Map<String, dynamic> room) {
@@ -167,7 +167,7 @@ class ChaoxingBookingAdapter extends ThereBookingClient {
   Future<void> selectVenue(BookingVenue venue) => _translate(() async {
         if (!venue.isChaoxing) {
           throw const ThereBookingException(
-              ThereFailureKind.business, '所选场馆不属于图书馆座位系统');
+              ThereFailureKind.business, '所选场馆不属于当前预约系统');
         }
         if (_client.user == null) {
           _clearData();
@@ -191,7 +191,7 @@ class ChaoxingBookingAdapter extends ThereBookingClient {
         final sno = _id(user['sno']);
         if (uid == null || sno == null) {
           throw const ThereBookingException(
-              ThereFailureKind.loginRequired, '图书馆预约账号需要重新登录');
+              ThereFailureKind.loginRequired, '图书馆预约需要重新登录');
         }
         return {
           'id': uid,
@@ -535,7 +535,7 @@ class ChaoxingBookingAdapter extends ThereBookingClient {
           return pending;
         }
         throw const ThereBookingException(
-            ThereFailureKind.uncertain, '预约详情暂未同步，请稍后刷新我的预约');
+            ThereFailureKind.uncertain, '预约详情暂未同步，请稍后刷新「我的预约」');
       });
 
   @override

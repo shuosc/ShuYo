@@ -6,20 +6,34 @@ import 'package:flutter/foundation.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:pointycastle/export.dart';
 
+import '../../core/academic_constants.dart';
 import '../../core/academic_url_resolver.dart';
+import '../../core/campus_service_route.dart';
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../../core/wecom_constants.dart';
 import 'academic_auth_service.dart';
 import 'academic_account_store.dart';
+import 'academic_network_error.dart';
+import 'campus_route_controller.dart';
 import 'graduate_session_store.dart';
 import 'http_timeout.dart';
+import 'secure_app_store.dart';
 import 'session_cookie_jar.dart';
 import 'webvpn_device_id.dart';
+import 'webvpn_gateway_service.dart';
 import 'webvpn_session_store.dart';
 
 enum AcademicVerificationMethod { wecom, sms }
 
-enum _NativeAuthTarget { academic, graduate, webVpn, there, campusCard }
+enum _NativeAuthTarget {
+  academic,
+  undergraduatePortal,
+  graduate,
+  webVpn,
+  there,
+  campusCard,
+}
 
 class AcademicLoginChallenge {
   const AcademicLoginChallenge({required this.methods});
@@ -48,9 +62,10 @@ class GraduateWeComChallenge {
   final String _oauthState;
 }
 
-class AcademicNativeAuthException implements Exception {
+class AcademicNativeAuthException implements UserFacingException {
   const AcademicNativeAuthException(this.code, this.message);
   final String code;
+  @override
   final String message;
 
   @override
@@ -79,34 +94,70 @@ class AcademicPasswordEncryptor {
 }
 
 class AcademicNativeAuthService {
-  AcademicNativeAuthService({HttpClient? httpClient})
-      : _target = _NativeAuthTarget.academic,
-        _client = httpClient ?? HttpClient() {
+  AcademicNativeAuthService({
+    HttpClient? httpClient,
+    WebVpnGatewayService? webVpnGateway,
+    CampusRouteController? routeController,
+    SecureAppStore? secureStore,
+  })  : _target = _NativeAuthTarget.academic,
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = webVpnGateway ?? WebVpnGatewayService.shared,
+        _routeController = routeController ?? CampusRouteController.shared,
+        _secureStore = secureStore {
+    _client.connectionTimeout = HttpTimeout.connect;
+  }
+
+  /// Undergraduate campus sign-in decoupled from intranet-only `jwxt`.
+  ///
+  /// Authenticates through externally reachable `newsso.shu.edu.cn` and
+  /// exchanges the authorization code at `eportal.shu.edu.cn` to confirm the
+  /// student ID and obtain an `eportal` `access_token` usable for Campus Card
+  /// and ShuYo identity verification.
+  AcademicNativeAuthService.forUndergraduatePortal({
+    HttpClient? httpClient,
+    SecureAppStore? secureStore,
+  })  : _target = _NativeAuthTarget.undergraduatePortal,
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = WebVpnGatewayService.shared,
+        _routeController = CampusRouteController.shared,
+        _secureStore = secureStore {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
   AcademicNativeAuthService.forGraduate({HttpClient? httpClient})
       : _target = _NativeAuthTarget.graduate,
-        _client = httpClient ?? HttpClient() {
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = WebVpnGatewayService.shared,
+        _routeController = CampusRouteController.shared,
+        _secureStore = null {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
   AcademicNativeAuthService.forWebVpn({
     HttpClient? httpClient,
   })  : _target = _NativeAuthTarget.webVpn,
-        _client = httpClient ?? HttpClient() {
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = WebVpnGatewayService.shared,
+        _routeController = CampusRouteController.shared,
+        _secureStore = null {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
   AcademicNativeAuthService.forThere({HttpClient? httpClient})
       : _target = _NativeAuthTarget.there,
-        _client = httpClient ?? HttpClient() {
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = WebVpnGatewayService.shared,
+        _routeController = CampusRouteController.shared,
+        _secureStore = null {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
   AcademicNativeAuthService.forCampusCard({HttpClient? httpClient})
       : _target = _NativeAuthTarget.campusCard,
-        _client = httpClient ?? HttpClient() {
+        _client = httpClient ?? HttpClient(),
+        _webVpnGateway = WebVpnGatewayService.shared,
+        _routeController = CampusRouteController.shared,
+        _secureStore = null {
     _client.connectionTimeout = HttpTimeout.connect;
   }
 
@@ -118,11 +169,29 @@ class AcademicNativeAuthService {
   static const _webVpnPortal = 'https://webvpn.shu.edu.cn';
   static const _webVpnHost = 'webvpn.shu.edu.cn';
   static const _thereEntry = 'https://there.shu.edu.cn/login?from=web';
+  static const _eportalHost = 'eportal.shu.edu.cn';
+  static const _eportalLoginPath = '/api/Identity/User/Login';
+  static Uri get _eportalAuthorizeUri =>
+      Uri.parse(WeComConstants.ssoBase).replace(
+        path: WeComConstants.authorizePath,
+        queryParameters: {
+          'response_type': 'code',
+          'client_id': WeComOAuthTarget.campusCard.clientId,
+          'redirect_uri': WeComOAuthTarget.campusCard.redirectUri,
+          'scope': WeComOAuthTarget.campusCard.scope,
+        },
+      );
   static const _graduateCallbackPrefix =
       '/gsapp/sys/yjsrzfwapp/oauth_shu/callback/';
   static const graduateLoginRequired = 'graduateLoginRequired';
+  static const webVpnLoginRequired = 'webVpnLoginRequired';
+  static const academicNetworkTimeout = 'academicNetworkTimeout';
+  static const academicNetworkUnreachable = 'academicNetworkUnreachable';
   final _NativeAuthTarget _target;
   final HttpClient _client;
+  final WebVpnGatewayService _webVpnGateway;
+  final CampusRouteController _routeController;
+  final SecureAppStore? _secureStore;
   final AcademicSessionCookieStore _cookieStore = AcademicSessionCookieStore();
 
   Uri? _loginUri;
@@ -134,6 +203,16 @@ class AcademicNativeAuthService {
   // The WebVPN challenge identifier the authorization code belongs to, kept
   // between `auth/start` and the callback that has to finish the handshake.
   String? _webVpnExternalId;
+  // Portal gateway token used only while redeeming a proxied jwxt callback;
+  // never persisted into `_cookieStore` so it never shadows portal cookies.
+  String? _portalWebVpnToken;
+  CampusTransport _academicCompletionTransport = CampusTransport.direct;
+  String? _eportalAccessToken;
+  String? _eportalStudentId;
+
+  /// One-time `eportal` `access_token` obtained by
+  /// [AcademicNativeAuthService.forUndergraduatePortal] after [completeLogin].
+  String? get eportalAccessToken => _eportalAccessToken;
 
   void dispose() => _client.close(force: true);
 
@@ -194,6 +273,22 @@ class AcademicNativeAuthService {
   Future<void> publishSessionCookies() async {
     final graduate = _target == _NativeAuthTarget.graduate;
     if (graduate) await _publishGraduateSession(GraduateSessionStore());
+    if (_target == _NativeAuthTarget.undergraduatePortal &&
+        _eportalAccessToken != null &&
+        _eportalStudentId != null) {
+      try {
+        final store = _secureStore ?? SecureAppStore();
+        await store.write(
+          SecureAppStore.campusCardSessionKey,
+          jsonEncode({
+            'access_token': _eportalAccessToken,
+            'studentId': _eportalStudentId,
+          }),
+        );
+      } on Object {
+        // Secure storage failure must not prevent committing the SSO login.
+      }
+    }
     final published = <String>[];
     for (final stored in _cookieStore.entries) {
       final cookie = stored.cookie;
@@ -336,7 +431,7 @@ class AcademicNativeAuthService {
       if (methods.isEmpty) {
         throw const AcademicNativeAuthException(
           'noTwoStepMethod',
-          '学校未返回可用的验证方式',
+          '暂时无法获取验证方式，请稍后重试',
         );
       }
       return AcademicLoginResult(
@@ -344,11 +439,14 @@ class AcademicNativeAuthService {
       );
     }
 
-    final callbackUri = _ssoRedirect(
+    var callbackUri = _ssoRedirect(
       response,
       loginUri,
-      '登录成功，但学校未返回授权地址',
+      '登录授权异常，请重试',
     );
+    if (_target == _NativeAuthTarget.campusCard) {
+      callbackUri = await _resolveEportalCallbackUri(callbackUri);
+    }
     _clearChallenge();
     return AcademicLoginResult(callbackUri: callbackUri);
   }
@@ -402,11 +500,14 @@ class AcademicNativeAuthService {
       referer: loginUri,
     );
     _requireSuccess(response);
-    final callbackUri = _ssoRedirect(
+    var callbackUri = _ssoRedirect(
       response,
       loginUri,
-      '验证成功，但学校未返回授权地址',
+      '验证后授权异常，请重试',
     );
+    if (_target == _NativeAuthTarget.campusCard) {
+      callbackUri = await _resolveEportalCallbackUri(callbackUri);
+    }
     _clearChallenge();
     return callbackUri;
   }
@@ -418,9 +519,12 @@ class AcademicNativeAuthService {
   ) {
     final redirect = response['redirectUri']?.toString();
     if (redirect == null || redirect.isEmpty) {
-      // The YJS browser flow can authorize again after successful SSO. Use
-      // the same portal-supplied state and callback, not a reconstructed URL.
-      final authorize = _graduateAuthorizeUri;
+      // The YJS and eportal flows can authorize again after successful SSO.
+      final authorize = _graduateAuthorizeUri ??
+          ((_target == _NativeAuthTarget.undergraduatePortal ||
+                  _target == _NativeAuthTarget.campusCard)
+              ? _eportalAuthorizeUri
+              : null);
       if (authorize != null) return authorize;
       throw AcademicNativeAuthException('missingRedirect', errorMessage);
     }
@@ -436,18 +540,39 @@ class AcademicNativeAuthService {
   /// reaches the same session, because no step of the exchange depends on page
   /// script. The collected cookies are published to the shared jar unless this
   /// is a one-time data deletion verification.
-  Future<void> completeLogin(Uri callbackUri, {bool publish = true}) {
+  Future<void> completeLogin(Uri callbackUri, {bool publish = true}) =>
+      completeLoginForTransport(
+        callbackUri,
+        publish: publish,
+        transport: CampusTransport.direct,
+      );
+
+  Future<void> completeLoginForTransport(
+    Uri callbackUri, {
+    bool publish = true,
+    CampusTransport transport = CampusTransport.direct,
+  }) {
     return _runAuthenticationStage(
       'complete-login',
       HttpTimeout.oauthCompletion,
-      () => _completeLogin(callbackUri, publish: publish),
+      () => _completeLogin(
+        callbackUri,
+        publish: publish,
+        transport: transport,
+      ),
     );
   }
 
-  Future<void> _completeLogin(Uri callbackUri, {required bool publish}) async {
+  Future<void> _completeLogin(
+    Uri callbackUri, {
+    required bool publish,
+    required CampusTransport transport,
+  }) async {
     switch (_target) {
       case _NativeAuthTarget.academic:
-        await _completeAcademicLogin(callbackUri);
+        await _completeAcademicLogin(callbackUri, transport: transport);
+      case _NativeAuthTarget.undergraduatePortal:
+        await _completeUndergraduatePortalLogin(callbackUri);
       case _NativeAuthTarget.graduate:
         await _completeGraduateLogin(callbackUri);
       case _NativeAuthTarget.there:
@@ -502,7 +627,7 @@ class AcademicNativeAuthService {
             oauthState!.single.isEmpty) {
           throw const AcademicNativeAuthException(
             'graduateWeComContextMissing',
-            '未能取得研究生系统的企业微信授权入口',
+            '暂时无法启动研究生系统企业微信登录，请稍后重试',
           );
         }
         _validateUri(callback);
@@ -562,9 +687,36 @@ class AcademicNativeAuthService {
     );
   }
 
+  AcademicNativeAuthException _academicTransportException({
+    required bool isTimeout,
+    required CampusTransport transport,
+  }) =>
+      AcademicNativeAuthException(
+        isTimeout ? academicNetworkTimeout : academicNetworkUnreachable,
+        AcademicNetworkException.messageFor(
+          isTimeout: isTimeout,
+          transport: transport,
+          webVpnSupported: true,
+          webVpnEnabled: _routeController.webVpnFallbackEnabled,
+          webVpnUnavailable: _routeController.isWebVpnServiceUnavailable(),
+        ),
+      );
+
+  AcademicNativeAuthException _academicSocketException(
+    SocketException error, {
+    required CampusTransport transport,
+  }) {
+    final text =
+        '${error.message} ${error.osError?.message ?? ''}'.toLowerCase();
+    return _academicTransportException(
+      isTimeout: text.contains('timed out') || text.contains('timeout'),
+      transport: transport,
+    );
+  }
+
   static const _invalidGraduateWeComRedirect = AcademicNativeAuthException(
     'graduateWeComRedirectInvalid',
-    '企业微信未返回本次研究生系统的授权，请重新扫码',
+    '未获取到研究生系统登录授权，请重新扫码',
   );
 
   bool _matchesGraduateAuthorization(
@@ -607,7 +759,17 @@ class AcademicNativeAuthService {
         }
         throw const AcademicNativeAuthException(
           'academicAccountMissing',
-          '未能确认本科生系统的登录账号，请重新登录',
+          '未能确认本科生系统账户，请重新登录',
+        );
+      case _NativeAuthTarget.undergraduatePortal:
+        final studentId = _eportalStudentId;
+        if (studentId != null &&
+            RegExp(r'^[A-Za-z0-9]{6,24}$').hasMatch(studentId)) {
+          return studentId;
+        }
+        throw const AcademicNativeAuthException(
+          'academicAccountMissing',
+          '未能确认本科生系统账户，请重新登录',
         );
       case _NativeAuthTarget.graduate:
         return _readGraduateAccount();
@@ -657,7 +819,7 @@ class AcademicNativeAuthService {
     }
     throw const AcademicNativeAuthException(
       'graduateAccountMissing',
-      '未能确认研究生系统的登录账号，请重新登录',
+      '未能确认研究生系统账户，请重新登录',
     );
   }
 
@@ -753,49 +915,199 @@ class AcademicNativeAuthService {
       }
       throw const AcademicNativeAuthException(
         'graduateSessionUnavailable',
-        '未能确认研究生系统会话，请稍后重试',
+        '研究生系统登录状态异常，请稍后重试',
       );
     }
     throw const AcademicNativeAuthException(
       'tooManyRedirects',
-      '研究生系统登录跳转次数过多',
+      '研究生系统登录跳转异常，请稍后重试',
     );
+  }
+
+  /// Follows `newsso.shu.edu.cn/oauth/authorize?...` redirects returned by
+  /// password/2FA login until `newsso` issues the `eportal.shu.edu.cn/login`
+  /// authorization-code callback, without fetching the `eportal` SPA HTML.
+  Future<Uri> _resolveEportalCallbackUri(Uri start) async {
+    var current = start;
+    for (var redirects = 0; redirects < _maxRedirects; redirects++) {
+      if (current.host.toLowerCase() == _eportalHost) {
+        return current;
+      }
+      if (current.scheme != 'https' ||
+          current.host.toLowerCase() != _ssoHost) {
+        break;
+      }
+      final response = await _request('GET', current);
+      final rawNext = _redirectTarget(response, current);
+      await response.drain<void>().timeout(HttpTimeout.normal);
+      final next = rawNext == null ? null : canonicalSsoUri(rawNext);
+      if (next == null || next.path.contains(_newssoPathMarker)) {
+        throw const AcademicNativeAuthException(
+          'eportalAuthorizeFailed',
+          '统一认证登录未完成，请重试',
+        );
+      }
+      current = next;
+    }
+    return current;
+  }
+
+  /// Exchanges an `eportal.shu.edu.cn/login?code=...` OAuth callback for an
+  /// `eportal` `access_token` and verified `userid`, without touching `jwxt`.
+  Future<void> _completeUndergraduatePortalLogin(Uri callbackUri) async {
+    _eportalAccessToken = null;
+    _eportalStudentId = null;
+    final resolved = await _resolveEportalCallbackUri(callbackUri);
+    final codes = resolved.queryParametersAll['code'];
+    if (resolved.scheme != 'https' ||
+        resolved.host.toLowerCase() != _eportalHost ||
+        resolved.port != 443 ||
+        resolved.userInfo.isNotEmpty ||
+        resolved.fragment.isNotEmpty ||
+        (resolved.path != '/login' && resolved.path != '/login/') ||
+        resolved.queryParameters.containsKey('error') ||
+        codes == null ||
+        codes.length != 1 ||
+        codes.single.trim().isEmpty) {
+      if (kDebugMode) {
+        debugPrint(
+          '[SHU_AUTH] eportal callback rejected '
+          'uri=${_safeLocation(resolved.toString())}',
+        );
+      }
+      throw const AcademicNativeAuthException(
+        'eportalCallbackInvalid',
+        '统一认证授权异常，请重试',
+      );
+    }
+    final uri = Uri.https(_eportalHost, _eportalLoginPath, {
+      'code': codes.single,
+    });
+    final response = await _request('POST', uri);
+    final body = await _readIdentityResponse(response, 64 * 1024);
+    if (body == null) {
+      throw const AcademicNativeAuthException(
+        'eportalLoginFailed',
+        '学校认证服务暂时不可用，请稍后重试',
+      );
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(body);
+    } on FormatException {
+      throw const AcademicNativeAuthException(
+        'eportalInvalidResponse',
+        '学校认证服务响应异常，请稍后重试',
+      );
+    }
+    if (decoded is! Map ||
+        decoded['type'] != 1 ||
+        decoded['errorcode'] != 0 ||
+        decoded['data'] is! Map) {
+      throw const AcademicNativeAuthException(
+        'eportalLoginRejected',
+        '统一认证登录未完成，请重试',
+      );
+    }
+    final data = decoded['data'] as Map;
+    final token = data['access_token'];
+    final rawUserId = data['userid'];
+    final userId =
+        rawUserId is String || rawUserId is num ? rawUserId.toString().trim() : '';
+    if (token is! String ||
+        token.trim().isEmpty ||
+        !RegExp(r'^[A-Za-z0-9]{6,24}$').hasMatch(userId)) {
+      throw const AcademicNativeAuthException(
+        'academicAccountMissing',
+        '未能确认本科生系统账户，请重新登录',
+      );
+    }
+    _eportalAccessToken = token.trim();
+    _eportalStudentId = userId;
   }
 
   /// Follows the jwxt callback until it reaches a page only a live session can
   /// serve.
-  Future<void> _completeAcademicLogin(Uri callbackUri) async {
-    var current = callbackUri;
-    var ticketReloaded = false;
-    for (var redirects = 0; redirects < _maxRedirects; redirects++) {
-      final response = await _request('GET', current);
-      final next = _redirectTarget(response, current);
-      await response.drain<void>().timeout(HttpTimeout.normal);
-      if (next != null) {
-        current = next;
-        continue;
-      }
-      if (!ticketReloaded &&
-          AcademicUrlResolver.isTicketLoginUrl(current.toString())) {
-        // The ticket page hands the session over through a page-level
-        // redirect, so no `Location` header follows it. Requesting the home
-        // page performs the same exchange.
-        ticketReloaded = true;
-        current = AcademicUrlResolver.homeUri;
-        continue;
-      }
-      if (!AcademicUrlResolver.isAcademicSessionUrl(current.toString())) {
+  Future<void> _completeAcademicLogin(
+    Uri callbackUri, {
+    CampusTransport transport = CampusTransport.direct,
+  }) async {
+    _academicCompletionTransport = transport;
+    if (transport == CampusTransport.webVpn) {
+      final token = await _webVpnGateway.loadPortalToken(
+        proxiedFallbackUri:
+            AcademicUrlResolver.baseUriFor(CampusTransport.webVpn),
+      );
+      if (token == null || token.isEmpty) {
         throw const AcademicNativeAuthException(
-          'academicSessionNotEstablished',
-          '教务系统登录未完成，请重试',
+          webVpnLoginRequired,
+          'WebVPN 登录已失效，请在账号管理中恢复后重试',
         );
       }
-      return;
+      _portalWebVpnToken = token;
+    } else {
+      _portalWebVpnToken = null;
     }
-    throw const AcademicNativeAuthException(
-      'tooManyRedirects',
-      '教务系统登录跳转次数过多',
-    );
+    var current = transport == CampusTransport.webVpn
+        ? CampusServiceRoutes.academic.mapUri(
+            callbackUri,
+            transport: CampusTransport.webVpn,
+          )
+        : callbackUri;
+    var ticketReloaded = false;
+    try {
+      for (var redirects = 0; redirects < _maxRedirects; redirects++) {
+        final response = await _request('GET', current);
+        final next = _redirectTarget(response, current);
+        await response.drain<void>().timeout(HttpTimeout.normal);
+        if (next != null) {
+          if (transport == CampusTransport.webVpn &&
+              WebVpnGatewayService.isPortalUri(next)) {
+            throw const AcademicNativeAuthException(
+              webVpnLoginRequired,
+              'WebVPN 登录已失效，请在账号管理中恢复后重试',
+            );
+          }
+          current = transport == CampusTransport.webVpn &&
+                  CampusServiceRoutes.academic.ownsHost(next.host)
+              ? CampusServiceRoutes.academic.mapUri(
+                  next,
+                  transport: CampusTransport.webVpn,
+                )
+              : next;
+          continue;
+        }
+        if (!ticketReloaded &&
+            AcademicUrlResolver.isTicketLoginUrl(
+              current.toString(),
+              transport: transport,
+            )) {
+          // The ticket page hands the session over through a page-level
+          // redirect, so no `Location` header follows it. Requesting the home
+          // page performs the same exchange.
+          ticketReloaded = true;
+          current = AcademicUrlResolver.homeUriFor(transport);
+          continue;
+        }
+        if (!AcademicUrlResolver.isAcademicSessionUrl(
+          current.toString(),
+          transport: transport,
+        )) {
+          throw const AcademicNativeAuthException(
+            'academicSessionNotEstablished',
+            '教务系统登录未完成，请重试',
+          );
+        }
+        return;
+      }
+      throw const AcademicNativeAuthException(
+        'tooManyRedirects',
+        '教务系统登录跳转异常，请稍后重试',
+      );
+    } finally {
+      _portalWebVpnToken = null;
+      _academicCompletionTransport = CampusTransport.direct;
+    }
   }
 
   /// Finishes the WebVPN handshake the callback page used to run.
@@ -814,7 +1126,7 @@ class AcademicNativeAuthService {
         state.isEmpty) {
       throw const AcademicNativeAuthException(
         'webVpnCallbackMismatch',
-        'WebVPN 授权回调校验失败，请重新尝试',
+        'WebVPN 登录授权校验失败，请稍后重试',
       );
     }
     final portal = Uri.parse(_webVpnPortal);
@@ -857,7 +1169,7 @@ class AcademicNativeAuthService {
         userId == '0') {
       throw const AcademicNativeAuthException(
         'webVpnUserInfoMissing',
-        'WebVPN 未能确认登录身份，请重新尝试',
+        '未能确认 WebVPN 登录身份，请稍后重试',
       );
     }
   }
@@ -869,15 +1181,9 @@ class AcademicNativeAuthService {
     var uri = switch (_target) {
       _NativeAuthTarget.graduate => GraduateSessionStore.entryUri,
       _NativeAuthTarget.there => Uri.parse(_thereEntry),
-      _NativeAuthTarget.campusCard => Uri.parse(WeComConstants.ssoBase).replace(
-          path: WeComConstants.authorizePath,
-          queryParameters: {
-            'response_type': 'code',
-            'client_id': WeComOAuthTarget.campusCard.clientId,
-            'redirect_uri': WeComOAuthTarget.campusCard.redirectUri,
-            'scope': WeComOAuthTarget.campusCard.scope,
-          },
-        ),
+      _NativeAuthTarget.undergraduatePortal ||
+      _NativeAuthTarget.campusCard =>
+        _eportalAuthorizeUri,
       _ => _academicEntry,
     };
     for (var redirects = 0; redirects < _maxRedirects; redirects++) {
@@ -904,9 +1210,10 @@ class AcademicNativeAuthService {
           isAuthorizedCallback(next)) {
         return next;
       }
-      if (_target == _NativeAuthTarget.campusCard &&
+      if ((_target == _NativeAuthTarget.campusCard ||
+              _target == _NativeAuthTarget.undergraduatePortal) &&
           next != null &&
-          next.host == 'eportal.shu.edu.cn' &&
+          next.host == _eportalHost &&
           (next.path == '/login' || next.path == '/login/') &&
           isAuthorizedCallback(next)) {
         return next;
@@ -917,7 +1224,7 @@ class AcademicNativeAuthService {
         }
         throw const AcademicNativeAuthException(
           'loginPageNotFound',
-          '无法取得该服务的统一认证入口',
+          '暂时无法打开学校统一认证，请稍后重试',
         );
       }
       if (next.path.contains(_newssoPathMarker)) {
@@ -931,7 +1238,7 @@ class AcademicNativeAuthService {
     }
     throw const AcademicNativeAuthException(
       'tooManyRedirects',
-      '认证入口跳转次数过多',
+      '统一认证页面跳转异常，请稍后重试',
     );
   }
 
@@ -952,9 +1259,9 @@ class AcademicNativeAuthService {
     try {
       json = jsonDecode(text) as Map<String, dynamic>;
     } on Object {
-      throw AcademicNativeAuthException(
+      throw const AcademicNativeAuthException(
         'invalidResponse',
-        '学校认证服务返回了无法识别的内容（HTTP ${response.statusCode}）',
+        '学校认证服务响应异常，请稍后重试',
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -974,7 +1281,7 @@ class AcademicNativeAuthService {
     if (methodsResponse['code'] != 0) {
       throw const AcademicNativeAuthException(
         'webVpnAuthMethodsFailed',
-        '无法取得 WebVPN 认证方式',
+        '暂时无法获取 WebVPN 登录方式，请稍后重试',
       );
     }
     final data = methodsResponse['data'];
@@ -992,7 +1299,7 @@ class AcademicNativeAuthService {
     if (externalId == null || externalId.isEmpty) {
       throw const AcademicNativeAuthException(
         'webVpnOAuthUnavailable',
-        'WebVPN 当前未提供上海大学统一认证',
+        'WebVPN 暂不支持当前登录方式',
       );
     }
     _webVpnExternalId = externalId;
@@ -1014,7 +1321,7 @@ class AcademicNativeAuthService {
     if (startResponse['code'] != 0) {
       throw const AcademicNativeAuthException(
         'webVpnOAuthStartFailed',
-        'WebVPN 统一认证启动失败',
+        'WebVPN 登录启动失败，请稍后重试',
       );
     }
     final startData = startResponse['data'];
@@ -1025,7 +1332,7 @@ class AcademicNativeAuthService {
     if (loginUri == null) {
       throw const AcademicNativeAuthException(
         'webVpnLoginUrlMissing',
-        'WebVPN 未返回统一认证地址',
+        'WebVPN 登录启动异常，请稍后重试',
       );
     }
     _validateUri(loginUri);
@@ -1045,7 +1352,7 @@ class AcademicNativeAuthService {
     }
     throw const AcademicNativeAuthException(
       'tooManyRedirects',
-      'WebVPN认证入口跳转次数过多',
+      'WebVPN 登录跳转异常，请稍后重试',
     );
   }
 
@@ -1093,15 +1400,57 @@ class AcademicNativeAuthService {
         'uri=${_describeUri(uri)}',
       );
     }
-    final request = await _client.openUrl(method, uri).timeout(
-          HttpTimeout.connect,
+    final isDirectAcademicHost =
+        uri.host.toLowerCase() == AcademicConstants.host;
+    final isWebVpnAcademicHost = CampusServiceRoutes.academic
+        .ownsHost(uri.host, transport: CampusTransport.webVpn);
+    final academicTransport = isWebVpnAcademicHost
+        ? CampusTransport.webVpn
+        : isDirectAcademicHost
+            ? CampusTransport.direct
+            : null;
+    late final HttpClientRequest request;
+    try {
+      request = await _client.openUrl(method, uri).timeout(
+            HttpTimeout.connect,
+          );
+    } on TimeoutException {
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: true,
+          transport: academicTransport,
         );
+      }
+      rethrow;
+    } on SocketException catch (error) {
+      if (academicTransport != null) {
+        throw _academicSocketException(error, transport: academicTransport);
+      }
+      rethrow;
+    } on TlsException {
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: false,
+          transport: academicTransport,
+        );
+      }
+      rethrow;
+    } on HttpException {
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: false,
+          transport: academicTransport,
+        );
+      }
+      rethrow;
+    }
     request.followRedirects = false;
     request.headers
         .set(HttpHeaders.acceptHeader, 'application/json, text/plain, */*');
     request.headers
         .set(HttpHeaders.userAgentHeader, ClientUserAgent.mobileBrowser);
-    final cookieHeader = _cookieHeader(uri);
+    final isEportalHost = uri.host.toLowerCase() == _eportalHost;
+    final cookieHeader = isEportalHost ? '' : _cookieHeader(uri);
     if (cookieHeader.isNotEmpty) {
       request.headers.set(HttpHeaders.cookieHeader, cookieHeader);
     }
@@ -1112,6 +1461,8 @@ class AcademicNativeAuthService {
     if (body != null) {
       request.headers.contentType = ContentType.json;
       request.write(body);
+    } else if (method == 'POST') {
+      request.contentLength = 0;
     }
     late final HttpClientResponse response;
     try {
@@ -1120,6 +1471,33 @@ class AcademicNativeAuthService {
       request.abort(
         TimeoutException('学校认证服务请求超时', HttpTimeout.normal),
       );
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: true,
+          transport: academicTransport,
+        );
+      }
+      rethrow;
+    } on SocketException catch (error) {
+      if (academicTransport != null) {
+        throw _academicSocketException(error, transport: academicTransport);
+      }
+      rethrow;
+    } on TlsException {
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: false,
+          transport: academicTransport,
+        );
+      }
+      rethrow;
+    } on HttpException {
+      if (academicTransport != null) {
+        throw _academicTransportException(
+          isTimeout: false,
+          transport: academicTransport,
+        );
+      }
       rethrow;
     }
     if (kDebugMode) {
@@ -1135,7 +1513,9 @@ class AcademicNativeAuthService {
         'setCookieNames=$setCookieNames',
       );
     }
-    _saveCookies(uri, response.cookies);
+    if (!isEportalHost) {
+      _saveCookies(uri, response.cookies);
+    }
     return response;
   }
 
@@ -1166,10 +1546,20 @@ class AcademicNativeAuthService {
         );
         debugPrintStack(label: '[SHU_AUTH] stack', stackTrace: stackTrace);
       }
-      throw const AcademicNativeAuthException(
-        'timeout',
-        '连接学校认证服务超时，请使用校园网访问',
-      );
+      throw switch (_target) {
+        _NativeAuthTarget.academic => _academicTransportException(
+            isTimeout: true,
+            transport: _academicCompletionTransport,
+          ),
+        _NativeAuthTarget.webVpn => const AcademicNativeAuthException(
+            'timeout',
+            '连接 WebVPN 服务超时，请稍后重试',
+          ),
+        _ => const AcademicNativeAuthException(
+            'timeout',
+            '连接学校认证服务超时，请稍后重试',
+          ),
+      };
     } on AcademicNativeAuthException catch (error, stackTrace) {
       if (kDebugMode) {
         debugPrint(
@@ -1229,6 +1619,29 @@ class AcademicNativeAuthService {
   }
 
   void _saveCookies(Uri source, List<Cookie> cookies) {
+    if (CampusServiceRoutes.academic
+        .ownsHost(source.host, transport: CampusTransport.webVpn)) {
+      final canonicalHost =
+          CampusServiceRoutes.academic.hostFor(CampusTransport.webVpn);
+      final proxied = <Cookie>[];
+      for (final cookie in cookies) {
+        // Portal owns webvpn-token; never persist a proxied shadow copy.
+        if (cookie.name == 'webvpn-token') continue;
+        final rewritten = Cookie(cookie.name, cookie.value)
+          ..domain = canonicalHost
+          ..path = cookie.path?.isNotEmpty == true ? cookie.path : '/'
+          ..expires = cookie.expires
+          ..maxAge = cookie.maxAge
+          ..secure = cookie.secure
+          ..httpOnly = cookie.httpOnly;
+        proxied.add(rewritten);
+      }
+      _cookieStore.save(
+        CampusServiceRoutes.academic.baseUriFor(CampusTransport.webVpn),
+        proxied,
+      );
+      return;
+    }
     if (_target != _NativeAuthTarget.graduate) {
       _cookieStore.save(source, cookies);
       return;
@@ -1253,16 +1666,35 @@ class AcademicNativeAuthService {
     _cookieStore.save(source, scoped);
   }
 
-  String _cookieHeader(Uri uri) => _cookieStore.headerFor(uri);
+  String _cookieHeader(Uri uri) {
+    final scoped = _cookieStore.headerFor(uri);
+    final token = _portalWebVpnToken;
+    if (token == null ||
+        token.isEmpty ||
+        !CampusServiceRoutes.academic
+            .ownsHost(uri.host, transport: CampusTransport.webVpn)) {
+      return scoped;
+    }
+    final filtered = scoped
+        .split(';')
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty && !part.startsWith('webvpn-token='))
+        .join('; ');
+    return filtered.isEmpty
+        ? 'webvpn-token=$token'
+        : 'webvpn-token=$token; $filtered';
+  }
 
   String _extractParams(Uri loginUri) {
     final index = loginUri.path.indexOf(_newssoPathMarker);
     if (index < 0) {
-      throw const AcademicNativeAuthException('missingParams', '认证地址缺少登录参数');
+      throw const AcademicNativeAuthException(
+          'missingParams', '登录入口参数异常，请稍后重试');
     }
     final params = loginUri.path.substring(index + _newssoPathMarker.length);
     if (params.isEmpty) {
-      throw const AcademicNativeAuthException('missingParams', '认证地址缺少登录参数');
+      throw const AcademicNativeAuthException(
+          'missingParams', '登录入口参数异常，请稍后重试');
     }
     return params;
   }
@@ -1284,7 +1716,7 @@ class AcademicNativeAuthService {
         _username == null ||
         _encryptedPassword == null) {
       throw const AcademicNativeAuthException(
-          'challengeExpired', '登录状态已失效，请重新输入账号密码');
+          'challengeExpired', '登录已失效，请重新输入学号和密码');
     }
     return uri;
   }
@@ -1313,7 +1745,7 @@ class AcademicNativeAuthService {
         : _isShuHost(host);
     if (uri.scheme != 'https' || !allowed) {
       throw const AcademicNativeAuthException(
-          'unsafeRedirect', '认证服务返回了非上海大学的跳转地址');
+          'unsafeRedirect', '学校认证跳转地址异常，已取消登录');
     }
   }
 
@@ -1329,10 +1761,10 @@ class AcademicNativeAuthService {
         'invalidCode' => '验证码错误或已失效',
         'userLocked' => '账户已被锁定，请稍后重试',
         'ipLimitExceeded' => '登录请求过于频繁，请稍后重试',
-        'sendError' || 'senderror' => '验证码发送过于频繁，请切换验证方式或稍后再试',
+        'sendError' || 'senderror' => '验证码发送过于频繁，请切换验证方式或稍后重试',
         'userNotAllowed' => '该账户暂时无法登录此服务',
-        'internalServerError' => '学校认证服务暂时不可用',
-        _ => '登录失败，请稍后重试（$code）',
+        'internalServerError' => '学校认证服务暂时不可用，请稍后重试',
+        _ => '登录失败，请稍后重试',
       };
 }
 

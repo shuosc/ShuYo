@@ -5,15 +5,19 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import '../../core/campus_service_route.dart';
 import '../../core/classroom_url_resolver.dart';
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/classroom.dart';
 import '../models/common.dart';
-import 'classroom_auth_service.dart';
 import 'academic_auth_service.dart';
+import 'campus_route_controller.dart';
+import 'classroom_auth_service.dart';
 import 'http_timeout.dart';
+import 'webvpn_gateway_service.dart';
 
-class ClassroomApiException implements Exception {
+class ClassroomApiException implements UserFacingException {
   const ClassroomApiException(
     this.message, {
     this.statusCode,
@@ -21,6 +25,7 @@ class ClassroomApiException implements Exception {
     this.cause,
   });
 
+  @override
   final String message;
   final int? statusCode;
   final ClassroomAccessMode? accessMode;
@@ -56,18 +61,12 @@ class ClassroomApiException implements Exception {
   }
 
   @override
-  String toString() {
-    final code = statusCode;
-    if (code == null) {
-      return message;
-    }
-    return '$message ($code)';
-  }
+  String toString() => message;
 }
 
 class ClassroomWebVpnAuthException extends ClassroomApiException {
   const ClassroomWebVpnAuthException()
-      : super('WebVPN登录已失效，需要重新登录', accessMode: ClassroomAccessMode.webVpn);
+      : super('WebVPN 登录已失效，请重新登录', accessMode: ClassroomAccessMode.webVpn);
 }
 
 class ClassroomApiClient {
@@ -75,39 +74,95 @@ class ClassroomApiClient {
     ClassroomAuthService? authService,
     http.Client? httpClient,
     Future<WebVpnSessionStatus> Function()? webVpnSessionValidator,
+    CampusRouteController? routeController,
   })  : _webVpnSessionValidator = webVpnSessionValidator ??
-            (() => AcademicAuthService().validateWebVpnSession()),
+            (() => WebVpnGatewayService.shared.validateSession()),
         _authService = authService ?? ClassroomAuthService(),
-        _httpClient = httpClient ?? IOClient(HttpClient());
+        _httpClient = httpClient ??
+            IOClient(HttpClient()..connectionTimeout = HttpTimeout.connect),
+        _routeController = routeController ?? CampusRouteController.shared;
 
   final ClassroomAuthService _authService;
   final http.Client _httpClient;
   final Future<WebVpnSessionStatus> Function() _webVpnSessionValidator;
+  final CampusRouteController _routeController;
+
+  static ClassroomAccessMode _modeFor(CampusTransport transport) =>
+      transport == CampusTransport.webVpn
+          ? ClassroomAccessMode.webVpn
+          : ClassroomAccessMode.direct;
+
+  static CampusTransport _transportFor(ClassroomAccessMode mode) =>
+      mode == ClassroomAccessMode.webVpn
+          ? CampusTransport.webVpn
+          : CampusTransport.direct;
+
+  static bool _isFallbackTransportFailure(Object error) {
+    if (error is ClassroomWebVpnAuthException) return false;
+    if (error is ClassroomApiException) {
+      final cause = error.cause;
+      if (cause is TimeoutException ||
+          cause is SocketException ||
+          cause is TlsException ||
+          cause is HttpException ||
+          cause is http.ClientException) {
+        return true;
+      }
+      final status = error.statusCode;
+      return status == 403 || status == 502 || status == 503 || status == 504;
+    }
+    return error is TimeoutException ||
+        error is SocketException ||
+        error is TlsException ||
+        error is HttpException ||
+        error is http.ClientException;
+  }
 
   Future<ClassroomSearchOptions> fetchSearchOptions({
     ClassroomAccessMode? accessMode,
-  }) async {
-    final mode = accessMode ?? ClassroomUrlResolver.accessMode;
-    final form =
-        await _postJson('/build/findSearchRoomSearchForm', accessMode: mode);
-    final section = await _postJson('/course/findSection', accessMode: mode);
-    return parseSearchOptions(form, section);
+  }) {
+    return _routeController.runRead(
+      service: CampusService.classroom,
+      forcedTransport: accessMode == null ? null : _transportFor(accessMode),
+      isTransportFailure: _isFallbackTransportFailure,
+      isWebVpnAuthError: (error) => error is ClassroomWebVpnAuthException,
+      operation: (transport) async {
+        final mode = _modeFor(transport);
+        final form = await _postJson(
+          '/build/findSearchRoomSearchForm',
+          accessMode: mode,
+        );
+        final section = await _postJson(
+          '/course/findSection',
+          accessMode: mode,
+        );
+        return parseSearchOptions(form, section);
+      },
+    );
   }
 
   Future<ClassroomBuildingSchedule> fetchBuildingSchedule({
     required ClassroomBuilding building,
     required DateTime date,
     ClassroomAccessMode? accessMode,
-  }) async {
-    final json = await _postJson(
-      '/build/findBuildRoomType',
-      accessMode: accessMode ?? ClassroomUrlResolver.accessMode,
-      body: {
-        'buildId': building.id.toString(),
-        'courseDate': _dateParam(date),
+  }) {
+    return _routeController.runRead(
+      service: CampusService.classroom,
+      forcedTransport: accessMode == null ? null : _transportFor(accessMode),
+      isTransportFailure: _isFallbackTransportFailure,
+      isWebVpnAuthError: (error) => error is ClassroomWebVpnAuthException,
+      operation: (transport) async {
+        final json = await _postJson(
+          '/build/findBuildRoomType',
+          accessMode: _modeFor(transport),
+          body: {
+            'buildId': building.id.toString(),
+            'courseDate': _dateParam(date),
+          },
+        );
+        return parseBuildingSchedule(json, building: building);
       },
     );
-    return parseBuildingSchedule(json, building: building);
   }
 
   static ClassroomSearchOptions parseSearchOptions(
@@ -159,6 +214,7 @@ class ClassroomApiClient {
     // if settings change while session cookies are being read.
     final useWebVpn = accessMode == ClassroomAccessMode.webVpn;
     final accessRevision = ClassroomUrlResolver.revision;
+    final routeRevision = _routeController.revision;
     final uri = ClassroomUrlResolver.uri(path, accessMode: accessMode);
     try {
       final headers = await _headers(uri, useWebVpn: useWebVpn);
@@ -168,11 +224,17 @@ class ClassroomApiClient {
           headers: headers,
           body: body,
         ),
-        message: '空教室查询请求超时，请稍后再试',
+        message: '空教室查询超时，请稍后重试',
       );
+      final finalUri = response.request?.url;
+      if (useWebVpn &&
+          finalUri != null &&
+          WebVpnGatewayService.isPortalUri(finalUri)) {
+        throw const ClassroomWebVpnAuthException();
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ClassroomApiException(
-          '空教室查询请求失败',
+          '空教室查询失败，请稍后重试',
           statusCode: response.statusCode,
         );
       }
@@ -180,7 +242,7 @@ class ClassroomApiClient {
       final code = intValue(decoded['code']);
       if (code != 200) {
         throw ClassroomApiException(
-          stringValue(decoded['msg'], '空教室查询失败'),
+          stringValue(decoded['msg'], '空教室查询失败，请稍后重试'),
           statusCode: code,
         );
       }
@@ -188,7 +250,9 @@ class ClassroomApiClient {
     } on ClassroomWebVpnAuthException {
       rethrow;
     } catch (error, stackTrace) {
-      if (useWebVpn && accessRevision == ClassroomUrlResolver.revision) {
+      if (useWebVpn &&
+          accessRevision == ClassroomUrlResolver.revision &&
+          routeRevision == _routeController.revision) {
         var status = WebVpnSessionStatus.unavailable;
         try {
           status = await _webVpnSessionValidator();
@@ -196,6 +260,7 @@ class ClassroomApiClient {
           // A failed probe does not establish that the login has expired.
         }
         if (accessRevision == ClassroomUrlResolver.revision &&
+            routeRevision == _routeController.revision &&
             status == WebVpnSessionStatus.loginRequired) {
           throw const ClassroomWebVpnAuthException();
         }
@@ -233,10 +298,10 @@ class ClassroomApiClient {
     try {
       decoded = jsonDecode(body);
     } on FormatException {
-      throw const ClassroomApiException('加载失败，请稍后再试');
+      throw const ClassroomApiException('加载失败，请稍后重试');
     }
     if (decoded is! JsonMap) {
-      throw const ClassroomApiException('加载失败，请稍后再试');
+      throw const ClassroomApiException('加载失败，请稍后重试');
     }
     return decoded;
   }

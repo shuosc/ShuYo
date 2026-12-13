@@ -34,7 +34,7 @@ class HttpTimeout {
   static Future<T> request<T>(
     Future<T> future, {
     Duration timeout = normal,
-    String message = '网络请求超时，请稍后再试',
+    String message = '网络请求超时，请稍后重试',
   }) {
     return future.timeout(
       timeout,

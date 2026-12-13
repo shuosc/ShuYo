@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/campus_service_route.dart';
 import '../../core/classroom_url_resolver.dart';
 import '../../data/models/classroom.dart';
 import '../../data/models/client_backend.dart';
 import '../../data/repositories/classroom_repository.dart';
+import '../../data/services/campus_route_controller.dart';
 import '../../data/services/classroom_api_client.dart';
 import '../../data/services/unified_account_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/custom_background.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -27,8 +31,10 @@ class EmptyClassroomPage extends StatefulWidget {
     this.initialCampus = ClassroomCampus.defaultName,
     this.onWebVpnExpired,
     this.onWebVpnRecoveryRequired,
+    this.onPreferDirect,
     this.onDisableWebVpn,
     this.webVpnServiceStatus,
+    this.routeController,
   });
 
   final ClassroomRepository repository;
@@ -39,9 +45,15 @@ class EmptyClassroomPage extends StatefulWidget {
   final Future<WebVpnRecoveryOutcome> Function(bool interactive)?
       onWebVpnRecoveryRequired;
 
-  /// Turns off global WebVPN and reports whether direct retry can proceed.
+  /// Pins empty-classroom queries to direct transport without turning off
+  /// global WebVPN for other campus services.
+  final Future<bool> Function()? onPreferDirect;
+
+  /// Legacy callback for turning off global WebVPN when [onPreferDirect] is
+  /// not supplied.
   final Future<bool> Function()? onDisableWebVpn;
   final WebVpnServiceStatus Function()? webVpnServiceStatus;
+  final CampusRouteController? routeController;
 
   @override
   State<EmptyClassroomPage> createState() => _EmptyClassroomPageState();
@@ -71,6 +83,25 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
 
   ClassroomBuilding? get _queryBuilding =>
       _searchingCampus ? null : _selectedBuilding;
+
+  CampusRouteController get _routeController =>
+      widget.routeController ?? CampusRouteController.shared;
+
+  ClassroomAccessMode get _defaultAccessMode {
+    if (_routeController.isDirectPreferred(CampusService.classroom)) {
+      return ClassroomAccessMode.direct;
+    }
+    if (_routeController.preferredTransport(CampusService.classroom) ==
+        CampusTransport.webVpn) {
+      return ClassroomAccessMode.webVpn;
+    }
+    return ClassroomUrlResolver.accessMode;
+  }
+
+  bool get _webVpnFallbackAllowed =>
+      (_routeController.webVpnFallbackEnabled ||
+          ClassroomUrlResolver.usesWebVpn) &&
+      !_routeController.isDirectPreferred(CampusService.classroom);
 
   @override
   void initState() {
@@ -174,62 +205,71 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
     if (options.buildings.isEmpty) {
       return const Center(child: _ResultMessage('暂无教学楼'));
     }
+    final expanded = usesExpandedLayout(context);
+    final bottomInset = expanded ? MediaQuery.paddingOf(context).bottom : 0.0;
     return SafeArea(
       top: false,
-      child: RefreshIndicator(
-        onRefresh: _refresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            _filterSliver(
-              _SearchControls(
-                options: options,
-                selectedCampus: _selectedCampus,
-                selectedBuilding: _queryBuilding,
-                selectedSections: _selectedSections,
-                selectedDate: _selectedDate,
-                fixedDate: widget.fixedDate,
-                onCampusChanged: _setCampus,
-                onBuildingChanged: _searchingCampus ? null : _setBuilding,
-                onPickSections: _pickSections,
-                onPickDate: _pickDate,
-              ),
-            ),
-            _filterSliver(
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: _ClassroomSegments(
-                  segments: const [
-                    ButtonSegment(
-                        value: _ClassroomView.available, label: Text('找空教室')),
-                    ButtonSegment(
-                        value: _ClassroomView.arrangements,
-                        label: Text('教室安排')),
-                  ],
-                  selected: _view,
-                  onChanged: _setView,
-                ),
-              ),
-            ),
-            if (_view == _ClassroomView.arrangements)
+      bottom: !expanded,
+      child: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.canvasMaxWidth,
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
               _filterSliver(
-                _ArrangementFilters(
-                  controller: _courseSearch,
-                  scope: _arrangementScope,
-                  onlyArranged: _onlyArranged,
-                  onSearch: _setKeyword,
-                  onClear: () {
-                    _courseSearch.clear();
-                    _setKeyword('');
-                  },
-                  onScope: (value) => setState(() => _arrangementScope = value),
-                  onOnlyArranged: (value) =>
-                      setState(() => _onlyArranged = value),
+                _SearchControls(
+                  options: options,
+                  selectedCampus: _selectedCampus,
+                  selectedBuilding: _queryBuilding,
+                  selectedSections: _selectedSections,
+                  selectedDate: _selectedDate,
+                  fixedDate: widget.fixedDate,
+                  onCampusChanged: _setCampus,
+                  onBuildingChanged: _searchingCampus ? null : _setBuilding,
+                  onPickSections: _pickSections,
+                  onPickDate: _pickDate,
                 ),
               ),
-            _results(),
-          ],
+              _filterSliver(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: _ClassroomSegments(
+                    segments: const [
+                      ButtonSegment(
+                          value: _ClassroomView.available, label: Text('找空教室')),
+                      ButtonSegment(
+                          value: _ClassroomView.arrangements,
+                          label: Text('教室安排')),
+                    ],
+                    selected: _view,
+                    onChanged: _setView,
+                  ),
+                ),
+              ),
+              if (_view == _ClassroomView.arrangements)
+                _filterSliver(
+                  _ArrangementFilters(
+                    controller: _courseSearch,
+                    scope: _arrangementScope,
+                    onlyArranged: _onlyArranged,
+                    onSearch: _setKeyword,
+                    onClear: () {
+                      _courseSearch.clear();
+                      _setKeyword('');
+                    },
+                    onScope: (value) =>
+                        setState(() => _arrangementScope = value),
+                    onOnlyArranged: (value) =>
+                        setState(() => _onlyArranged = value),
+                  ),
+                ),
+              _results(),
+              if (bottomInset > 0)
+                SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
+            ],
+          ),
         ),
       ),
     );
@@ -274,7 +314,6 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
     bool force = false,
     ClassroomAccessMode? accessMode,
   }) async {
-    final mode = accessMode ?? ClassroomUrlResolver.accessMode;
     if (_loadingOptions) {
       return;
     }
@@ -289,15 +328,15 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
       final options = await _withWebVpnRecovery(
         () => widget.repository.loadOptions(
           forceRefresh: force,
-          accessMode: mode,
+          accessMode: accessMode,
         ),
-        accessMode: mode,
+        accessMode: accessMode,
       );
       if (!mounted) {
         return;
       }
       setState(() => _applyOptions(options));
-      await _search(forceRefresh: force, accessMode: mode);
+      await _search(forceRefresh: force, accessMode: accessMode);
     } finally {
       _loadingOptions = false;
       if (mounted) {
@@ -319,16 +358,19 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
 
   Future<T> _withWebVpnRecovery<T>(
     Future<T> Function() operation, {
-    required ClassroomAccessMode accessMode,
+    ClassroomAccessMode? accessMode,
     bool Function()? isCurrent,
   }) async {
     final accessRevision = ClassroomUrlResolver.revision;
+    final routeRevision = _routeController.revision;
+    final fallbackMode = accessMode ?? _defaultAccessMode;
     bool canRecover() =>
         mounted &&
         (isCurrent?.call() ?? true) &&
-        accessMode == ClassroomAccessMode.webVpn &&
-        ClassroomUrlResolver.usesWebVpn &&
-        accessRevision == ClassroomUrlResolver.revision;
+        accessMode != ClassroomAccessMode.direct &&
+        _webVpnFallbackAllowed &&
+        accessRevision == ClassroomUrlResolver.revision &&
+        routeRevision == _routeController.revision;
     try {
       try {
         return await operation();
@@ -337,7 +379,7 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
         if (!canRecover()) rethrow;
         if (_webVpnServiceUnavailable) {
           throw const ClassroomApiException(
-            '暂时无法连接WebVPN，请稍后重试',
+            '暂时无法连接 WebVPN，请稍后重试',
             accessMode: ClassroomAccessMode.webVpn,
           );
         }
@@ -359,19 +401,19 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
             rethrow;
           case WebVpnRecoveryOutcome.unavailable:
             throw const ClassroomApiException(
-              '暂时无法连接WebVPN，请稍后重试',
+              '暂时无法连接 WebVPN，请稍后重试',
               accessMode: ClassroomAccessMode.webVpn,
             );
           case WebVpnRecoveryOutcome.businessFailure:
             throw const ClassroomApiException(
-              'WebVPN会话恢复失败，请稍后重试',
+              'WebVPN 登录恢复失败，请稍后重试',
               accessMode: ClassroomAccessMode.webVpn,
             );
         }
       }
     } catch (error, stackTrace) {
       Error.throwWithStackTrace(
-        ClassroomApiException.forRequest(error, accessMode: accessMode),
+        ClassroomApiException.forRequest(error, accessMode: fallbackMode),
         stackTrace,
       );
     }
@@ -383,11 +425,11 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
 
   Widget _failureState(Object error, {bool initialLoad = false}) {
     final mode = error is ClassroomApiException
-        ? error.accessMode ?? ClassroomUrlResolver.accessMode
-        : ClassroomUrlResolver.accessMode;
+        ? error.accessMode ?? _defaultAccessMode
+        : _defaultAccessMode;
     final needsAuthentication =
         error is ClassroomWebVpnAuthException && !_webVpnServiceUnavailable;
-    final disableWebVpn = widget.onDisableWebVpn;
+    final tryDirect = widget.onPreferDirect ?? widget.onDisableWebVpn;
     final state = EmptyState(
       icon: initialLoad ? Icons.meeting_room_outlined : Icons.error_outline,
       title: initialLoad ? '空教室加载失败' : '查询失败',
@@ -396,14 +438,23 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
         accessMode: mode,
         needsAuthentication: needsAuthentication,
         retryingMode: _retryingMode,
-        onRetry: () =>
-            _retry(error, initialLoad: initialLoad, accessMode: mode),
-        onTryDirect: disableWebVpn == null
+        onRetry: () {
+          if (mode == ClassroomAccessMode.webVpn) {
+            _routeController.clearDirectPreference(CampusService.classroom);
+          }
+          _retry(
+            error,
+            initialLoad: initialLoad,
+            accessMode: mode,
+          );
+        },
+        onTryDirect: tryDirect == null
             ? null
             : () => _retry(
                   error,
                   initialLoad: initialLoad,
-                  disableWebVpn: disableWebVpn,
+                  accessMode: ClassroomAccessMode.direct,
+                  switchToDirect: tryDirect,
                 ),
       ),
     );
@@ -422,7 +473,7 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
     Object error, {
     required bool initialLoad,
     ClassroomAccessMode? accessMode,
-    Future<bool> Function()? disableWebVpn,
+    Future<bool> Function()? switchToDirect,
   }) async {
     if (_retryingMode != null || _loadingOptions) return;
     setState(() {
@@ -430,10 +481,11 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
       _retryingMode = accessMode ?? ClassroomAccessMode.direct;
     });
     try {
-      // With no access-mode override, the retry follows the saved preference.
-      if (disableWebVpn != null) {
-        final disabled = await disableWebVpn();
-        if (!disabled || !mounted) return;
+      // Switching to direct pins only the classroom route (or applies the
+      // injected handler) before executing a direct retry.
+      if (switchToDirect != null) {
+        final switched = await switchToDirect();
+        if (!switched || !mounted) return;
       }
       // Bypass query caches so the retry actually tries the selected route.
       if (initialLoad) {
@@ -531,9 +583,9 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
   Future<void> _pickSections() async {
     final options = _options;
     if (options == null) return;
-    final selected = await showModalBottomSheet<Set<int>>(
+    final selected = await showShuYoAdaptiveSheet<Set<int>>(
       context: context,
-      isScrollControlled: true,
+      maxWidth: 500,
       showDragHandle: true,
       useSafeArea: true,
       builder: (context) => _SectionPickerSheet(
@@ -599,7 +651,6 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
     final buildings = building == null ? _campusBuildings() : [building];
     final loads = buildings.map(_BuildingLoad.new).toList(growable: false);
     final date = _selectedDate;
-    final mode = accessMode ?? ClassroomUrlResolver.accessMode;
     setState(() => _buildingLoads = loads);
     bool isCurrent() => mounted && identical(loads, _buildingLoads);
 
@@ -617,9 +668,9 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
             building: load.building,
             date: date,
             forceRefresh: forceRefresh,
-            accessMode: mode,
+            accessMode: accessMode,
           ),
-          accessMode: mode,
+          accessMode: accessMode,
           isCurrent: isCurrent,
         );
         if (!isCurrent()) return;
@@ -653,7 +704,7 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
 
   String _friendlyError(Object error) {
     final failure = error is ClassroomApiException ? error : null;
-    final mode = failure?.accessMode ?? ClassroomUrlResolver.accessMode;
+    final mode = failure?.accessMode ?? _defaultAccessMode;
     if (mode == ClassroomAccessMode.webVpn) {
       if (error is ClassroomWebVpnAuthException && !_webVpnServiceUnavailable) {
         return error.message;
@@ -665,7 +716,8 @@ class _EmptyClassroomPageState extends State<EmptyClassroomPage> {
     }
     return ClassroomAccessWindow.directFailureMessage(
       detail: failure?.message,
-      webVpnEnabled: ClassroomUrlResolver.usesWebVpn,
+      webVpnEnabled: _routeController.webVpnFallbackEnabled ||
+          ClassroomUrlResolver.usesWebVpn,
     );
   }
 }
@@ -698,9 +750,9 @@ class _ClassroomFailureActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final busy = retryingMode != null;
     final retryLabel = needsAuthentication
-        ? '恢复WebVPN登录'
+        ? '恢复 WebVPN 登录'
         : accessMode == ClassroomAccessMode.webVpn
-            ? '重试WebVPN'
+            ? '重试 WebVPN'
             : '重试';
     final retry = FilledButton.icon(
       onPressed: busy ? null : onRetry,
@@ -732,7 +784,7 @@ class _ClassroomFailureActions extends StatelessWidget {
         return width;
       }
 
-      final requiredWidth = buttonWidth('尝试直连') + buttonWidth('重试WebVPN') + 12;
+      final requiredWidth = buttonWidth('尝试直连') + buttonWidth('重试 WebVPN') + 12;
       if (constraints.maxWidth < requiredWidth) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

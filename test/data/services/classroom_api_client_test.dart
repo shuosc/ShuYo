@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shuyo/core/campus_service_route.dart';
 import 'package:shuyo/core/classroom_url_resolver.dart';
 import 'package:shuyo/data/models/classroom.dart';
+import 'package:shuyo/data/services/campus_route_controller.dart';
 import 'package:shuyo/data/services/classroom_api_client.dart';
 import 'package:shuyo/data/services/academic_auth_service.dart';
 import 'package:shuyo/data/services/classroom_auth_service.dart';
@@ -31,14 +33,24 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     ClassroomUrlResolver.configure(useWebVpn: false);
+    CampusRouteController.shared.resetForTesting();
   });
 
   tearDown(() {
     ClassroomUrlResolver.configure(useWebVpn: false);
+    CampusRouteController.shared.resetForTesting();
   });
 
-  test('a failed superseded request retains its original API error', () async {
+  void enableWebVpnMode({bool directUnreachable = true}) {
     ClassroomUrlResolver.configure(useWebVpn: true);
+    CampusRouteController.shared.configure(webVpnFallbackEnabled: true);
+    if (directUnreachable) {
+      CampusRouteController.shared.markDirectUnreachable(CampusService.classroom);
+    }
+  }
+
+  test('a failed superseded request retains its original API error', () async {
+    enableWebVpnMode();
     final sent = Completer<void>();
     final response = Completer<http.Response>();
     final client = ClassroomApiClient(
@@ -54,6 +66,7 @@ void main() {
     final pending = client.fetchBuildingSchedule(
       building: _building,
       date: DateTime(2026, 10, 26),
+      accessMode: ClassroomAccessMode.webVpn,
     );
     final assertion = expectLater(
       pending,
@@ -64,12 +77,13 @@ void main() {
     );
     await sent.future;
     ClassroomUrlResolver.configure(useWebVpn: false);
+    CampusRouteController.shared.configure(webVpnFallbackEnabled: false);
     response.complete(http.Response('unavailable', 503));
     await assertion;
   });
 
   test('all classroom endpoints use WebVPN and its gateway cookie', () async {
-    ClassroomUrlResolver.configure(useWebVpn: true);
+    enableWebVpnMode();
     final requests = <http.Request>[];
     final client = ClassroomApiClient(
       authService: ClassroomAuthService(
@@ -97,6 +111,61 @@ void main() {
       expect(request.headers['cookie'], 'webvpn-token=gateway');
       expect(request.headers['referer'], ClassroomUrlResolver.webVpnBaseUrl);
     }
+  });
+
+  test('direct-first succeeds without touching WebVPN even when enabled',
+      () async {
+    enableWebVpnMode(directUnreachable: false);
+    final requests = <http.Request>[];
+    final client = ClassroomApiClient(
+      authService: ClassroomAuthService(
+        cookieLoader: (_) async => fail('direct success must not read cookies'),
+      ),
+      httpClient: MockClient((request) async {
+        requests.add(request);
+        return http.Response('{"code":200,"data":{}}', 200);
+      }),
+    );
+
+    await client.fetchBuildingSchedule(
+      building: _building,
+      date: DateTime(2026, 10, 26),
+    );
+    expect(requests.single.url.host, ClassroomUrlResolver.directHost);
+  });
+
+  test('falls back to WebVPN automatically when direct fails with transport error',
+      () async {
+    enableWebVpnMode(directUnreachable: false);
+    final hosts = <String>[];
+    final client = ClassroomApiClient(
+      authService: ClassroomAuthService(
+        cookieLoader: (_) async => _portalCookies,
+      ),
+      httpClient: MockClient((request) async {
+        hosts.add(request.url.host);
+        if (request.url.host == ClassroomUrlResolver.directHost) {
+          throw const SocketException('closed window');
+        }
+        return http.Response('{"code":200,"data":{}}', 200);
+      }),
+    );
+
+    await client.fetchBuildingSchedule(
+      building: _building,
+      date: DateTime(2026, 10, 26),
+    );
+    expect(hosts, [
+      ClassroomUrlResolver.directHost,
+      ClassroomUrlResolver.webVpnHost,
+    ]);
+    // Subsequent call within TTL skips direct wait.
+    await client.fetchBuildingSchedule(
+      building: _building,
+      date: DateTime(2026, 10, 27),
+    );
+    expect(hosts.last, ClassroomUrlResolver.webVpnHost);
+    expect(hosts, hasLength(3));
   });
 
   test(
@@ -128,7 +197,7 @@ void main() {
   test(
       'a WebVPN request stays on its host if the switch changes while cookies load',
       () async {
-    ClassroomUrlResolver.configure(useWebVpn: true);
+    enableWebVpnMode();
     final portal = Completer<List<SessionCookie>>();
     final cookieReads = <Uri>[];
     late http.Request sent;
@@ -151,6 +220,7 @@ void main() {
       date: DateTime(2026, 10, 26),
     );
     ClassroomUrlResolver.configure(useWebVpn: false);
+    CampusRouteController.shared.configure(webVpnFallbackEnabled: false);
     portal.complete(_portalCookies);
     await pending;
 
@@ -166,7 +236,7 @@ void main() {
   test(
     'uses the persisted gateway session rather than reporting a false expiry',
     () async {
-      ClassroomUrlResolver.configure(useWebVpn: true);
+      enableWebVpnMode();
       SharedPreferences.setMockInitialValues({
         WebVpnSessionStore.cachedCookiesKey:
             '{"portal":[{"name":"webvpn-token","value":"saved"}]}',
@@ -190,7 +260,7 @@ void main() {
   test(
     'does not send an unauthenticated WebVPN request without a stored token',
     () async {
-      ClassroomUrlResolver.configure(useWebVpn: true);
+      enableWebVpnMode();
       var sent = false;
       final client = ClassroomApiClient(
         authService: ClassroomAuthService(cookieLoader: (_) async => const []),
@@ -263,7 +333,7 @@ void main() {
   ]) {
     test('normalizes ${error.runtimeType} with the actual WebVPN route',
         () async {
-      ClassroomUrlResolver.configure(useWebVpn: true);
+      enableWebVpnMode();
       final client = ClassroomApiClient(
         authService:
             ClassroomAuthService(cookieLoader: (_) async => _portalCookies),
@@ -272,7 +342,10 @@ void main() {
       );
       await expectLater(
         client.fetchBuildingSchedule(
-            building: _building, date: DateTime(2026, 11, 8)),
+          building: _building,
+          date: DateTime(2026, 11, 8),
+          accessMode: ClassroomAccessMode.webVpn,
+        ),
         throwsA(isA<ClassroomApiException>()
             .having(
                 (e) => e.accessMode, 'actual route', ClassroomAccessMode.webVpn)
@@ -285,7 +358,7 @@ void main() {
 
   test('a failing session probe preserves the original request failure',
       () async {
-    ClassroomUrlResolver.configure(useWebVpn: true);
+    enableWebVpnMode();
     final error = TimeoutException('request timed out');
     final client = ClassroomApiClient(
       authService:
@@ -295,7 +368,10 @@ void main() {
     );
     await expectLater(
       client.fetchBuildingSchedule(
-          building: _building, date: DateTime(2026, 11, 8)),
+        building: _building,
+        date: DateTime(2026, 11, 8),
+        accessMode: ClassroomAccessMode.webVpn,
+      ),
       throwsA(isA<ClassroomApiException>()
           .having((e) => e.cause, 'request cause', same(error))),
     );
@@ -303,7 +379,7 @@ void main() {
 
   test('a confirmed rejected session produces an authentication failure',
       () async {
-    ClassroomUrlResolver.configure(useWebVpn: true);
+    enableWebVpnMode();
     final client = ClassroomApiClient(
       authService:
           ClassroomAuthService(cookieLoader: (_) async => _portalCookies),
@@ -312,13 +388,16 @@ void main() {
     );
     await expectLater(
       client.fetchBuildingSchedule(
-          building: _building, date: DateTime(2026, 11, 8)),
+        building: _building,
+        date: DateTime(2026, 11, 8),
+        accessMode: ClassroomAccessMode.webVpn,
+      ),
       throwsA(isA<ClassroomWebVpnAuthException>()),
     );
   });
 
   test('HTTP errors retain their status code and original route', () async {
-    ClassroomUrlResolver.configure(useWebVpn: true);
+    enableWebVpnMode();
     final client = ClassroomApiClient(
       authService:
           ClassroomAuthService(cookieLoader: (_) async => _portalCookies),
@@ -328,7 +407,10 @@ void main() {
     );
     await expectLater(
       client.fetchBuildingSchedule(
-          building: _building, date: DateTime(2026, 11, 8)),
+        building: _building,
+        date: DateTime(2026, 11, 8),
+        accessMode: ClassroomAccessMode.webVpn,
+      ),
       throwsA(isA<ClassroomApiException>()
           .having((e) => e.statusCode, 'HTTP status', 502)
           .having(

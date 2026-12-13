@@ -73,7 +73,7 @@ class GraduateScheduleApiClient {
     );
     final data = account['data'];
     if (data is! JsonMap || stringValue(data['userId']).trim() != studentId) {
-      throw const AcademicAuthException('研究生系统登录账号不匹配，请重新登录');
+      throw const AcademicAuthException('研究生系统登录账户不匹配，请重新登录');
     }
     // The portal's _WEU is not enough for the schedule API. Loading the
     // module issues the context cookie that the follow-up XHRs need.
@@ -135,7 +135,7 @@ class GraduateScheduleApiClient {
     final groups = <_GraduateSlot, _GraduatePlacement>{};
     for (final row in rows) {
       if (stringValue(row['XNXQDM']) != rawTerm) {
-        throw const AcademicApiException('研究生系统返回的课表学期不匹配');
+        throw const AcademicApiException('获取的研究生课表与所选学期不匹配');
       }
       final start = intValue(row['KSJCDM']);
       final end = intValue(row['JSJCDM']);
@@ -150,7 +150,7 @@ class GraduateScheduleApiClient {
           weekday > 7 ||
           !_weekMaskPattern.hasMatch(mask) ||
           !mask.contains('1')) {
-        throw const AcademicApiException('研究生课表含有无法识别的排课记录');
+        throw const AcademicApiException('研究生课表数据异常，请稍后重试');
       }
       final weeks = [
         for (var i = 0; i < mask.length; i++)
@@ -250,14 +250,14 @@ class GraduateScheduleApiClient {
     final data = result['datas'];
     final table = data is JsonMap ? data[action] : null;
     if (table is! JsonMap) {
-      throw const AcademicApiException('研究生系统返回的数据格式无法识别');
+      throw const AcademicApiException('研究生系统数据异常，请稍后重试');
     }
     final rows = table['rows'];
     if (rows is! List || rows.any((row) => row is! JsonMap)) {
-      throw const AcademicApiException('研究生系统返回的数据格式无法识别');
+      throw const AcademicApiException('研究生系统数据异常，请稍后重试');
     }
     if (intValue(table['totalSize']) > rows.length) {
-      throw const AcademicApiException('研究生系统返回的数据不完整，请稍后重试');
+      throw const AcademicApiException('研究生系统数据不完整，请稍后重试');
     }
     return rows.cast<JsonMap>();
   }
@@ -283,12 +283,12 @@ class GraduateScheduleApiClient {
           throw AcademicAuthException('研究生系统登录已失效', int.parse(code));
         }
         if (code == '403') throw _requestForbidden;
-        throw const AcademicApiException('研究生系统未能返回数据');
+        throw const AcademicApiException('暂时无法获取研究生系统数据，请稍后重试');
       }
     } on FormatException {
       // Unexpected HTML or an incomplete response is not an empty timetable.
     }
-    throw const AcademicApiException('研究生系统返回的数据格式无法识别');
+    throw const AcademicApiException('研究生系统数据异常，请稍后重试');
   }
 
   Future<http.Response> _send(
@@ -314,7 +314,7 @@ class GraduateScheduleApiClient {
     if (form != null) request.bodyFields = form;
     final response = await HttpTimeout.request(
       _httpClient.send(request).then(http.Response.fromStream),
-      message: '研究生系统请求超时，请稍后再试',
+      message: '研究生系统请求超时，请稍后重试',
     );
     final status = response.statusCode;
     final location = response.headers['location'] ?? '';
@@ -326,14 +326,14 @@ class GraduateScheduleApiClient {
     // A timetable request can be forbidden while the portal session is valid.
     if (status == 403) throw _requestForbidden;
     if (status < 200 || status >= 300) {
-      throw AcademicApiException('研究生系统请求失败', statusCode: status);
+      throw AcademicApiException('研究生系统请求失败，请稍后重试', statusCode: status);
     }
     session.readResponseCookies(uri, response);
     return response;
   }
 
   static const _requestForbidden = AcademicApiException(
-    '研究生系统拒绝了课表请求，请稍后再试',
+    '研究生系统拒绝了课表请求，请稍后重试',
     statusCode: 403,
   );
 

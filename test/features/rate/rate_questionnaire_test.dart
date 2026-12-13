@@ -236,7 +236,7 @@ void main() {
         ));
     await _tap(tester, '启发思考');
     expect(selected, ['a', 'b', 'c']);
-    expect(find.text('最多选择3项'), findsOneWidget);
+    expect(find.text('最多选择 3 项'), findsOneWidget);
     await _tap(tester, '严谨认真');
     await _tap(tester, '启发思考');
     expect(selected, ['a', 'c', 'd']);
@@ -458,7 +458,7 @@ void main() {
     await _tap(tester, '完成');
     await _tap(tester, '提交');
     expect(repo.saved, isEmpty);
-    expect(find.text('“${_tags.title}”最多选择3项'), findsOneWidget);
+    expect(find.text('「${_tags.title}」最多选择 3 项'), findsOneWidget);
     expect(tester.widget<RateOptionGrid>(find.byType(RateOptionGrid)).selected,
         ['a', 'b', 'c', 'd']);
   });
@@ -473,7 +473,7 @@ void main() {
     await _pumpPage(tester, RateEditReviewPage(repository: repo, unit: _unit));
     await _tap(tester, '保存');
     expect(repo.saved, isEmpty);
-    expect(find.text('“${_tags.title}”最多选择3项'), findsOneWidget);
+    expect(find.text('「${_tags.title}」最多选择 3 项'), findsOneWidget);
     await _tap(tester, '风趣幽默');
     await _tap(tester, '保存');
     expect(repo.saved.single.answers['teacher_tags'], ['b', 'c', 'd']);
@@ -506,6 +506,99 @@ void main() {
     await tester.ensureVisible(find.text(_tags.title));
     await tester.pumpAndSettle();
     expect(find.text('1 人回答'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final size in [const Size(1210, 834), const Size(834, 1194)]) {
+    testWidgets(
+        'RatePublishPage renders constrained readable layout and bounded bottom bar on iPad $size',
+        (tester) async {
+      final repo = repository([_overall, _tags, _difficulty]);
+      await _pumpPage(
+        tester,
+        RatePublishPage(
+          repository: repo,
+          unit: _unit,
+          existing: _review({
+            'teacher_tags': ['a']
+          }),
+        ),
+        size: size,
+      );
+
+      final nextBtn = find.widgetWithText(FilledButton, '下一题');
+      final nextRect = tester.getRect(nextBtn);
+      // Bottom action bar must stay anchored at the bottom, never expanded vertically.
+      expect(nextRect.top, greaterThan(size.height - 120));
+      expect(nextRect.height, lessThanOrEqualTo(56));
+      // Content stays centered within readable maxWidth (760).
+      final progressRect = tester.getRect(find.byType(LinearProgressIndicator));
+      expect(progressRect.width, lessThanOrEqualTo(760));
+
+      await _tap(tester, '下一题');
+      expect(find.byType(RateOptionGrid), findsOneWidget);
+      await _tap(tester, '启发思考');
+      await _tap(tester, '下一题');
+      await _tap(tester, '完成');
+      await _tap(tester, '提交');
+      expect(repo.saved, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'RateEditReviewPage renders constrained layout and bounded bottom bar on iPad $size',
+        (tester) async {
+      final repo = repository([_overall, _difficulty, _tags],
+          review: _review({
+            'difficulty': ['easy']
+          }));
+      await _pumpPage(
+        tester,
+        RateEditReviewPage(repository: repo, unit: _unit),
+        size: size,
+      );
+
+      final saveBtn = find.widgetWithText(FilledButton, '保存');
+      final saveRect = tester.getRect(saveBtn);
+      expect(saveRect.top, greaterThan(size.height - 120));
+      expect(saveRect.width, lessThanOrEqualTo(760));
+      expect(saveRect.height, lessThanOrEqualTo(56));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('RateUnitPage renders 2-pane HIG layout on iPad landscape',
+      (tester) async {
+    final repo = repository([_overall, _tags]);
+    await _pumpPage(
+      tester,
+      RateUnitPage(repository: repo, unitId: _unit.id),
+      size: const Size(1210, 834),
+    );
+
+    final headerRect = tester.getRect(find.text(_unit.teacher.displayName));
+    final statRect = tester.getRect(find.text(_tags.title));
+    expect(statRect.left, greaterThan(headerRect.right));
+    expect(find.widgetWithText(FilledButton, '发布评价'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'RateUnitPage renders bounded bottom bar without vertical expansion on iPad portrait',
+      (tester) async {
+    final repo = repository([_overall, _tags]);
+    await _pumpPage(
+      tester,
+      RateUnitPage(repository: repo, unitId: _unit.id),
+      size: const Size(834, 1194),
+    );
+
+    final publishBtn = find.widgetWithText(FilledButton, '发布评价');
+    final btnRect = tester.getRect(publishBtn);
+    expect(btnRect.top, greaterThan(1050));
+    expect(btnRect.width, lessThanOrEqualTo(760));
+    expect(btnRect.height, lessThanOrEqualTo(56));
+    expect(find.text(_tags.title), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

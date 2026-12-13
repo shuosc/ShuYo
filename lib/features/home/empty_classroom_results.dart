@@ -43,15 +43,16 @@ class _ClassroomResults extends StatelessWidget {
   bool get _allLoaded => loads.every((load) => load.schedule != null);
 
   @override
-  Widget build(BuildContext context) => SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        sliver: SliverList.list(
-          children: switch (view) {
-            _ClassroomView.available => _availableRows(context),
-            _ClassroomView.arrangements => _arrangementRows(),
-          },
-        ),
-      );
+  Widget build(BuildContext context) => switch (view) {
+        _ClassroomView.available => SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            sliver: SliverList.list(children: _availableRows(context)),
+          ),
+        _ClassroomView.arrangements => SliverPadding(
+            padding: const EdgeInsets.fromLTRB(0, 4, 0, 24),
+            sliver: SliverList.list(children: _arrangementRows()),
+          ),
+      };
 
   List<Widget> _availableRows(BuildContext context) {
     final availability = {
@@ -93,15 +94,20 @@ class _ClassroomResults extends StatelessWidget {
     ];
   }
 
+  Widget _inset(Widget child) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: child,
+      );
+
   List<Widget> _arrangementRows() {
     final rows = <Widget>[];
     for (final load in loads) {
       final schedule = load.schedule;
       if (schedule == null) {
-        rows.add(_BuildingStatus(
+        rows.add(_inset(_BuildingStatus(
           load: load,
           titleWeight: _arrangementTitleWeight,
-        ));
+        )));
         continue;
       }
       final buildingRows = <Widget>[];
@@ -118,20 +124,20 @@ class _ClassroomResults extends StatelessWidget {
           ));
         }
         if (roomRows.isNotEmpty) {
-          buildingRows.addAll([_FloorLabel(floor.name), ...roomRows]);
+          buildingRows.addAll([_inset(_FloorLabel(floor.name)), ...roomRows]);
         }
       }
       if (buildingRows.isNotEmpty) {
         if (loads.length > 1) {
-          rows.add(_BuildingLabel(
+          rows.add(_inset(_BuildingLabel(
             schedule.building.name,
             weight: _arrangementTitleWeight,
-          ));
+          )));
         }
         rows.addAll(buildingRows);
       }
     }
-    if (rows.isEmpty) rows.add(const _ResultMessage('没有匹配结果'));
+    if (rows.isEmpty) rows.add(_inset(const _ResultMessage('没有匹配结果')));
     return rows;
   }
 
@@ -238,12 +244,15 @@ class _AvailableFloor extends StatelessWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             const gap = 8.0;
-            final minWidth = _AvailableRoomTile.minimumWidth(
+            final expanded = usesExpandedLayout(context);
+            final baseMinWidth = _AvailableRoomTile.minimumWidth(
               MediaQuery.textScalerOf(context),
             );
+            final minWidth =
+                expanded && baseMinWidth < 144 ? 144.0 : baseMinWidth;
             final columns = ((constraints.maxWidth + gap) / (minWidth + gap))
                 .floor()
-                .clamp(1, 3);
+                .clamp(1, expanded ? 6 : 3);
             final width =
                 (constraints.maxWidth - (columns - 1) * gap) / columns;
             return Wrap(
@@ -337,7 +346,7 @@ class _RoomScheduleRow extends StatelessWidget {
           child: Container(
             alignment: Alignment.centerLeft,
             constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -365,7 +374,7 @@ class _RoomScheduleRow extends StatelessWidget {
             ),
           ),
         ),
-        const Divider(),
+        const Divider(indent: 16, endIndent: 16),
       ],
     );
   }
@@ -440,42 +449,67 @@ List<ClassroomCourse> _orderedCourses(Iterable<ClassroomCourse> courses) =>
 Future<void> _showRoomSchedule(
     BuildContext context, ClassroomBuilding building, ClassroomRoom room) {
   final courses = _orderedCourses(room.courses);
-  return showModalBottomSheet<void>(
+  return showShuYoAdaptiveSheet<void>(
     context: context,
-    isScrollControlled: true,
+    maxWidth: 500,
     showDragHandle: true,
     useSafeArea: true,
     builder: (context) {
       final colors = context.shuyoColors;
+      final isForm = ShuYoSheetPresentation.isFormSheetOf(context) ||
+          usesExpandedLayout(context);
       return SafeArea(
         top: false,
-        minimum: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        bottom: !isForm,
+        minimum: isForm
+            ? const EdgeInsets.all(24)
+            : const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(children: [
-              Expanded(
-                  child: Text(room.name, style: ShuYoTextStyles.pageTitle())),
-              Text('全天',
-                  style: ShuYoTextStyles.meta(color: colors.textSecondary)),
-            ]),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(room.name, style: ShuYoTextStyles.pageTitle()),
+                ),
+                const SizedBox(width: 12),
+                Text('全天',
+                    style: ShuYoTextStyles.meta(color: colors.textSecondary)),
+                if (isForm) ...[
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: '关闭',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 32, minHeight: 32),
+                    icon: Icon(Icons.close,
+                        size: 20, color: colors.textSecondary),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 2),
             Text('${building.name} · ${room.floorName}',
                 style: ShuYoTextStyles.meta(color: colors.textSecondary)),
-            const SizedBox(height: 12),
-            const Divider(),
+            const SizedBox(height: 14),
+            Divider(height: 1, color: colors.border),
             if (courses.isEmpty)
               const _ResultMessage('无安排')
             else
               Flexible(
                 child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(top: 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final course in courses)
+                      for (var index = 0; index < courses.length; index++)
                         Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: _CourseLine(course),
+                          padding: EdgeInsets.only(top: index == 0 ? 0 : 12),
+                          child: _CourseLine(courses[index]),
                         ),
                     ],
                   ),

@@ -289,7 +289,7 @@ void main() {
       final viewport = find.byKey(const ValueKey('home-bookings-viewport'));
       final beforeViewport = tester.getRect(viewport);
       final beforeVenue = tester.getTopLeft(find.text('选择场馆'));
-      expect(find.text('加载中'), findsOneWidget);
+      expect(find.text('加载中…'), findsOneWidget);
       if (scenario.fail) {
         client.records.completeError(const ThereBookingException(
             ThereFailureKind.unreachable, '预约暂时无法加载'));
@@ -517,7 +517,7 @@ void main() {
     expect(find.text('退座'), findsOneWidget);
     await tester.tap(find.text('退座'));
     await pumpBookingPage(tester);
-    await tester.tap(find.text('确认'));
+    await tester.tap(find.text('确定'));
     await pumpBookingPage(tester);
     expect(library.signedBackId, '2');
     expect(find.byKey(const ValueKey<String>('1:cx:CX_QWC:2')), findsNothing);
@@ -663,7 +663,7 @@ void main() {
     await pumpBookingPage(tester);
     await tester.tap(find.text('取消预约'));
     await pumpBookingPage(tester);
-    await tester.tap(find.text('确认'));
+    await tester.tap(find.text('确定'));
     await pumpBookingPage(tester);
     expect(client.cancelled, isTrue);
     expect(client.cancellationVenue, BookingVenue.studySpace);
@@ -764,7 +764,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text(action));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text(ability == 'close' ? '确认退座' : '取消这条预约'), findsOneWidget);
+      expect(find.text(ability == 'close' ? '提前退座' : '取消这条预约'), findsOneWidget);
       await tester.tap(find.text(ability == 'close' ? '返回' : '保留'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tapAt(const Offset(20, 20));
@@ -832,7 +832,7 @@ void main() {
         await pumpBookingPage(tester);
         await tester.tap(find.text(action == 'close' ? '退座' : '取消预约'));
         await pumpBookingPage(tester);
-        await tester.tap(find.text('确认'));
+        await tester.tap(find.text('确定'));
         await pumpBookingPage(tester);
         expect(actionClient.written, isTrue);
         expect(actionClient.recentCalls, greaterThan(previousActionCalls));
@@ -898,7 +898,7 @@ void main() {
     expect(find.text('取消预约'), findsOneWidget);
     await tester.tap(find.text('取消预约'));
     await pumpBookingPage(tester);
-    await tester.tap(find.text('确认'));
+    await tester.tap(find.text('确定'));
     await pumpBookingPage(tester);
     expect(client.cancelled, isTrue);
   });

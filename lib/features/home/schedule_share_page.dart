@@ -10,8 +10,11 @@ import '../../data/repositories/academic_schedule_repository.dart';
 import '../../data/services/schedule_share_cache.dart';
 import '../../data/services/schedule_share_service.dart';
 import '../../data/services/student_identity_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/shuyo_theme.dart';
+import '../../shared/user_error_message.dart';
 import '../settings/student_identity_page.dart';
 import 'academic_schedule_page.dart';
 
@@ -191,8 +194,8 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     if (service == null || !await service.ensureForProtectedAction()) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('请先完成身份验证'),
-        action: SnackBarAction(label: '去验证', onPressed: _openIdentity),
+        content: const Text('请先完成身份认证'),
+        action: SnackBarAction(label: '去认证', onPressed: _openIdentity),
       ));
       return;
     }
@@ -209,7 +212,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                 child: const Text('取消')),
             FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('确认')),
+                child: const Text('确定')),
           ],
         ),
       );
@@ -217,7 +220,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     }
     final session = await service.loadLocalSession();
     if (session == null) {
-      _snack('请先完成身份验证');
+      _snack('请先完成身份认证');
       return;
     }
     if (own.term.studentId.isEmpty || own.term.studentId != session.studentId) {
@@ -236,7 +239,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       });
       _snack('分享码已生成');
     } on Object catch (error) {
-      _snack('生成失败：$error');
+      _snack(UserErrorMessage.format(error, fallback: '生成失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -265,11 +268,11 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     try {
       session = await widget.identityService?.checkCurrentSession();
     } on Object catch (error) {
-      _snack('销毁失败：$error');
+      _snack(UserErrorMessage.format(error, fallback: '销毁失败，请稍后重试'));
       return;
     }
     if (session == null) {
-      _snack('请先完成身份验证');
+      _snack('请先完成身份认证');
       return;
     }
     setState(() => _busy = true);
@@ -282,7 +285,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       });
       _snack('已销毁');
     } on Object catch (error) {
-      _snack('销毁失败：$error');
+      _snack(UserErrorMessage.format(error, fallback: '销毁失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -290,33 +293,18 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 
   Future<void> _openShareMore() async {
     _dismissImportFocus();
-    final selected = await showModalBottomSheet<bool>(
+    final selected = await showShuYoActionSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
-        return SafeArea(
-          top: false,
-          bottom: false,
-          child: Container(
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-            decoration: BoxDecoration(
-              color: context.shuyoColors.surface,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(8)),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: const Text('销毁分享码'),
-                enabled: _code != null && !_busy,
-                onTap: _code == null || _busy
-                    ? null
-                    : () => Navigator.of(context).pop(true),
-              ),
-            ),
+        return ShuYoSheetSurface(
+          child: ListTile(
+            leading: const Icon(Icons.delete_outline),
+            title: const Text('销毁分享码'),
+            enabled: _code != null && !_busy,
+            onTap: _code == null || _busy
+                ? null
+                : () => Navigator.of(context).pop(true),
           ),
         );
       },
@@ -330,7 +318,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('说明'),
-        content: const Text('导入他人课表后可计算出两者共同空闲时间，支持多人比较'),
+        content: const Text('导入他人课表后，可查看共同空闲时间，支持多人比较'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -360,7 +348,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           _imports = [item, ..._imports.where((value) => value.id != item.id)]);
       _snack('已导入');
     } on Object catch (error) {
-      _snack('导入失败：$error');
+      _snack(UserErrorMessage.format(error, fallback: '导入失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -458,7 +446,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
               ]);
         }
       } on Object catch (error) {
-        _snack('重命名失败：$error');
+        _snack(UserErrorMessage.format(error, fallback: '重命名失败，请稍后重试'));
       }
       return;
     }
@@ -751,39 +739,44 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           const SizedBox(width: 2),
         ],
       ),
-      body: ListView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.all(16),
-        children: [
-          _shareControls(colors),
-          const SizedBox(height: 20),
-          for (final item in _imports)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Material(
-                color: colors.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.border),
-                ),
-                child: ListTile(
-                  title: Text(item.name),
-                  onTap: () => _openImported(item),
-                  trailing: PopupMenuButton<String>(
-                    tooltip: '更多',
-                    onOpened: _dismissImportFocus,
-                    color: colors.surface,
-                    surfaceTintColor: Colors.transparent,
-                    onSelected: (action) => _itemAction(item, action),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'rename', child: Text('重命名')),
-                      PopupMenuItem(value: 'delete', child: Text('删除')),
-                    ],
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.fromLTRB(
+              16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
+          children: [
+            _shareControls(colors),
+            const SizedBox(height: 20),
+            for (final item in _imports)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
+                  color: colors.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: colors.border),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    title: Text(item.name),
+                    onTap: () => _openImported(item),
+                    trailing: PopupMenuButton<String>(
+                      tooltip: '更多',
+                      onOpened: _dismissImportFocus,
+                      color: colors.surface,
+                      surfaceTintColor: Colors.transparent,
+                      onSelected: (action) => _itemAction(item, action),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'rename', child: Text('重命名')),
+                        PopupMenuItem(value: 'delete', child: Text('删除')),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -855,22 +848,31 @@ class _ScheduleComparePickerPageState extends State<ScheduleComparePickerPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('选择课表')),
-        body: ListView(children: [
-          _option(widget.subject.id, widget.subject.name,
-              enabled: true, locked: true),
-          if (widget.ownSchedule != null)
-            _option('own', '我的课表', enabled: _ownMatches),
-          for (final item in widget.imports)
-            if (item.id != widget.subject.id)
-              _option(item.id, item.name,
-                  enabled: item.termKey == widget.subject.termKey),
-        ]),
-        bottomNavigationBar: SafeArea(
+        body: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: ListView(children: [
+            _option(widget.subject.id, widget.subject.name,
+                enabled: true, locked: true),
+            if (widget.ownSchedule != null)
+              _option('own', '我的课表', enabled: _ownMatches),
+            for (final item in widget.imports)
+              if (item.id != widget.subject.id)
+                _option(item.id, item.name,
+                    enabled: item.termKey == widget.subject.termKey),
+          ]),
+        ),
+        bottomNavigationBar: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          shrinkWrapHeight: true,
+          child: SafeArea(
+            top: false,
             child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: FilledButton(
-              onPressed: _selected.isEmpty ? null : _compare,
-              child: const Text('比较')),
-        )),
+              padding: const EdgeInsets.all(16),
+              child: FilledButton(
+                  onPressed: _selected.isEmpty ? null : _compare,
+                  child: const Text('比较')),
+            ),
+          ),
+        ),
       );
 }

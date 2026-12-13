@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/client_app_info.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/academic_schedule.dart';
 import '../models/course_review.dart';
 import '../services/course_review_api_client.dart';
@@ -10,11 +11,14 @@ import '../services/student_identity_service.dart';
 import 'academic_schedule_repository.dart';
 
 /// Thrown when a review action needs a verified student first.
-class CourseReviewIdentityRequired implements Exception {
+class CourseReviewIdentityRequired implements UserFacingException {
   const CourseReviewIdentityRequired();
 
   @override
-  String toString() => '请先完成身份认证';
+  String get message => '请先完成身份认证';
+
+  @override
+  String toString() => message;
 }
 
 class CourseReviewRepository {
@@ -64,7 +68,7 @@ class CourseReviewRepository {
   Future<void> saveScheduleCollapsed(bool collapsed) async {
     final preferences = await _preferencesLoader();
     if (!await preferences.setBool(_scheduleCollapsedKey, collapsed)) {
-      throw StateError('课表课程折叠状态保存失败');
+      throw const UserMessageException('折叠状态保存失败，请稍后重试');
     }
   }
 

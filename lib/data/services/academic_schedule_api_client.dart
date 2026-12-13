@@ -10,33 +10,52 @@ import 'package:http/io_client.dart';
 
 import '../../core/academic_constants.dart';
 import '../../core/academic_url_resolver.dart';
+import '../../core/campus_service_route.dart';
 import '../../core/client_user_agent.dart';
+import '../../core/user_facing_exception.dart';
 import '../models/academic_schedule.dart';
 import '../models/common.dart';
 import 'academic_auth_service.dart';
+import 'academic_network_error.dart';
+import 'campus_route_controller.dart';
 import 'http_timeout.dart';
+import 'webvpn_gateway_service.dart';
 
-class AcademicApiException implements Exception {
+class AcademicApiException implements UserFacingException {
   const AcademicApiException(this.message, {this.statusCode});
 
+  @override
   final String message;
   final int? statusCode;
 
   @override
-  String toString() {
-    final code = statusCode;
-    if (code == null) {
-      return message;
-    }
-    return '$message ($code)';
-  }
+  String toString() => message;
 }
 
 class AcademicAuthException extends AcademicApiException {
   const AcademicAuthException([
-    super.message = '需要先登录教务系统',
+    super.message = '请先登录教务系统',
     int? statusCode,
-  ]) : super(statusCode: statusCode);
+  ])  : transport = null,
+        super(statusCode: statusCode);
+
+  const AcademicAuthException.forTransport(
+    super.message, {
+    super.statusCode,
+    required this.transport,
+  });
+
+  final CampusTransport? transport;
+}
+
+class AcademicWebVpnAuthException extends AcademicAuthException {
+  const AcademicWebVpnAuthException([
+    super.message = 'WebVPN 登录已失效，请在账号管理中恢复后重试',
+    int? statusCode,
+  ]) : super.forTransport(
+          statusCode: statusCode,
+          transport: CampusTransport.webVpn,
+        );
 }
 
 class AcademicTermQuery {
@@ -67,34 +86,41 @@ class AcademicTermCatalog {
 }
 
 class AcademicNoScheduleException extends AcademicApiException {
-  const AcademicNoScheduleException() : super('该学年学期暂无您的课表');
+  const AcademicNoScheduleException() : super('该学期暂无课表');
 }
 
 class AcademicScheduleApiClient {
   AcademicScheduleApiClient({
     AcademicAuthService? authService,
     http.Client? httpClient,
+    CampusRouteController? routeController,
   })  : _authService = authService ?? AcademicAuthService(),
-        _httpClient = httpClient ?? _defaultHttpClient();
+        _httpClient = httpClient ?? _defaultHttpClient(),
+        _routeController = routeController ?? CampusRouteController.shared;
 
   final AcademicAuthService _authService;
   final http.Client _httpClient;
+  final CampusRouteController _routeController;
 
   static http.Client _defaultHttpClient() {
-    return IOClient(HttpClient());
+    return IOClient(HttpClient()..connectionTimeout = HttpTimeout.connect);
   }
 
   Future<AcademicSchedule> fetchCurrentSchedule() {
-    return HttpTimeout.request(
-      _fetchCurrentSchedule(),
+    return runAcademicNetworkRequest(
+      _fetchCurrentSchedule,
       timeout: HttpTimeout.composed,
-      message: '课表同步超时，请稍后再试',
+      transport: _routeController.preferredTransport(CampusService.academic),
+      webVpnSupported: true,
+      webVpnEnabled: _routeController.webVpnFallbackEnabled,
+      webVpnUnavailable: _routeController.isWebVpnServiceUnavailable(),
     );
   }
 
   Future<AcademicSchedule> _fetchCurrentSchedule() async {
-    _debug(
-        'sync start mode=${AcademicUrlResolver.usesWebVpn ? 'webvpn' : 'direct'}');
+    final initialTransport =
+        _routeController.preferredTransport(CampusService.academic);
+    _debug('sync start mode=${initialTransport.name}');
     try {
       final term = await fetchCurrentTermQuery();
       if (!term.isValid) {
@@ -119,18 +145,32 @@ class AcademicScheduleApiClient {
   Future<AcademicTermQuery> fetchCurrentTermQuery() async =>
       (await fetchTermCatalog()).currentTerm;
 
-  Future<AcademicTermCatalog> fetchTermCatalog() async {
-    final response = await HttpTimeout.request(
-      _httpClient.get(
-        _uri(AcademicConstants.scheduleIndexPath),
-        headers: await _headers(accept: 'text/html,application/xhtml+xml'),
-      ),
-      message: '教务系统请求超时，请稍后再试',
+  Future<AcademicTermCatalog> fetchTermCatalog() {
+    return _routeController.runRead(
+      service: CampusService.academic,
+      isTransportFailure: (error) => error is AcademicNetworkException,
+      isWebVpnAuthError: (error) => error is AcademicWebVpnAuthException,
+      operation: (transport) async {
+        final headers = await _headers(
+          accept: 'text/html,application/xhtml+xml',
+          transport: transport,
+        );
+        final response = await runAcademicNetworkRequest(
+          () => _httpClient.get(
+            _uri(AcademicConstants.scheduleIndexPath, transport: transport),
+            headers: headers,
+          ),
+          transport: transport,
+          webVpnSupported: true,
+          webVpnEnabled: _routeController.webVpnFallbackEnabled,
+          webVpnUnavailable: _routeController.isWebVpnServiceUnavailable(),
+        );
+        _debugResponse('schedule-index', response);
+        _ensureSuccess(response, transport: transport);
+        _ensureNotLoginPage(response, transport: transport);
+        return parseTermCatalog(response.body);
+      },
     );
-    _debugResponse('schedule-index', response);
-    _ensureSuccess(response);
-    _ensureNotLoginPage(response.body);
-    return parseTermCatalog(response.body);
   }
 
   @visibleForTesting
@@ -232,12 +272,12 @@ class AcademicScheduleApiClient {
     if (schedule.term.yearCode != term.yearCode ||
         schedule.term.termCode != term.termCode ||
         schedule.term.studentId.isEmpty) {
-      throw const AcademicApiException('教务返回的课表与所查询的学期不匹配');
+      throw const AcademicApiException('获取的课表与所选学期不匹配');
     }
     return schedule;
   }
 
-  Future<JsonMap> fetchScheduleJson(AcademicTermQuery term) async {
+  Future<JsonMap> fetchScheduleJson(AcademicTermQuery term) {
     final body = Uri(
       queryParameters: {
         'xnm': term.yearCode,
@@ -248,42 +288,66 @@ class AcademicScheduleApiClient {
         'kclxdm': '',
       },
     ).query;
-    final response = await HttpTimeout.request(
-      _httpClient.post(
-        _uri(AcademicConstants.scheduleDataPath),
-        headers: await _headers(
+    return _routeController.runRead(
+      service: CampusService.academic,
+      isTransportFailure: (error) => error is AcademicNetworkException,
+      isWebVpnAuthError: (error) => error is AcademicWebVpnAuthException,
+      operation: (transport) async {
+        final headers = await _headers(
           accept: '*/*',
           formRequest: true,
-        ),
-        body: body,
-      ),
-      message: '教务系统请求超时，请稍后再试',
+          transport: transport,
+        );
+        final response = await runAcademicNetworkRequest(
+          () => _httpClient.post(
+            _uri(AcademicConstants.scheduleDataPath, transport: transport),
+            headers: headers,
+            body: body,
+          ),
+          transport: transport,
+          webVpnSupported: true,
+          webVpnEnabled: _routeController.webVpnFallbackEnabled,
+          webVpnUnavailable: _routeController.isWebVpnServiceUnavailable(),
+        );
+        _debugResponse('schedule-data', response);
+        _ensureSuccess(response, transport: transport);
+        _ensureNotLoginPage(response, transport: transport);
+        final decoded = jsonDecode(response.body);
+        if (decoded is! JsonMap) {
+          throw const AcademicApiException('课表数据异常，请稍后重试');
+        }
+        if (decoded['kbList'] is! List ||
+            decoded['xsxx'] is! JsonMap ||
+            (decoded.containsKey('sjkList') && decoded['sjkList'] is! List)) {
+          throw const AcademicApiException('暂未获取到课表数据，请稍后重试');
+        }
+        return decoded;
+      },
     );
-    _debugResponse('schedule-data', response);
-    _ensureSuccess(response);
-    _ensureNotLoginPage(response.body);
-    final decoded = jsonDecode(response.body);
-    if (decoded is! JsonMap) {
-      throw const AcademicApiException('教务系统返回了无法识别的课表数据');
-    }
-    if (decoded['kbList'] is! List ||
-        decoded['xsxx'] is! JsonMap ||
-        (decoded.containsKey('sjkList') && decoded['sjkList'] is! List)) {
-      throw const AcademicApiException('教务系统返回的数据不包含课表');
-    }
-    return decoded;
   }
 
   Future<Map<String, String>> _headers({
     required String accept,
     bool formRequest = false,
+    required CampusTransport transport,
   }) async {
-    final cookie = await _authService.cookieHeader(
-      targetUri: _uri(AcademicConstants.scheduleIndexPath),
+    final indexUri =
+        _uri(AcademicConstants.scheduleIndexPath, transport: transport);
+    final resolved = await _authService.resolveCookieHeaderForTransport(
+      targetUri: indexUri,
+      transport: transport,
     );
+    if (resolved.missingWebVpnToken) {
+      _debug('webvpn portal token unavailable');
+      throw const AcademicWebVpnAuthException();
+    }
+    final cookie = resolved.cookieHeader;
     if (cookie == null || cookie.isEmpty) {
-      _debug('cookie header unavailable');
-      throw const AcademicAuthException('未读取到教务系统 Cookie，请先打开教务系统并确认已登录');
+      _debug('cookie header unavailable transport=${transport.name}');
+      throw AcademicAuthException.forTransport(
+        '教务登录已失效，请重新登录',
+        transport: transport,
+      );
     }
     final cookieNames = cookie
         .split(';')
@@ -292,13 +356,11 @@ class AcademicScheduleApiClient {
         .toSet()
         .toList()
       ..sort();
-    _debug('request cookies=$cookieNames');
+    _debug('request transport=${transport.name} cookies=$cookieNames');
     return {
       'accept': accept,
       'cookie': cookie,
-      'referer': AcademicUrlResolver.usesWebVpn
-          ? AcademicUrlResolver.scheduleIndexUri.toString()
-          : '${AcademicUrlResolver.baseUrl}${AcademicConstants.scheduleIndexPath}',
+      'referer': indexUri.toString(),
       'user-agent': ClientUserAgent.mobileBrowser,
       'x-requested-with': formRequest ? 'XMLHttpRequest' : '',
       if (formRequest)
@@ -306,25 +368,54 @@ class AcademicScheduleApiClient {
     }..removeWhere((_, value) => value.isEmpty);
   }
 
-  Uri _uri(String path) => AcademicUrlResolver.uri(path);
+  Uri _uri(String path, {required CampusTransport transport}) =>
+      AcademicUrlResolver.uri(path, transport: transport);
 
-  void _ensureSuccess(http.Response response) {
+  void _ensureSuccess(
+    http.Response response, {
+    required CampusTransport transport,
+  }) {
+    final finalUri = response.request?.url;
+    if (transport == CampusTransport.webVpn &&
+        finalUri != null &&
+        WebVpnGatewayService.isPortalUri(finalUri)) {
+      throw AcademicWebVpnAuthException(
+        'WebVPN 登录已失效，请在账号管理中恢复后重试',
+        response.statusCode,
+      );
+    }
     if (response.statusCode == 401 ||
         response.statusCode == 403 ||
         response.statusCode == 901) {
-      throw AcademicAuthException('教务登录已失效', response.statusCode);
+      throw AcademicAuthException.forTransport(
+        '教务登录已失效',
+        statusCode: response.statusCode,
+        transport: transport,
+      );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AcademicApiException(
-        '教务系统请求失败',
+        '教务系统请求失败，请稍后重试',
         statusCode: response.statusCode,
       );
     }
   }
 
-  void _ensureNotLoginPage(String body) {
-    if (_loginPageSignals(body).isNotEmpty) {
-      throw const AcademicAuthException('教务登录已失效，请重新登录');
+  void _ensureNotLoginPage(
+    http.Response response, {
+    required CampusTransport transport,
+  }) {
+    final finalUri = response.request?.url;
+    if (transport == CampusTransport.webVpn &&
+        finalUri != null &&
+        WebVpnGatewayService.isPortalUri(finalUri)) {
+      throw const AcademicWebVpnAuthException();
+    }
+    if (_loginPageSignals(response.body).isNotEmpty) {
+      throw AcademicAuthException.forTransport(
+        '教务登录已失效，请重新登录',
+        transport: transport,
+      );
     }
   }
 
@@ -357,6 +448,7 @@ class AcademicScheduleApiClient {
     return <(String, String)>[
       ('oauth2-login', '/oauth2/login'),
       ('newsso-host', 'newsso.shu.edu.cn'),
+      ('newsso-webvpn-host', 'newsso-shu-edu-cn'),
       ('legacy-login', 'jwglxt/xtgl/login_slogin'),
       ('username-double-quote', 'name="yhm"'),
       ('username-single-quote', "name='yhm'"),

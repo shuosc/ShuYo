@@ -52,6 +52,9 @@ class ClientSettingsService {
   static const scheduleNotificationsEnabledKey =
       'client.notifications.schedule.enabled';
   static const webVpnEnabledKey = 'client.network.webvpn.enabled';
+  static const webVpnUserDisabledKey = 'client.network.webvpn.user_disabled';
+  static const webVpnAutoEnableMigratedKey =
+      'client.network.webvpn.auto_enable_v1';
   static const startupOnboardingCompletedKey =
       'client.onboarding.startup.completed';
   static const themeIdKey = 'client.theme.id';
@@ -72,25 +75,49 @@ class ClientSettingsService {
   final Future<SharedPreferences> Function() _preferencesLoader;
   final Future<Directory> Function() _supportDirectoryLoader;
 
-  Future<HomeLayout> loadHomeLayout({bool isDemo = false}) async {
+  Future<HomeLayout?> loadSavedHomeLayout({bool isDemo = false}) async {
     try {
       final prefs = await _preferencesLoader();
       final raw = prefs.getString(isDemo ? demoHomeLayoutKey : homeLayoutKey);
-      return raw == null
-          ? HomeLayout.defaults()
-          : HomeLayout.fromJson(jsonDecode(raw));
+      return raw == null ? null : HomeLayout.fromJson(jsonDecode(raw));
     } on Object {
-      return HomeLayout.defaults();
+      return null;
     }
+  }
+
+  Future<HomeLayout> loadHomeLayout({bool isDemo = false}) async {
+    return (await loadSavedHomeLayout(isDemo: isDemo)) ?? HomeLayout.defaults();
   }
 
   Future<void> saveHomeLayout(HomeLayout layout, {bool isDemo = false}) async {
     final prefs = await _preferencesLoader();
-    final saved = await prefs.setString(
+    await _writeStringPreference(
+      prefs,
       isDemo ? demoHomeLayoutKey : homeLayoutKey,
       jsonEncode(layout.toJson()),
+      failureMessage: '首页布局保存失败',
     );
-    if (!saved) throw StateError('首页布局保存失败');
+  }
+
+  Future<void> _writeStringPreference(
+    SharedPreferences prefs,
+    String key,
+    String value, {
+    required String failureMessage,
+  }) async {
+    try {
+      if (!await prefs.setString(key, value)) {
+        throw StateError(failureMessage);
+      }
+    } on Object {
+      // SharedPreferences updates its cache before the platform write succeeds.
+      try {
+        await prefs.reload();
+      } on Object {
+        // Preserve the original save error.
+      }
+      rethrow;
+    }
   }
 
   Future<File> createCustomBackgroundPhoto(List<int> bytes) async {
@@ -167,6 +194,42 @@ class ClientSettingsService {
     return settings;
   }
 
+  /// Whether the user explicitly toggled WebVPN fallback off.
+  ///
+  /// Distinguished from the initial default and logout cleanup so silent
+  /// auto-enable on login never overrides an explicit user opt-out.
+  Future<bool> loadWebVpnUserDisabled() async {
+    final prefs = await _preferencesLoader();
+    return prefs.getBool(webVpnUserDisabledKey) ?? false;
+  }
+
+  Future<void> saveWebVpnUserDisabled(bool disabled) async {
+    final prefs = await _preferencesLoader();
+    if (disabled) {
+      await prefs.setBool(webVpnUserDisabledKey, true);
+    } else {
+      await prefs.remove(webVpnUserDisabledKey);
+    }
+  }
+
+  /// One-time migration for existing logged-in users upgrading onto the
+  /// direct-first routing release: silently enables WebVPN automatic fallback
+  /// once unless the user already opted out under the new setting.
+  Future<bool> applyUpgradeWebVpnAutoEnable({
+    required bool hasAcademicSession,
+  }) async {
+    final prefs = await _preferencesLoader();
+    if (prefs.getBool(webVpnAutoEnableMigratedKey) == true) {
+      return prefs.getBool(webVpnEnabledKey) ?? false;
+    }
+    await prefs.setBool(webVpnAutoEnableMigratedKey, true);
+    if (hasAcademicSession && prefs.getBool(webVpnUserDisabledKey) != true) {
+      await prefs.setBool(webVpnEnabledKey, true);
+      return true;
+    }
+    return prefs.getBool(webVpnEnabledKey) ?? false;
+  }
+
   Future<String?> loadThemeId() async {
     final prefs = await _preferencesLoader();
     return prefs.getString(themeIdKey);
@@ -241,23 +304,12 @@ class ClientSettingsService {
       }
     }
     final storedSettings = settings.copyWith(imagePath: imageName ?? '');
-    try {
-      if (!await prefs.setString(
-        customBackgroundKey,
-        jsonEncode(storedSettings.toJson()),
-      )) {
-        throw StateError('无法保存自定义主题');
-      }
-    } on Object {
-      // SharedPreferences updates its cache before the platform write succeeds.
-      // Restore that cache as well as leaving the previous photo untouched.
-      try {
-        await prefs.reload();
-      } on Object {
-        // Preserve the original save error.
-      }
-      rethrow;
-    }
+    await _writeStringPreference(
+      prefs,
+      customBackgroundKey,
+      jsonEncode(storedSettings.toJson()),
+      failureMessage: '无法保存自定义主题',
+    );
     if (imageName != null) {
       _pendingBackgroundImages.remove(
         _backgroundImageKey(File('${directory!.path}/$imageName')),

@@ -81,6 +81,7 @@ class _FakeCourseReviewRepository extends CourseReviewRepository {
         );
 
   List<RateRankingPreview> rankings = _rankings;
+  List<RateCollege> colleges = const [];
   List<RateScheduleMatch> matches;
   final Future<List<RateScheduleMatch>> Function()? matchLoader;
   int homeCalls = 0;
@@ -93,7 +94,7 @@ class _FakeCourseReviewRepository extends CourseReviewRepository {
     return RateHome(
       recent: [_recent],
       rankings: rankings,
-      colleges: const [],
+      colleges: colleges,
     );
   }
 
@@ -132,8 +133,9 @@ Future<void> _pumpHome(
   bool disableAnimations = false,
   bool active = false,
   int scheduleRevision = 0,
+  Size size = const Size(420, 1080),
 }) async {
-  tester.view.physicalSize = const Size(420, 1080);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -708,4 +710,90 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+      'iPad landscape renders unified discovery bar and 2-column Bento layout without duplicate header',
+      (tester) async {
+    final repo = _FakeCourseReviewRepository(
+      matches: [
+        _scheduleMatch(_scheduleUnit),
+        _scheduleMatch(_unit('s2', '线性代数', 8.5, 12)),
+        _scheduleMatch(_unit('s3', '大学物理', 8.2, 8)),
+      ],
+    )..colleges = const [
+        RateCollege(name: '计算机学院', courseCount: 42),
+        RateCollege(name: '理学院', courseCount: 38),
+      ];
+    await _pumpHome(
+      tester,
+      repository: repo,
+      active: true,
+      size: const Size(1210, 834),
+    );
+
+    // No redundant 课评 header bar on iPad.
+    expect(find.text('课评'), findsNothing);
+    // Unified Search + 个人中心 top discovery row aligned horizontally.
+    final searchRect = tester.getRect(find.byType(RateSearchField));
+    final profileRect = tester.getRect(find.byTooltip('个人中心'));
+    expect((searchRect.center.dy - profileRect.center.dy).abs(), lessThan(4));
+    expect(searchRect.right, lessThan(profileRect.left));
+
+    // 2-column Bento layout: rankings & schedule on the left, recent & colleges on the right.
+    final scheduleTitleRect = tester.getRect(find.text('课表课程'));
+    final recentTitleRect = tester.getRect(find.text('最近评价'));
+    final collegeTitleRect = tester.getRect(find.text('按学院浏览'));
+    expect(scheduleTitleRect.left, lessThan(recentTitleRect.left));
+    expect(recentTitleRect.left, closeTo(collegeTitleRect.left, 2));
+    // Rankings reuse ShuYo's original plain-text rank format without badges.
+    expect(find.text('1  通识课程'), findsOneWidget);
+    expect(find.text('计算机学院'), findsOneWidget);
+    expect(find.text('理学院'), findsOneWidget);
+
+    // Collapsible schedule toggle still works on iPad.
+    await tester.tap(find.byKey(const ValueKey('rate-schedule-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text(_scheduleUnit.course.name), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'iPad portrait constrains content to readable width with unified top bar and wrapped colleges',
+      (tester) async {
+    final repo = _FakeCourseReviewRepository(
+      matches: [
+        _scheduleMatch(_scheduleUnit),
+        _scheduleMatch(_unit('s2', '线性代数', 8.5, 12)),
+        _scheduleMatch(_unit('s3', '大学物理', 8.2, 8)),
+      ],
+    )..colleges = const [
+        RateCollege(name: '计算机学院', courseCount: 42),
+        RateCollege(name: '理学院', courseCount: 38),
+      ];
+    await _pumpHome(
+      tester,
+      repository: repo,
+      active: true,
+      size: const Size(834, 1194),
+    );
+
+    expect(find.text('课评'), findsNothing);
+    final searchRect = tester.getRect(find.byType(RateSearchField));
+    final profileRect = tester.getRect(find.byTooltip('个人中心'));
+    expect((searchRect.center.dy - profileRect.center.dy).abs(), lessThan(4));
+    expect(profileRect.right - searchRect.left, lessThanOrEqualTo(760));
+
+    // All 3 schedule cards sit on the first row in 3-column grid.
+    final card1 = tester.getRect(find.ancestor(
+      of: find.text(_scheduleUnit.course.name),
+      matching: find.byType(RateCard),
+    ));
+    final card3 = tester.getRect(find.ancestor(
+      of: find.text('大学物理'),
+      matching: find.byType(RateCard),
+    ));
+    expect((card1.top - card3.top).abs(), lessThan(2));
+    expect(find.text('计算机学院'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

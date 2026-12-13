@@ -45,7 +45,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已认证 · 23****56'), findsOneWidget);
     expect(find.text('身份已认证'), findsOneWidget);
-    expect(find.text('当前暂时无法验证您的身份，请稍后再试'), findsNothing);
+    expect(find.text('暂时无法完成身份认证，请稍后重试'), findsNothing);
   });
 
   testWidgets('a confirmed session never shows a verification failure',
@@ -60,6 +60,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已认证 · 23****56'), findsOneWidget);
     expect(find.text('身份已认证'), findsOneWidget);
-    expect(find.text('当前暂时无法验证您的身份，请稍后再试'), findsNothing);
+    expect(find.text('暂时无法完成身份认证，请稍后重试'), findsNothing);
   });
 }

@@ -224,7 +224,7 @@ private struct SchedulePresentation {
       ? "第\(displayWeek)周 · \(weekday)"
       : "假期中 · \(weekdayName(for: date, calendar: calendar))"
     return SchedulePresentation(
-      title: snapshot.term?.isEmpty == false ? snapshot.term! : "ShuYo课表",
+      title: snapshot.term?.isEmpty == false ? snapshot.term! : "ShuYo 课表",
       meta: meta,
       status: status,
       compactDetail: compactDetail,
@@ -374,12 +374,12 @@ private struct ScheduleWidgetView: View {
 
   private var emptyView: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("ShuYo课表").font(.system(size: 15, weight: .semibold))
+      Text("ShuYo 课表").font(.system(size: 15, weight: .semibold))
       Spacer()
       Text("打开 ShuYo 同步课表")
         .font(.system(size: 14, weight: .medium))
         .foregroundColor(accentColor)
-      Text("本地还没有可显示的课程缓存")
+      Text("暂无已同步的课表")
         .font(.system(size: 11))
         .foregroundColor(.secondary)
     }
@@ -426,7 +426,7 @@ struct ScheduleWidget: Widget {
     StaticConfiguration(kind: kind, provider: ScheduleProvider()) { entry in
       ScheduleWidgetView(entry: entry)
     }
-    .configurationDisplayName("ShuYo课表")
+    .configurationDisplayName("ShuYo 课表")
     .description("查看当前、下一节与明日课程。")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
   }

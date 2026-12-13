@@ -6,8 +6,11 @@ import '../../data/models/academic_schedule_collection.dart';
 import '../../data/repositories/academic_schedule_repository.dart';
 import '../../data/services/academic_schedule_api_client.dart';
 import '../../data/services/academic_session_recovery.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/theme/shuyo_theme.dart';
 import '../../shared/time_format.dart';
+import '../../shared/user_error_message.dart';
 
 const scheduleManagerSelection = 'manage-schedules';
 
@@ -65,7 +68,12 @@ class _TermPickerState extends State<AcademicScheduleTermPicker> {
       children: [
         Padding(
           key: ValueKey('schedule-year-${records.first.yearCode}'),
-          padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
+          padding: const EdgeInsets.fromLTRB(
+            ShuYoSheetSurface.horizontalPadding,
+            16,
+            ShuYoSheetSurface.horizontalPadding,
+            6,
+          ),
           child: Text(
             '${records.first.academicYearName} 学年',
             style: textTheme.bodyLarge?.copyWith(
@@ -79,7 +87,6 @@ class _TermPickerState extends State<AcademicScheduleTermPicker> {
           ListTile(
             key: ValueKey('schedule-term-${record.key}'),
             minTileHeight: 52,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
             title: Text(
               '${record.termName}季学期',
               style: textTheme.bodyLarge?.copyWith(
@@ -115,85 +122,70 @@ class _TermPickerState extends State<AcademicScheduleTermPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.shuyoColors;
-    final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
     final years = <String, List<AcademicScheduleRecord>>{};
     for (final record in _records) {
       years.putIfAbsent(record.yearCode, () => []).add(record);
     }
-    return SafeArea(
-      top: false,
-      bottom: false,
-      child: ConstrainedBox(
-        constraints:
-            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .75),
-        child: Container(
-          key: const ValueKey('schedule-term-picker-sheet'),
-          width: double.infinity,
-          padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + bottomPadding),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Flexible(
-                  child: _loading
-                      ? const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
-                      : ListView(
-                          shrinkWrap: true,
-                          padding: EdgeInsets.zero,
-                          children: [
-                            if (_records.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Text(
-                                  '暂无已保存的课表',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodyLarge
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w400,
-                                      ),
-                                ),
-                              ),
-                            for (final entry in years.entries)
-                              _yearSection(entry.value),
-                          ],
+    return ShuYoSheetSurface(
+      key: const ValueKey('schedule-term-picker-sheet'),
+      maxHeight: MediaQuery.sizeOf(context).height * .75,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: _loading
+                ? const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                : ListView(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    children: [
+                      if (_records.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: ShuYoSheetSurface.horizontalPadding,
+                            vertical: 12,
+                          ),
+                          child: Text(
+                            '暂无已保存的课表',
+                            style:
+                                Theme.of(context).textTheme.bodyLarge?.copyWith(
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                          ),
                         ),
-                ),
-                ValueListenableBuilder<ScheduleDiscoveryState>(
-                  valueListenable: widget.repository.discoveryState,
-                  builder: (context, state, _) => state.running
-                      ? const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: LinearProgressIndicator(minHeight: 2),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.folder_outlined),
-                  title: Text(
-                    '管理课表',
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w400,
-                        ),
+                      for (final entry in years.entries)
+                        _yearSection(entry.value),
+                    ],
                   ),
-                  onTap: () =>
-                      Navigator.of(context).pop(scheduleManagerSelection),
-                ),
-              ],
-            ),
           ),
-        ),
+          ValueListenableBuilder<ScheduleDiscoveryState>(
+            valueListenable: widget.repository.discoveryState,
+            builder: (context, state, _) => state.running
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: ShuYoSheetSurface.horizontalPadding,
+                      vertical: 8,
+                    ),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: Text(
+              '管理课表',
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w400,
+                  ),
+            ),
+            onTap: () => Navigator.of(context).pop(scheduleManagerSelection),
+          ),
+        ],
       ),
     );
   }
@@ -205,12 +197,14 @@ class AcademicScheduleCollectionPage extends StatefulWidget {
     required this.repository,
     required this.onLoginRequired,
     required this.onPrimaryChanged,
+    this.onPrimarySelected,
     this.onRecoverSession,
   });
 
   final AcademicScheduleRepository repository;
   final Future<void> Function() onLoginRequired;
   final Future<void> Function() onPrimaryChanged;
+  final ValueChanged<String>? onPrimarySelected;
   final Future<bool> Function()? onRecoverSession;
 
   @override
@@ -226,6 +220,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
   bool _loading = true;
   bool _discovering = false;
   bool _selectingTerm = false;
+  bool _settingPrimary = false;
 
   @override
   void initState() {
@@ -255,7 +250,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
 
   void _message(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<bool> _confirm(String title, String message) async =>
@@ -279,7 +276,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
   Future<void> _update(AcademicScheduleRecord record) async {
     if (_busy.contains(record.key)) return;
     if (record.locallyEdited &&
-        !await _confirm('更新这一学期', '更新将覆盖 ${record.displayName} 的本地修改。')) {
+        !await _confirm('更新这一学期', '更新将覆盖 ${record.displayName} 的本地修改')) {
       return;
     }
     if (!mounted) return;
@@ -308,7 +305,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
     } on AcademicAuthException {
       _message('教务登录恢复后仍无法同步，请稍后重试');
     } on Object catch (error) {
-      _message(error.toString());
+      _message(UserErrorMessage.format(error, fallback: '课表更新失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _busy.remove(record.key));
       await _load();
@@ -368,9 +365,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
     } on AcademicNoScheduleException {
       _message('该学期暂无课表，可以选择其他学期');
     } on AcademicAuthException {
-      _message('研究生系统登录恢复后仍无法同步，请重新登录后再试');
+      _message('研究生系统登录恢复后仍无法同步，请重新登录后重试');
     } on Object catch (error) {
-      _message(error.toString());
+      _message(UserErrorMessage.format(error, fallback: '学期导入失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _selectingTerm = false);
     }
@@ -407,7 +404,7 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
     } on AcademicAuthException {
       // Authentication is handled by the existing session recovery flow.
     } on Object catch (error) {
-      _message(error.toString());
+      _message(UserErrorMessage.format(error, fallback: '课表查找失败，请稍后重试'));
     } finally {
       if (mounted) {
         setState(() => _discovering = false);
@@ -416,22 +413,42 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
     }
   }
 
+  Future<void> _setPrimary(AcademicScheduleRecord record) async {
+    if (record.key == _primary ||
+        _settingPrimary ||
+        _busy.contains(record.key)) {
+      return;
+    }
+    _settingPrimary = true;
+    try {
+      await widget.repository.setPrimaryTerm(record.key);
+      widget.onPrimarySelected?.call(record.key);
+      await widget.onPrimaryChanged();
+      _message(
+          record.firstWeekStart == null ? '已设为常用课表，请设置开学日期后启用课程提醒' : '已设为常用课表');
+    } on Object catch (error) {
+      _message(UserErrorMessage.format(error, fallback: '设为常用课表失败，请稍后重试'));
+    } finally {
+      _settingPrimary = false;
+      if (mounted) await _load();
+    }
+  }
+
   Future<void> _action(AcademicScheduleRecord record, String action) async {
     try {
       switch (action) {
         case 'view':
           Navigator.of(context).pop(record.key);
+          return;
         case 'update':
           await _update(record);
+          return;
         case 'primary':
-          await widget.repository.setPrimaryTerm(record.key);
-          await widget.onPrimaryChanged();
-          _message(record.firstWeekStart == null
-              ? '已设为常用课表，请设置开学日期后启用课程提醒'
-              : '已设为常用课表');
+          await _setPrimary(record);
+          return;
       }
     } on Object catch (error) {
-      _message(error.toString());
+      _message(UserErrorMessage.format(error, fallback: '操作失败，请稍后重试'));
     }
     await _load();
   }
@@ -484,7 +501,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
             )
           : null,
       isThreeLine: false,
-      onTap: () => Navigator.of(context).pop(record.key),
+      onTap: record.key == _primary || _busy.contains(record.key)
+          ? null
+          : () => unawaited(_setPrimary(record)),
       titleAlignment: ListTileTitleAlignment.center,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -559,6 +578,9 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
       }
       rows.add(_recordTile(record));
     }
+    final bottomInset = usesExpandedLayout(context)
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return Scaffold(
       appBar: AppBar(
         title: const Text('管理课表', style: _regularTextStyle),
@@ -577,100 +599,105 @@ class _CollectionPageState extends State<AcademicScheduleCollectionPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-                child: Text('已保存 ${saved.length} 份课表',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.merge(_regularTextStyle)),
-              ),
-              if (selectTerm)
+          : ShuYoReadablePane(
+              maxWidth: ShuYoLayout.contentMaxWidth,
+              child: ListView(children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_selectingTerm) const LinearProgressIndicator(),
-                      FilledButton.tonalIcon(
-                        onPressed: _selectingTerm ? null : _selectGraduateTerm,
-                        icon: const Icon(Icons.calendar_month_outlined),
-                        label: const Text('按学期导入', style: _regularTextStyle),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                ValueListenableBuilder<ScheduleDiscoveryState>(
-                  valueListenable: widget.repository.discoveryState,
-                  builder: (context, state, _) {
-                    final discovering = _discovering || state.running;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (discovering) const LinearProgressIndicator(),
-                          if (!state.requiresLogin &&
-                              (state.running || state.message != null))
-                            Padding(
-                                padding: const EdgeInsets.only(top: 8),
-                                child: Text(state.description)),
-                          const SizedBox(height: 8),
-                          Wrap(spacing: 8, children: [
-                            FilledButton.tonalIcon(
-                              onPressed: discovering ? null : () => _discover(),
-                              icon: const Icon(Icons.search),
-                              label: const Text('查找其他课表',
-                                  style: _regularTextStyle),
-                            ),
-                            if (failed.isNotEmpty)
-                              TextButton(
-                                onPressed: discovering
-                                    ? null
-                                    : () => _discover(failedOnly: true),
-                                child: Text('重试失败项（${failed.length}）',
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                  child: Text('已保存 ${saved.length} 份课表',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.merge(_regularTextStyle)),
+                ),
+                if (selectTerm)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_selectingTerm) const LinearProgressIndicator(),
+                        FilledButton.tonalIcon(
+                          onPressed:
+                              _selectingTerm ? null : _selectGraduateTerm,
+                          icon: const Icon(Icons.calendar_month_outlined),
+                          label: const Text('按学期导入', style: _regularTextStyle),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  ValueListenableBuilder<ScheduleDiscoveryState>(
+                    valueListenable: widget.repository.discoveryState,
+                    builder: (context, state, _) {
+                      final discovering = _discovering || state.running;
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (discovering) const LinearProgressIndicator(),
+                            if (!state.requiresLogin &&
+                                (state.running || state.message != null))
+                              Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Text(state.description)),
+                            const SizedBox(height: 8),
+                            Wrap(spacing: 8, children: [
+                              FilledButton.tonalIcon(
+                                onPressed:
+                                    discovering ? null : () => _discover(),
+                                icon: const Icon(Icons.search),
+                                label: const Text('查找其他课表',
                                     style: _regularTextStyle),
                               ),
-                            if (state.running)
-                              TextButton(
-                                onPressed: widget.repository.pauseDiscovery,
-                                child:
-                                    const Text('暂停', style: _regularTextStyle),
-                              ),
-                          ]),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              const Divider(),
-              if (saved.isEmpty)
-                Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(selectTerm
-                        ? '尚未保存课表，可以选择有课的学期导入。'
-                        : '尚未发现课表，可点击上方按钮查找。')),
-              ...rows,
-              if (failed.isNotEmpty) ...[
-                const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 20, 20, 4),
-                    child: Text('检查失败')),
-                for (final record in failed)
-                  ListTile(
-                    title: Text(record.displayName),
-                    subtitle: Text(record.lastError ?? '可重试这一学期'),
-                    trailing: IconButton(
-                      tooltip: '重试 ${record.displayName}',
-                      icon: const Icon(Icons.refresh),
-                      onPressed: () => _update(record),
-                    ),
+                              if (failed.isNotEmpty)
+                                TextButton(
+                                  onPressed: discovering
+                                      ? null
+                                      : () => _discover(failedOnly: true),
+                                  child: Text('重试失败项（${failed.length}）',
+                                      style: _regularTextStyle),
+                                ),
+                              if (state.running)
+                                TextButton(
+                                  onPressed: widget.repository.pauseDiscovery,
+                                  child: const Text('暂停',
+                                      style: _regularTextStyle),
+                                ),
+                            ]),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-              ],
-              const SizedBox(height: 24),
-            ]),
+                const Divider(),
+                if (saved.isEmpty)
+                  Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(selectTerm
+                          ? '尚未保存课表，可以选择有课的学期导入'
+                          : '尚未发现课表，可点击上方按钮查找')),
+                ...rows,
+                if (failed.isNotEmpty) ...[
+                  const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 20, 20, 4),
+                      child: Text('检查失败')),
+                  for (final record in failed)
+                    ListTile(
+                      title: Text(record.displayName),
+                      subtitle: Text(record.lastError ?? '可重试这一学期'),
+                      trailing: IconButton(
+                        tooltip: '重试 ${record.displayName}',
+                        icon: const Icon(Icons.refresh),
+                        onPressed: () => _update(record),
+                      ),
+                    ),
+                ],
+                SizedBox(height: 24 + bottomInset),
+              ]),
+            ),
     );
   }
 }

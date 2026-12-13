@@ -1,59 +1,184 @@
 import 'dart:async';
 
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../../data/models/client_backend.dart';
+import '../../data/repositories/client_backend_repository.dart';
 import '../../data/repositories/shuyo_content_repository.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/navigation/shuyo_internal_link_router.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/custom_background.dart';
 import '../../shared/theme/shuyo_theme.dart';
+import '../../shared/user_error_message.dart';
 import '../../shared/widgets/empty_state.dart';
-import '../../shared/widgets/fullscreen_image_page.dart';
-import '../../shared/widgets/legacy_material_bridge.dart';
+import '../../shared/widgets/shuyo_markdown_content.dart';
 
-@visibleForTesting
-const shuyoTipImagePlaceholderKey = ValueKey('shuyo-tip-image-placeholder');
+export '../../shared/widgets/shuyo_markdown_content.dart'
+    show shuyoTipImagePlaceholderKey;
 
-class ShuyoContentPage extends StatelessWidget {
+class ShuyoContentPage extends StatefulWidget {
   const ShuyoContentPage({
     super.key,
     required this.repository,
-    this.initialKind = ShuyoContentKind.tips,
+    this.initialKind = ShuyoContentKind.announcements,
+    this.backendRepository,
+    this.onInternalRoute,
+    this.onReadStateChanged,
     this.isDemo = false,
   });
 
   final ShuyoContentRepository repository;
   final ShuyoContentKind initialKind;
+  final ClientBackendRepository? backendRepository;
+  final ShuyoInternalRouteHandler? onInternalRoute;
+  final VoidCallback? onReadStateChanged;
   final bool isDemo;
+
+  @override
+  State<ShuyoContentPage> createState() => _ShuyoContentPageState();
+}
+
+class _ShuyoContentPageState extends State<ShuyoContentPage> {
+  ClientNoticeLocalState _localState = const ClientNoticeLocalState();
+  List<ShuyoContentItem> _loadedAnnouncements = const [];
+  bool _hasUnreadAnnouncements = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.isDemo && widget.backendRepository != null) {
+      unawaited(_reloadLocalState());
+    }
+  }
+
+  Future<void> _reloadLocalState() async {
+    final repo = widget.backendRepository;
+    if (repo == null) return;
+    final state = await repo.loadNoticeState();
+    if (!mounted) return;
+    setState(() {
+      _localState = state;
+      _recomputeUnread();
+    });
+  }
+
+  void _onAnnouncementsLoaded(List<ShuyoContentItem> items) {
+    _loadedAnnouncements = items;
+    final hadUnread = _hasUnreadAnnouncements;
+    _recomputeUnread();
+    if (mounted && hadUnread != _hasUnreadAnnouncements) {
+      setState(() {});
+    }
+  }
+
+  void _recomputeUnread() {
+    final repo = widget.backendRepository;
+    if (repo == null || widget.isDemo) {
+      _hasUnreadAnnouncements = false;
+      return;
+    }
+    _hasUnreadAnnouncements = _loadedAnnouncements.any(
+      (item) => repo.isAnnouncementUnread(
+        id: item.id,
+        reminderRevision: item.reminderRevision,
+        reminderActive: item.reminderActive,
+        publishedAt: item.effectivePublishedAt,
+        state: _localState,
+      ),
+    );
+  }
+
+  bool _isItemUnread(ShuyoContentItem item, ShuyoContentKind kind) {
+    if (kind != ShuyoContentKind.announcements || widget.isDemo) return false;
+    final repo = widget.backendRepository;
+    if (repo == null) return false;
+    return repo.isAnnouncementUnread(
+      id: item.id,
+      reminderRevision: item.reminderRevision,
+      reminderActive: item.reminderActive,
+      publishedAt: item.effectivePublishedAt,
+      state: _localState,
+    );
+  }
+
+  Future<void> _markItemRead(ShuyoContentItem item) async {
+    final repo = widget.backendRepository;
+    if (repo == null || widget.isDemo) return;
+    final updated = await repo.markAnnouncementRead(
+      item.id,
+      item.reminderRevision,
+    );
+    if (!mounted) return;
+    setState(() {
+      _localState = updated;
+      _recomputeUnread();
+    });
+    widget.onReadStateChanged?.call();
+  }
+
+  Future<void> _markAllRead() async {
+    final repo = widget.backendRepository;
+    if (repo == null || widget.isDemo || _loadedAnnouncements.isEmpty) return;
+    final updated = await repo.markAllAnnouncementsRead(
+      _loadedAnnouncements.map(
+        (item) => (id: item.id, revision: item.reminderRevision),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _localState = updated;
+      _recomputeUnread();
+    });
+    widget.onReadStateChanged?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 2,
-      initialIndex: initialKind == ShuyoContentKind.tips ? 0 : 1,
+      initialIndex: widget.initialKind == ShuyoContentKind.announcements ? 0 : 1,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('通知'),
+          actions: [
+            if (_hasUnreadAnnouncements)
+              TextButton(
+                onPressed: _markAllRead,
+                child: const Text('全部已读'),
+              ),
+          ],
           bottom: const TabBar(
             tabs: [
-              Tab(text: '使用提示'),
               Tab(text: '系统公告'),
+              Tab(text: '使用提示'),
             ],
           ),
         ),
-        body: TabBarView(
-          children: [
-            _ContentList(
-                kind: ShuyoContentKind.tips,
-                repository: repository,
-                isDemo: isDemo),
-            _ContentList(
+        body: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: TabBarView(
+            children: [
+              _ContentList(
                 kind: ShuyoContentKind.announcements,
-                repository: repository,
-                isDemo: isDemo),
-          ],
+                repository: widget.repository,
+                isDemo: widget.isDemo,
+                isUnread: (item) =>
+                    _isItemUnread(item, ShuyoContentKind.announcements),
+                onLoaded: _onAnnouncementsLoaded,
+                onItemOpened: _markItemRead,
+                onInternalRoute: widget.onInternalRoute,
+              ),
+              _ContentList(
+                kind: ShuyoContentKind.tips,
+                repository: widget.repository,
+                isDemo: widget.isDemo,
+                isUnread: (_) => false,
+                onInternalRoute: widget.onInternalRoute,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -65,11 +190,19 @@ class _ContentList extends StatefulWidget {
     required this.kind,
     required this.repository,
     required this.isDemo,
+    required this.isUnread,
+    this.onLoaded,
+    this.onItemOpened,
+    this.onInternalRoute,
   });
 
   final ShuyoContentKind kind;
   final ShuyoContentRepository repository;
   final bool isDemo;
+  final bool Function(ShuyoContentItem item) isUnread;
+  final ValueChanged<List<ShuyoContentItem>>? onLoaded;
+  final Future<void> Function(ShuyoContentItem item)? onItemOpened;
+  final ShuyoInternalRouteHandler? onInternalRoute;
 
   @override
   State<_ContentList> createState() => _ContentListState();
@@ -80,9 +213,13 @@ class _ContentListState extends State<_ContentList>
   late Future<ShuyoContentLoad> _future = _load();
 
   Future<ShuyoContentLoad> _load() async {
-    if (!widget.isDemo) return widget.repository.load(widget.kind);
+    if (!widget.isDemo) {
+      final result = await widget.repository.load(widget.kind);
+      widget.onLoaded?.call(result.items);
+      return result;
+    }
     final tips = widget.kind == ShuyoContentKind.tips;
-    return ShuyoContentLoad([
+    final items = [
       ShuyoContentItem(
         id: widget.kind.name,
         title: tips ? '如何查找空教室' : '演示学期开学安排',
@@ -92,7 +229,9 @@ class _ContentListState extends State<_ContentList>
         createdAt: DateTime(2026, 9, 1),
         updatedAt: null,
       ),
-    ]);
+    ];
+    widget.onLoaded?.call(items);
+    return ShuyoContentLoad(items);
   }
 
   @override
@@ -109,13 +248,18 @@ class _ContentListState extends State<_ContentList>
   }
 
   void _openDetail(ShuyoContentItem item) {
+    if (widget.onItemOpened != null) {
+      unawaited(widget.onItemOpened!(item));
+    }
     Navigator.of(context).push<void>(
       shuyoRoute(
-          builder: (_) => ShuyoContentDetailPage(
-                item: item,
-                kind: widget.kind,
-                baseUri: widget.repository.baseUri,
-              )),
+        builder: (_) => ShuyoContentDetailPage(
+          item: item,
+          kind: widget.kind,
+          baseUri: widget.repository.baseUri,
+          onInternalRoute: widget.onInternalRoute,
+        ),
+      ),
     );
   }
 
@@ -132,7 +276,10 @@ class _ContentListState extends State<_ContentList>
           return EmptyState(
             icon: Icons.error_outline,
             title: '加载失败',
-            message: snapshot.error.toString(),
+            message: UserErrorMessage.format(
+              snapshot.error!,
+              fallback: '加载失败，请稍后重试',
+            ),
             action: TextButton.icon(
               onPressed: _refresh,
               icon: const Icon(Icons.refresh),
@@ -146,8 +293,10 @@ class _ContentListState extends State<_ContentList>
             if (loaded.fromCache)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: Text(loaded.message ?? '',
-                    style: TextStyle(color: context.shuyoColors.textSecondary)),
+                child: Text(
+                  loaded.message ?? '',
+                  style: TextStyle(color: context.shuyoColors.textSecondary),
+                ),
               ),
             Expanded(
               child: RefreshIndicator(
@@ -169,7 +318,12 @@ class _ContentListState extends State<_ContentList>
                     : ListView.separated(
                         physics: const AlwaysScrollableScrollPhysics(),
                         scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                        padding: const EdgeInsets.fromLTRB(0, 0, 0, 24),
+                        padding: EdgeInsets.fromLTRB(
+                          0,
+                          0,
+                          0,
+                          24 + MediaQuery.paddingOf(context).bottom,
+                        ),
                         itemCount: loaded.items.length,
                         itemBuilder: (context, index) {
                           final item = loaded.items[index];
@@ -178,6 +332,7 @@ class _ContentListState extends State<_ContentList>
                             item: item,
                             kind: widget.kind,
                             index: index,
+                            unread: widget.isUnread(item),
                             onTap: () => _openDetail(item),
                           );
                         },
@@ -186,7 +341,8 @@ class _ContentListState extends State<_ContentList>
                                 ? const SizedBox.shrink()
                                 : Divider(
                                     height: 1,
-                                    color: context.shuyoColors.border),
+                                    color: context.shuyoColors.border,
+                                  ),
                       ),
               ),
             ),
@@ -203,12 +359,14 @@ class _ContentTile extends StatefulWidget {
     required this.item,
     required this.kind,
     required this.index,
+    required this.unread,
     required this.onTap,
   });
 
   final ShuyoContentItem item;
   final ShuyoContentKind kind;
   final int index;
+  final bool unread;
   final VoidCallback onTap;
 
   @override
@@ -245,10 +403,54 @@ class _ContentTileState extends State<_ContentTile>
     super.dispose();
   }
 
+  Widget? _buildMetaLine(ShuYoColors colors) {
+    final dateText = _date(widget.item.effectivePublishedAt);
+    final isAnnouncement = widget.kind == ShuyoContentKind.announcements;
+    final levelText = !isAnnouncement
+        ? null
+        : switch (widget.item.level) {
+            ClientNoticeLevel.urgent => '紧急',
+            ClientNoticeLevel.important => '重要',
+            ClientNoticeLevel.normal => null,
+          };
+    if (levelText == null && dateText.isEmpty) return null;
+
+    final levelColor = widget.item.level == ClientNoticeLevel.urgent
+        ? colors.danger
+        : colors.textSecondary;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Text.rich(
+        TextSpan(
+          style: TextStyle(
+            color: colors.textMuted,
+            fontSize: 12.5,
+            height: 1.3,
+          ),
+          children: [
+            if (levelText != null)
+              TextSpan(
+                text: levelText,
+                style: TextStyle(
+                  color: levelColor,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            if (levelText != null && dateText.isNotEmpty)
+              const TextSpan(text: ' · '),
+            if (dateText.isNotEmpty) TextSpan(text: dateText),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.shuyoColors;
-    final preview = _preview(widget.item.content, widget.kind);
+    final preview = _preview(widget.item);
+    final metaLine = _buildMetaLine(colors);
     return SlideTransition(
       position: Tween<Offset>(
         begin: const Offset(0.12, 0),
@@ -269,36 +471,52 @@ class _ContentTileState extends State<_ContentTile>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(widget.item.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: ShuYoTextStyles.title(
-                              color: colors.textPrimary,
-                              size: 16,
-                              height: 1.26,
-                              weight: FontWeight.w500,
-                            )),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            if (widget.unread)
+                              Container(
+                                key: ValueKey('unread-dot-${widget.item.id}'),
+                                width: 7,
+                                height: 7,
+                                margin: const EdgeInsets.only(right: 7),
+                                decoration: BoxDecoration(
+                                  color: colors.danger,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            Expanded(
+                              child: Text(
+                                widget.item.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: ShuYoTextStyles.title(
+                                  color: colors.textPrimary,
+                                  size: 16,
+                                  height: 1.26,
+                                  weight: widget.unread
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                         if (preview.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 7),
-                            child: Text(preview,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: colors.textTertiary,
-                                  fontSize: 14.5,
-                                  height: 1.46,
-                                )),
+                            child: Text(
+                              preview,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textTertiary,
+                                fontSize: 14.5,
+                                height: 1.46,
+                              ),
+                            ),
                           ),
-                        if (widget.item.createdAt != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(_date(widget.item.createdAt),
-                                style: TextStyle(
-                                  color: colors.textMuted,
-                                  fontSize: 12.5,
-                                )),
-                          ),
+                        if (metaLine != null) metaLine,
                       ],
                     ),
                   ),
@@ -314,14 +532,15 @@ class _ContentTileState extends State<_ContentTile>
   }
 }
 
-String _preview(String content, ShuyoContentKind kind) {
-  var text = content;
-  if (kind == ShuyoContentKind.tips) {
-    text = text.replaceAll(RegExp(r'!\[[^\]]*\]\([^)]+\)'), '[图片]');
-    text = text.replaceAllMapped(
-        RegExp(r'\[([^\]]+)\]\([^)]+\)'), (match) => match.group(1) ?? '');
-    text = text.replaceAll(RegExp(r'[`*_#>]'), '');
+String _preview(ShuyoContentItem item) {
+  if (item.plainSummary.trim().isNotEmpty) {
+    return item.plainSummary.trim();
   }
+  var text = item.content;
+  text = text.replaceAll(RegExp(r'!\[[^\]]*\]\([^)]+\)'), '[图片]');
+  text = text.replaceAllMapped(
+      RegExp(r'\[([^\]]+)\]\([^)]+\)'), (match) => match.group(1) ?? '');
+  text = text.replaceAll(RegExp(r'[`*_#>]'), '');
   return text.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
@@ -331,121 +550,51 @@ class ShuyoContentDetailPage extends StatelessWidget {
     required this.item,
     required this.kind,
     required this.baseUri,
+    this.onInternalRoute,
   });
 
   final ShuyoContentItem item;
   final ShuyoContentKind kind;
   final Uri baseUri;
-
-  Uri? _safeImage(Uri source) {
-    final uri = baseUri.resolveUri(source);
-    if (uri.scheme != 'https' ||
-        uri.host != baseUri.host ||
-        !RegExp(r'^/api/v1/tips/images/[0-9a-f-]{36}\.(png|jpg|webp)$')
-            .hasMatch(uri.path)) {
-      return null;
-    }
-    return uri;
-  }
+  final ShuyoInternalRouteHandler? onInternalRoute;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(kind.label)),
-      body: SelectionArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 48),
-          children: [
-            Text(item.title, style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text(
-              _date(item.createdAt),
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: SelectionArea(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              24,
+              20,
+              48 + MediaQuery.paddingOf(context).bottom,
             ),
-            const SizedBox(height: 24),
-            if (kind == ShuyoContentKind.announcements)
-              Text(item.content,
-                  style: const TextStyle(fontSize: 16, height: 1.65))
-            else
-              LegacyMaterialBridge(
-                child: MarkdownBody(
-                  data: item.content,
-                  selectable: true,
-                  imageBuilder: (uri, title, alt) {
-                    final safe = _safeImage(uri);
-                    if (safe == null) return const Text('图片地址不可用');
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: GestureDetector(
-                        onTap: () => Navigator.of(context).push<void>(
-                          shuyoRoute(
-                            builder: (_) =>
-                                FullscreenImagePage(url: safe.toString()),
-                          ),
-                        ),
-                        child: AnimatedSize(
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOutCubic,
-                          alignment: Alignment.topCenter,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              safe.toString(),
-                              fit: BoxFit.cover,
-                              cacheWidth: _imageDecodeWidth(context),
-                              frameBuilder: (context, child, frame,
-                                  wasSynchronouslyLoaded) {
-                                if (wasSynchronouslyLoaded || frame != null) {
-                                  return child;
-                                }
-                                final colors = context.shuyoColors;
-                                return Container(
-                                  key: shuyoTipImagePlaceholderKey,
-                                  height: 180,
-                                  alignment: Alignment.center,
-                                  color: colors.surfaceAlt,
-                                  child: Icon(Icons.image_outlined,
-                                      size: 22, color: colors.textMuted),
-                                );
-                              },
-                              errorBuilder: (context, error, stack) {
-                                final colors = context.shuyoColors;
-                                return Container(
-                                  height: 120,
-                                  alignment: Alignment.center,
-                                  color: colors.surfaceAlt,
-                                  child: Text('图片加载失败',
-                                      style: TextStyle(
-                                          color: colors.textTertiary)),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                  onTapLink: (text, href, title) {
-                    final uri = Uri.tryParse(href ?? '');
-                    if (uri?.scheme == 'https') {
-                      unawaited(launchUrl(uri!,
-                          mode: LaunchMode.externalApplication));
-                    }
-                  },
+            children: [
+              Text(
+                item.title,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _date(item.effectivePublishedAt),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
-          ],
+              const SizedBox(height: 24),
+              ShuyoMarkdownContent(
+                data: item.content,
+                baseUri: baseUri,
+                onInternalRoute: onInternalRoute,
+              ),
+            ],
+          ),
         ),
       ),
     );
-  }
-
-  int _imageDecodeWidth(BuildContext context) {
-    final logicalWidth = MediaQuery.sizeOf(context).width - 40;
-    final pixels =
-        (logicalWidth * MediaQuery.devicePixelRatioOf(context)).round();
-    return pixels < 1 ? 1 : pixels;
   }
 }
 

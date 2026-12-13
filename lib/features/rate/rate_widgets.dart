@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/models/course_review.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
+import '../../shared/user_error_message.dart';
 import '../../shared/widgets/empty_state.dart';
 
 String rateScoreText(double? average) =>
@@ -448,7 +449,9 @@ class RateLoadError extends StatelessWidget {
     return EmptyState(
       icon: Icons.cloud_off_outlined,
       title: '加载失败',
-      message: error?.toString() ?? '请稍后再试',
+      message: error == null
+          ? '请稍后重试'
+          : UserErrorMessage.format(error!, fallback: '加载失败，请稍后重试'),
       action: TextButton.icon(
         onPressed: onRetry,
         icon: const Icon(Icons.refresh),

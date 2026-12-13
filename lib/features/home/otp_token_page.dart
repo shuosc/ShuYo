@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/otp_token.dart';
 import '../../data/repositories/otp_token_repository.dart';
+import '../../data/services/campus_route_controller.dart';
 import '../../data/services/otp_token_api_client.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/shuyo_theme.dart';
 
@@ -162,6 +164,16 @@ class _OtpTokenPageState extends State<OtpTokenPage>
   Future<bool> _onFailure(OtpTokenException? error) async {
     if (!mounted) return false;
     if (error != null &&
+        error.code == OtpTokenException.webVpnLoginRequired &&
+        CampusRouteController.shared.isWebVpnServiceUnavailable()) {
+      const message = 'WebVPN 服务暂时不可用，请连接校园网或学校 VPN 后重试';
+      if (message != _reportedError) {
+        _reportedError = message;
+        _showSnack(message);
+      }
+      return false;
+    }
+    if (error != null &&
         (error.code == OtpTokenException.sessionNotReused ||
             error.code == OtpTokenException.webVpnLoginRequired)) {
       final allowRecovery = !_authenticationRecoveryAttempted;
@@ -205,7 +217,7 @@ class _OtpTokenPageState extends State<OtpTokenPage>
         await widget.onWebVpnExpired?.call();
       }
     } on Object {
-      if (mounted && interactive) _showSnack('暂时无法恢复登录，请稍后重试。');
+      if (mounted && interactive) _showSnack('暂时无法恢复登录，请稍后重试');
     } finally {
       _recoveringAuthentication = false;
       if (mounted) {
@@ -229,10 +241,10 @@ class _OtpTokenPageState extends State<OtpTokenPage>
   }
 
   String _messageFor(OtpTokenException? error) {
-    if (error == null) return '动态口令加载失败，请稍后重试。';
+    if (error == null) return '动态口令加载失败，请稍后重试';
     return switch (error.code) {
-      OtpTokenException.sessionNotReused => '登录已失效，请重新登录。',
-      OtpTokenException.webVpnLoginRequired => 'WebVPN 连接已失效，请在账号管理里恢复后重试。',
+      OtpTokenException.sessionNotReused => '登录已失效，请重新登录',
+      OtpTokenException.webVpnLoginRequired => 'WebVPN 登录已失效，请在账号管理中恢复后重试',
       _ => error.message,
     };
   }
@@ -297,7 +309,10 @@ class _OtpTokenPageState extends State<OtpTokenPage>
           ),
         ),
       ),
-      body: _buildBody(),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.compactFocusMaxWidth,
+        child: _buildBody(),
+      ),
     );
   }
 
@@ -310,7 +325,7 @@ class _OtpTokenPageState extends State<OtpTokenPage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(error == null ? '登录已失效，请重新登录。' : _messageFor(error),
+              Text(error == null ? '登录已失效，请重新登录' : _messageFor(error),
                   textAlign: TextAlign.center),
               const SizedBox(height: 12),
               TextButton(
@@ -340,7 +355,8 @@ class _OtpTokenPageState extends State<OtpTokenPage>
     final hasToken = token != null;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 48, 24, 32),
+      padding: EdgeInsets.fromLTRB(
+          24, 48, 24, 32 + MediaQuery.paddingOf(context).bottom),
       children: [
         FittedBox(
           fit: BoxFit.scaleDown,

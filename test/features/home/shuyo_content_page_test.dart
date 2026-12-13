@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shuyo/data/repositories/client_backend_repository.dart';
 import 'package:shuyo/data/repositories/shuyo_content_repository.dart';
 import 'package:shuyo/features/home/shuyo_content_page.dart';
 import 'package:shuyo/shared/widgets/fullscreen_image_page.dart';
@@ -53,11 +54,12 @@ void main() {
     await expectLater(
       repository.load(ShuyoContentKind.tips),
       throwsA(isA<ShuyoContentException>()
-          .having((error) => error.message, 'message', contains('暂未提供'))),
+          .having((error) => error.message, 'message', contains('暂时无法获取内容列表'))),
     );
   });
 
-  testWidgets('notifications default to tips with notice rows and tabs',
+  testWidgets(
+      'notifications default to system announcements first with Markdown, unread dot, and tips second',
       (tester) async {
     final client = MockClient((request) async {
       final tips = request.url.path.endsWith('/tips');
@@ -70,7 +72,11 @@ void main() {
               'title': tips ? '快速上手' : '欢迎使用',
               'content': tips
                   ? '# 第一步\n\n![外部图片](https://example.org/image.png)'
-                  : '公告正文',
+                  : '**重要公告** 正文内容',
+              'plainSummary': tips ? '' : '重要公告 正文内容',
+              'level': tips ? 'normal' : 'important',
+              'reminderActive': !tips,
+              'reminderRevision': 1,
               'createdAt': '2026-10-08T00:00:00Z',
               'updatedAt': '2026-10-08T00:00:00Z',
             }
@@ -83,18 +89,42 @@ void main() {
       client: client,
       baseUrl: 'https://api.shuyo.work',
     );
+    final backendRepo = ClientBackendRepository();
     await tester.pumpWidget(MaterialApp(
-      home: ShuyoContentPage(repository: repository),
+      home: ShuyoContentPage(
+        repository: repository,
+        backendRepository: backendRepo,
+      ),
     ));
     await tester.pumpAndSettle();
     expect(find.text('通知'), findsOneWidget);
-    expect(find.text('使用提示'), findsOneWidget);
     expect(find.text('系统公告'), findsOneWidget);
-    expect(find.text('快速上手'), findsOneWidget);
-    expect(find.textContaining('第一步'), findsOneWidget);
+    expect(find.text('使用提示'), findsOneWidget);
+    expect(find.text('欢迎使用'), findsOneWidget);
+    expect(find.text('重要公告 正文内容'), findsOneWidget);
+    expect(find.byKey(const ValueKey('unread-dot-ann_1')), findsOneWidget);
+    expect(find.text('全部已读'), findsOneWidget);
     expect(find.byType(Card), findsNothing);
     expect(find.byType(SlideTransition), findsWidgets);
+
     final tabBottom = tester.getBottomLeft(find.byType(TabBar)).dy;
+    final announcementRow = find
+        .ancestor(of: find.text('欢迎使用'), matching: find.byType(InkWell))
+        .first;
+    expect(tester.getTopLeft(announcementRow).dy, closeTo(tabBottom, 0.5));
+
+    await tester.tap(find.text('欢迎使用'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('重要公告'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    // Opening the detail clears the unread dot!
+    expect(find.byKey(const ValueKey('unread-dot-ann_1')), findsNothing);
+
+    await tester.tap(find.text('使用提示'));
+    await tester.pumpAndSettle();
+    expect(find.text('快速上手'), findsOneWidget);
+    expect(find.textContaining('第一步'), findsOneWidget);
     final tipRow = find
         .ancestor(of: find.text('快速上手'), matching: find.byType(InkWell))
         .first;
@@ -103,19 +133,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('第一步'), findsOneWidget);
     expect(find.text('图片地址不可用'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('系统公告'));
-    await tester.pumpAndSettle();
-    expect(find.text('欢迎使用'), findsOneWidget);
-    expect(find.text('公告正文'), findsOneWidget);
-    final announcementRow = find
-        .ancestor(of: find.text('欢迎使用'), matching: find.byType(InkWell))
-        .first;
-    expect(tester.getTopLeft(announcementRow).dy, closeTo(tabBottom, 0.5));
-    await tester.tap(find.text('欢迎使用'));
-    await tester.pumpAndSettle();
-    expect(find.text('公告正文'), findsOneWidget);
   });
 
   testWidgets('tip images reserve space and open the full screen viewer',
@@ -167,8 +184,8 @@ void main() {
             'data': [
               for (var index = 0; index < 12; index++)
                 {
-                  'id': 'tip_$index',
-                  'title': '提示 $index',
+                  'id': 'ann_$index',
+                  'title': '公告 $index',
                   'content': '正文预览 $index',
                 },
             ],
@@ -184,10 +201,10 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('提示 0'), findsOneWidget);
+    expect(find.text('公告 0'), findsOneWidget);
     final firstRipple = find
         .ancestor(
-          of: find.text('提示 0'),
+          of: find.text('公告 0'),
           matching: find.byType(InkWell),
         )
         .first;
@@ -196,7 +213,7 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -620));
     await tester.pump();
     final downRow = find.ancestor(
-      of: find.text('提示 5'),
+      of: find.text('公告 5'),
       matching: find.byType(SlideTransition),
     );
     expect(downRow, findsWidgets);
@@ -207,7 +224,7 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, 620));
     await tester.pump();
     final upRow = find.ancestor(
-      of: find.text('提示 0'),
+      of: find.text('公告 0'),
       matching: find.byType(SlideTransition),
     );
     expect(upRow, findsWidgets);

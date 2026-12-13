@@ -4,11 +4,13 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/campus_service_route.dart';
 import '../../core/client_user_agent.dart';
-import '../../core/webvpn_urls.dart';
+import '../../core/user_facing_exception.dart';
 import 'academic_native_auth_service.dart';
 import 'http_timeout.dart';
 import 'session_cookie_jar.dart';
+import 'webvpn_gateway_service.dart';
 
 enum BookingVenue {
   library('校本部图书馆', 'LIB_SEAT', '/mobile/libseat', true),
@@ -38,11 +40,12 @@ enum ThereFailureKind {
   uncertain,
 }
 
-class ThereBookingException implements Exception {
+class ThereBookingException implements UserFacingException {
   const ThereBookingException(this.kind, this.message,
       {this.ssoExpired = false});
 
   final ThereFailureKind kind;
+  @override
   final String message;
   final bool ssoExpired;
 
@@ -75,28 +78,40 @@ class ThereBookingClient implements LibraryBookingVenueData {
     this.useWebVpn = false,
     Future<List<SessionCookie>> Function(Uri)? cookieLoader,
     Future<void> Function(SessionCookie)? cookieSetter,
+    WebVpnGatewayService? webVpnGateway,
   })  : _http = httpClient ?? HttpClient(),
         _cookieJarInstance = cookieJar,
         baseUri = serviceUri ??
-            Uri.parse(useWebVpn
-                ? 'https://https-there-shu-edu-cn-443.webvpn.shu.edu.cn'
-                : 'https://there.shu.edu.cn'),
+            CampusServiceRoutes.there.baseUriFor(
+              useWebVpn ? CampusTransport.webVpn : CampusTransport.direct,
+            ),
         _cookieLoader = cookieLoader,
-        _cookieSetter = cookieSetter {
+        _cookieSetter = cookieSetter,
+        _webVpnGatewayInstance = webVpnGateway {
     _http.connectionTimeout = HttpTimeout.connect;
   }
 
   static const _submitInterval = Duration(seconds: 10);
-  static final directUri = Uri.parse('https://there.shu.edu.cn');
+  static final directUri =
+      CampusServiceRoutes.there.baseUriFor(CampusTransport.direct);
 
   final HttpClient _http;
   final Uri baseUri;
   final bool useWebVpn;
   final Future<List<SessionCookie>> Function(Uri)? _cookieLoader;
   final Future<void> Function(SessionCookie)? _cookieSetter;
+  WebVpnGatewayService? _webVpnGatewayInstance;
   SessionCookieJar? _cookieJarInstance;
   SessionCookieJar get _cookieJar =>
       _cookieJarInstance ??= SessionCookieJar.shared;
+  WebVpnGatewayService get _webVpnGateway => _webVpnGatewayInstance ??=
+      _cookieLoader != null || _cookieJarInstance != null
+          ? WebVpnGatewayService(
+              cookieJar: _cookieJarInstance,
+              cookieLoader: _cookieLoader,
+              cookieSetter: _cookieSetter ?? (_) async {},
+            )
+          : WebVpnGatewayService.shared;
   AcademicSessionCookieStore _cookies = AcademicSessionCookieStore();
   bool _browserCookiesLoaded = false;
   String? _portalWebVpnToken;
@@ -187,7 +202,7 @@ class ThereBookingClient implements LibraryBookingVenueData {
       if (_oauthCompleted) {
         throw const ThereBookingException(
           ThereFailureKind.uncertain,
-          '预约入口仍跳转至微信授权，当前客户端暂时无法完成该认证',
+          '预约入口跳转至微信授权，ShuYo 暂不支持该验证方式',
         );
       }
       throw const ThereBookingException(
@@ -211,7 +226,7 @@ class ThereBookingClient implements LibraryBookingVenueData {
     if (match == null || match.group(1) == null) {
       throw const ThereBookingException(
         ThereFailureKind.uncertain,
-        '图书馆预约页面没有返回可识别的会话，请稍后重试',
+        '图书馆预约页面登录状态异常，请稍后重试',
       );
     }
     final literal = match.group(1)!;
@@ -229,7 +244,7 @@ class ThereBookingClient implements LibraryBookingVenueData {
         (session.isNotEmpty && session.trim().isEmpty)) {
       throw const ThereBookingException(
         ThereFailureKind.uncertain,
-        '图书馆预约页面会话无效，请稍后重试',
+        '图书馆预约页面登录状态异常，请稍后重试',
       );
     }
     // Current pages leave sessionId empty and authenticate API requests with
@@ -385,7 +400,7 @@ class ThereBookingClient implements LibraryBookingVenueData {
       if (id == null) {
         throw const ThereBookingException(
           ThereFailureKind.uncertain,
-          '预约结果尚未确认，请先查看我的预约',
+          '预约结果暂未确认，请先查看「我的预约」',
         );
       }
       return id;
@@ -447,7 +462,7 @@ class ThereBookingClient implements LibraryBookingVenueData {
         string(callback.queryParameters['code']) == null) {
       throw const ThereBookingException(
         ThereFailureKind.uncertain,
-        '图书馆预约授权回调无效',
+        '图书馆预约登录授权异常，请重试',
       );
     }
     final states = callback.queryParametersAll['state'];
@@ -457,7 +472,7 @@ class ThereBookingClient implements LibraryBookingVenueData {
         states.single != _oauthState) {
       throw const ThereBookingException(
         ThereFailureKind.uncertain,
-        '图书馆预约授权状态校验失败，请重新登录',
+        '图书馆预约授权校验失败，请重新登录',
       );
     }
     await _loadBrowserCookies();
@@ -477,7 +492,7 @@ class ThereBookingClient implements LibraryBookingVenueData {
         location.path != '/web') {
       throw const ThereBookingException(
         ThereFailureKind.business,
-        '图书馆预约未能建立业务会话，请重试',
+        '图书馆预约登录未完成，请重试',
       );
     }
     var landing = location;
@@ -496,7 +511,7 @@ class ThereBookingClient implements LibraryBookingVenueData {
           next.path.startsWith('/login')) {
         throw const ThereBookingException(
           ThereFailureKind.business,
-          '图书馆预约会话兑换失败，请重试',
+          '图书馆预约登录状态恢复失败，请重试',
         );
       }
       landing = next;
@@ -504,7 +519,7 @@ class ThereBookingClient implements LibraryBookingVenueData {
     if (!landed) {
       throw const ThereBookingException(
         ThereFailureKind.uncertain,
-        '图书馆预约登录跳转次数过多，请稍后重试',
+        '图书馆预约登录跳转异常，请稍后重试',
       );
     }
     _oauthState = null;
@@ -612,14 +627,14 @@ class ThereBookingClient implements LibraryBookingVenueData {
     } on Object {
       throw const ThereBookingException(
         ThereFailureKind.uncertain,
-        '图书馆预约服务返回了无法识别的内容，请稍后重试',
+        '图书馆预约数据异常，请稍后重试',
       );
     }
     final code = json['code'];
     if (code is! int || code is bool) {
       throw const ThereBookingException(
         ThereFailureKind.uncertain,
-        '图书馆预约服务返回了无法识别的结果，请稍后重试',
+        '图书馆预约数据异常，请稍后重试',
       );
     }
     if (code != 0) {
@@ -760,14 +775,14 @@ class ThereBookingClient implements LibraryBookingVenueData {
           'durationMs=${timer.elapsedMilliseconds}',
         );
       }
-      final redirect = location == null ? null : uri.resolve(location);
       if (useWebVpn &&
           response.statusCode >= 300 &&
           response.statusCode < 400 &&
-          redirect?.host == Uri.parse(WebVpnUrls.portal).host) {
+          WebVpnGatewayService.isPortalRedirect(uri, location)) {
+        _portalWebVpnToken = null;
         throw const ThereBookingException(
           ThereFailureKind.webVpnLoginRequired,
-          'WebVPN登录已失效，请在账号管理恢复后重试',
+          'WebVPN 登录已失效，请在账号管理中恢复后重试',
         );
       }
       return _ThereResponse(
@@ -793,12 +808,17 @@ class ThereBookingClient implements LibraryBookingVenueData {
   ThereBookingException _connectionFailure(bool createRequest) => createRequest
       ? const ThereBookingException(
           ThereFailureKind.uncertain,
-          '预约提交结果未确认，请先查看我的预约',
+          '预约结果暂未确认，请先查看「我的预约」',
         )
-      : const ThereBookingException(
-          ThereFailureKind.unreachable,
-          '暂时无法访问预约系统。请连接校园网、学校VPN，或开启WebVPN后重试。',
-        );
+      : useWebVpn
+          ? const ThereBookingException(
+              ThereFailureKind.unreachable,
+              '通过 WebVPN 访问预约系统失败，请连接校园网或学校 VPN 后重试',
+            )
+          : const ThereBookingException(
+              ThereFailureKind.unreachable,
+              '暂时无法访问预约系统。请连接校园网、学校 VPN，或开启 WebVPN 后重试。',
+            );
 
   void _logTransportFailure(String path, String kind, int durationMs) {
     if (!kDebugMode) return;
@@ -883,14 +903,9 @@ class ThereBookingClient implements LibraryBookingVenueData {
   Future<void> _loadBrowserCookies() async {
     if (_browserCookiesLoaded) return;
     if (useWebVpn) {
-      final portal = Uri.parse(WebVpnUrls.portal);
-      final portalCookies = await (_cookieLoader?.call(portal) ??
-          _cookieJar.getCookies(domain: portal));
-      _portalWebVpnToken = [
-        for (final cookie in portalCookies)
-          if (cookie.name == 'webvpn-token' && cookie.value.isNotEmpty)
-            cookie.value,
-      ].lastOrNull;
+      _portalWebVpnToken = await _webVpnGateway.loadPortalToken(
+        proxiedFallbackUri: baseUri,
+      );
     }
     final values = await (_cookieLoader?.call(baseUri) ??
         _cookieJar.getCookies(domain: baseUri));

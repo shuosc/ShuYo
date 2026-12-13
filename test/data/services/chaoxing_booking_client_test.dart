@@ -385,7 +385,7 @@ void main() {
       client.cancel('123'),
       throwsA(isA<ChaoxingBookingException>()
           .having((error) => error.kind, 'kind', ChaoxingFailureKind.uncertain)
-          .having((error) => error.message, 'message', contains('取消结果未确认'))),
+          .having((error) => error.message, 'message', contains('取消结果暂未确认'))),
     );
     expect(paths.where((path) => path == 'GET /data/apps/seat/cancel'),
         hasLength(1));

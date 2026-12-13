@@ -46,7 +46,7 @@ void main() {
     expect(booking, findsOneWidget);
     await tap(booking);
     await tap(find.text('取消预约'));
-    await tap(find.widgetWithText(FilledButton, '确认'));
+    await tap(find.widgetWithText(FilledButton, '确定'));
     expect(booking, findsNothing);
     await tap(find.text('查看历史预约'));
     expect(find.text('已取消'), findsWidgets);

@@ -17,6 +17,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var pendingExactAlarmResult: MethodChannel.Result? = null
     private var pendingAlarmRingtoneResult: MethodChannel.Result? = null
+    private var pendingInstallPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -52,6 +53,38 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "work.shuyo.app/app_updater"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "supportedAbis" -> result.success(AppUpdater.supportedAbis())
+                "canRequestPackageInstalls" ->
+                    result.success(AppUpdater.canRequestPackageInstalls(this))
+                "requestInstallPermission" -> requestInstallPermission(result)
+                "verifyApk" -> {
+                    val filePath = call.argument<String>("filePath") ?: ""
+                    val expectedSha256 = call.argument<String>("expectedSha256") ?: ""
+                    Thread {
+                        val outcome = AppUpdater.verifyApk(this, filePath, expectedSha256)
+                        runOnUiThread { result.success(outcome) }
+                    }.start()
+                }
+                "installApk" -> {
+                    val filePath = call.argument<String>("filePath") ?: ""
+                    try {
+                        result.success(AppUpdater.installApk(this, filePath))
+                    } catch (error: Exception) {
+                        result.error("install_failed", error.message, null)
+                    }
+                }
+                "cleanupCachedApks" -> {
+                    val keepFilename = call.argument<String>("keepFilename")
+                    result.success(AppUpdater.cleanupCachedApks(this, keepFilename))
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onResume() {
@@ -63,7 +96,34 @@ class MainActivity : FlutterActivity() {
             pendingExactAlarmResult = null
             result.success(allowed)
         }
+        pendingInstallPermissionResult?.let { result ->
+            val allowed = AppUpdater.canRequestPackageInstalls(this)
+            pendingInstallPermissionResult = null
+            result.success(allowed)
+        }
         EarlyClassAlarmService.activeAlarmIntent(this)?.let(::startActivity)
+    }
+
+    private fun requestInstallPermission(result: MethodChannel.Result) {
+        if (AppUpdater.canRequestPackageInstalls(this)) {
+            result.success(true)
+            return
+        }
+        if (pendingInstallPermissionResult != null) {
+            result.error("busy", "Install permission request is already open", null)
+            return
+        }
+        pendingInstallPermissionResult = result
+        try {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = Uri.parse("package:$packageName")
+                },
+            )
+        } catch (error: Exception) {
+            pendingInstallPermissionResult = null
+            result.error("permission_unavailable", error.message, null)
+        }
     }
 
     private fun requestExactAlarmAuthorization(result: MethodChannel.Result) {

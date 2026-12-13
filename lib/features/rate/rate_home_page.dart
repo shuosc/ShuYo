@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/course_review.dart';
 import '../../data/repositories/course_review_repository.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/shuyo_text_styles.dart';
 import '../../shared/theme/custom_background.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -158,34 +159,83 @@ class _RateHomePageState extends State<RateHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.shuyoColors;
-    return Column(
-      children: [
-        SizedBox(
-          height: 56,
-          child: Row(
-            children: [
-              const SizedBox(width: 16),
-              Expanded(
-                child: Text('课评',
-                    style:
-                        ShuYoTextStyles.headerTitle(color: colors.textPrimary)),
-              ),
-              IconButton(
-                tooltip: '个人中心',
-                onPressed: () => _browse(openRateProfile(context, _repo)),
-                icon: const Icon(Icons.person_outline),
-              ),
-              const SizedBox(width: 4),
-            ],
-          ),
+    final regular = usesExpandedLayout(context);
+    if (!regular) {
+      final colors = context.shuyoColors;
+      final header = SizedBox(
+        height: 56,
+        child: Row(
+          children: [
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text('课评',
+                  style:
+                      ShuYoTextStyles.headerTitle(color: colors.textPrimary)),
+            ),
+            IconButton(
+              tooltip: '个人中心',
+              onPressed: () => _browse(openRateProfile(context, _repo)),
+              icon: const Icon(Icons.person_outline),
+            ),
+            const SizedBox(width: 4),
+          ],
         ),
-        Expanded(child: _body()),
-      ],
+      );
+      return Column(
+        children: [
+          header,
+          Expanded(child: _compactBody()),
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 900;
+        final maxWidth =
+            isWide ? ShuYoLayout.canvasMaxWidth : ShuYoLayout.contentMaxWidth;
+        final hPad = isWide ? 24.0 : 20.0;
+        return Column(
+          children: [
+            ShuYoReadablePane(
+              maxWidth: maxWidth,
+              shrinkWrapHeight: true,
+              child: _discoveryBar(hPad: hPad),
+            ),
+            Expanded(
+              child: ShuYoReadablePane(
+                maxWidth: maxWidth,
+                child: _regularBody(isWide: isWide, hPad: hPad),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
-  Widget _body() {
+  Widget _discoveryBar({required double hPad}) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(hPad, 4, hPad - 8, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: RateSearchField(
+              readOnly: true,
+              onTap: () => _browse(openRateSearch(context, _repo)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: '个人中心',
+            onPressed: () => _browse(openRateProfile(context, _repo)),
+            icon: const Icon(Icons.person_outline),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _compactBody() {
     final home = _home;
     if (home == null) {
       if (_error != null) {
@@ -247,12 +297,168 @@ class _RateHomePageState extends State<RateHomePage> {
     );
   }
 
-  Widget _scheduleSection() {
+  Widget _regularBody({required bool isWide, required double hPad}) {
+    final home = _home;
+    if (home == null) {
+      if (_error != null) {
+        return RateLoadError(error: _error, onRetry: _load);
+      }
+      return const Center(child: CircularProgressIndicator(strokeWidth: 3));
+    }
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final hasSidebar = home.recent.isNotEmpty || home.colleges.isNotEmpty;
+    if (isWide && hasSidebar) {
+      return RefreshIndicator(
+        onRefresh: _load,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(hPad, 6, hPad, 24 + bottomInset),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 7,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_matches.isNotEmpty) ...[
+                      _scheduleSection(horizontalPadding: 0),
+                      const SizedBox(height: 20),
+                    ],
+                    for (var i = 0; i < home.rankings.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 20),
+                      RateSectionTitle(
+                        title: home.rankings[i].title,
+                        action: RateMoreButton(
+                          onPressed: () => _browse(openRateRanking(
+                              context,
+                              _repo,
+                              home.rankings[i].key,
+                              home.rankings[i].title)),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _WideRankingGrid(
+                        ranking: home.rankings[i],
+                        onTap: (unit) =>
+                            _browse(openRateUnit(context, _repo, unit.id)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                flex: 4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (home.recent.isNotEmpty) ...[
+                      const RateSectionTitle(title: '最近评价'),
+                      const SizedBox(height: 6),
+                      _RecentFeedCard(
+                        units: home.recent.take(8).toList(),
+                        onTap: (unit) =>
+                            _browse(openRateUnit(context, _repo, unit.id)),
+                      ),
+                    ],
+                    if (home.recent.isNotEmpty && home.colleges.isNotEmpty)
+                      const SizedBox(height: 20),
+                    if (home.colleges.isNotEmpty) ...[
+                      const RateSectionTitle(title: '按学院浏览'),
+                      const SizedBox(height: 8),
+                      _CollegeWrap(
+                        colleges: home.colleges,
+                        onTap: (college) => _browse(
+                            openRateCollege(context, _repo, college.name)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(hPad, 6, hPad, 24 + bottomInset),
+        children: [
+          if (_matches.isNotEmpty) ...[
+            _scheduleSection(horizontalPadding: 0),
+            const SizedBox(height: 18),
+          ],
+          if (home.recent.isNotEmpty) ...[
+            const RateSectionTitle(title: '最近评价'),
+            const SizedBox(height: 6),
+            _WideUnitGrid(
+              units: home.recent.take(6).toList(),
+              onTap: (unit) => _browse(openRateUnit(context, _repo, unit.id)),
+            ),
+            const SizedBox(height: 18),
+          ],
+          for (var i = 0; i < home.rankings.length; i++) ...[
+            if (i > 0) const SizedBox(height: 18),
+            RateSectionTitle(
+              title: home.rankings[i].title,
+              action: RateMoreButton(
+                onPressed: () => _browse(openRateRanking(context, _repo,
+                    home.rankings[i].key, home.rankings[i].title)),
+              ),
+            ),
+            const SizedBox(height: 6),
+            _WideRankingGrid(
+              ranking: home.rankings[i],
+              onTap: (unit) => _browse(openRateUnit(context, _repo, unit.id)),
+            ),
+          ],
+          if (home.colleges.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const RateSectionTitle(title: '按学院浏览'),
+            const SizedBox(height: 8),
+            _CollegeWrap(
+              colleges: home.colleges,
+              onTap: (college) =>
+                  _browse(openRateCollege(context, _repo, college.name)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _scheduleSection({double horizontalPadding = 16}) {
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 240);
     final progress = _scheduleCollapsed ? 0.0 : 1.0;
     final onToggle = _savingScheduleCollapsed ? null : _toggleScheduleCollapsed;
+    final header = Padding(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        0,
+        horizontalPadding > 0 ? 8 : 0,
+        6,
+      ),
+      child: RateSectionTitle(
+        title: '课表课程',
+        action: SizedBox(
+          width: 48,
+          child: Center(
+            child: AnimatedRotation(
+              turns: progress / 2,
+              duration: duration,
+              curve: Curves.easeInOutCubic,
+              child: Icon(Icons.expand_more,
+                  color: context.shuyoColors.textSecondary),
+            ),
+          ),
+        ),
+      ),
+    );
     return Column(
       children: [
         Semantics(
@@ -267,21 +473,7 @@ class _RateHomePageState extends State<RateHomePage> {
               splashFactory: NoSplash.splashFactory,
               overlayColor:
                   const WidgetStatePropertyAll<Color>(Colors.transparent),
-              child: _section(
-                '课表课程',
-                action: SizedBox(
-                  width: 48,
-                  child: Center(
-                    child: AnimatedRotation(
-                      turns: progress / 2,
-                      duration: duration,
-                      curve: Curves.easeInOutCubic,
-                      child: Icon(Icons.expand_more,
-                          color: context.shuyoColors.textSecondary),
-                    ),
-                  ),
-                ),
-              ),
+              child: header,
             ),
           ),
         ),
@@ -309,7 +501,7 @@ class _RateHomePageState extends State<RateHomePage> {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
             child: _ScheduleGrid(
                 matches: _matches,
                 onTap: (match) => _browse(_openMatch(match))),
@@ -357,7 +549,13 @@ class _ScheduleGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, constraints) {
       const gap = 10.0;
-      final width = (constraints.maxWidth - gap) / 2;
+      final columns = constraints.maxWidth >= 820
+          ? 4
+          : constraints.maxWidth >= 540
+              ? 3
+              : 2;
+      final width = ((constraints.maxWidth - gap * (columns - 1)) / columns)
+          .clamp(0.0, double.infinity);
       return Wrap(
         spacing: gap,
         runSpacing: gap,
@@ -548,7 +746,8 @@ class _RecentReviewsRowState extends State<_RecentReviewsRow>
   bool _foreground = true;
   bool _loops = false;
 
-  double get _loopWidth => widget.units.length * (_HomeUnitCard.width + _gap);
+  double get _loopWidth =>
+      widget.units.length * (_HomeUnitCard.defaultWidth + _gap);
 
   @override
   void initState() {
@@ -664,14 +863,20 @@ class _RecentReviewsRowState extends State<_RecentReviewsRow>
 }
 
 class _HomeUnitCard extends StatelessWidget {
-  const _HomeUnitCard({required this.unit, required this.onTap, this.rank});
+  const _HomeUnitCard({
+    required this.unit,
+    required this.onTap,
+    this.rank,
+    this.width = defaultWidth,
+  });
 
-  static const width = 156.0;
+  static const defaultWidth = 156.0;
   static const height = 112.0;
 
   final RateUnit unit;
   final VoidCallback onTap;
   final int? rank;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
@@ -713,6 +918,191 @@ class _HomeUnitCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _WideRankingGrid extends StatelessWidget {
+  const _WideRankingGrid({required this.ranking, required this.onTap});
+
+  final RateRankingPreview ranking;
+  final ValueChanged<RateUnit> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.shuyoColors;
+    if (ranking.items.isEmpty) {
+      return Text('还没有评价，去评价你上过的课吧',
+          style: ShuYoTextStyles.meta(color: colors.textTertiary));
+    }
+    return LayoutBuilder(builder: (context, constraints) {
+      const gap = 10.0;
+      final columns = constraints.maxWidth >= 480 ? 2 : 1;
+      final width = ((constraints.maxWidth - gap * (columns - 1)) / columns)
+          .clamp(0.0, double.infinity);
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (var i = 0; i < ranking.items.length; i++)
+            SizedBox(
+              width: width,
+              height: _HomeUnitCard.height,
+              child: _HomeUnitCard(
+                unit: ranking.items[i],
+                rank: i + 1,
+                width: width,
+                onTap: () => onTap(ranking.items[i]),
+              ),
+            ),
+        ],
+      );
+    });
+  }
+}
+
+class _WideUnitGrid extends StatelessWidget {
+  const _WideUnitGrid({required this.units, required this.onTap});
+
+  final List<RateUnit> units;
+  final ValueChanged<RateUnit> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      const gap = 10.0;
+      final columns = constraints.maxWidth >= 480 ? 2 : 1;
+      final width = ((constraints.maxWidth - gap * (columns - 1)) / columns)
+          .clamp(0.0, double.infinity);
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final unit in units)
+            SizedBox(
+              width: width,
+              height: _HomeUnitCard.height,
+              child: _HomeUnitCard(
+                unit: unit,
+                width: width,
+                onTap: () => onTap(unit),
+              ),
+            ),
+        ],
+      );
+    });
+  }
+}
+
+class _RecentFeedCard extends StatelessWidget {
+  const _RecentFeedCard({required this.units, required this.onTap});
+
+  final List<RateUnit> units;
+  final ValueChanged<RateUnit> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.shuyoColors;
+    return RateCard(
+      color: CustomBackgroundScope.photoModuleSurfaceOf(context),
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (var i = 0; i < units.length; i++) ...[
+            if (i > 0)
+              Divider(
+                  height: 1, thickness: 1, color: colors.border, indent: 14),
+            InkWell(
+              onTap: () => onTap(units[i]),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            units[i].course.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ShuYoTextStyles.title(
+                                color: colors.textPrimary, size: 14.5),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            units[i].teacher.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ShuYoTextStyles.meta(
+                                color: colors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          rateScoreText(units[i].average),
+                          style: ShuYoTextStyles.title(
+                            color: colors.textPrimary,
+                            size: 17,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        RateStars(average: units[i].average, size: 12),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CollegeWrap extends StatelessWidget {
+  const _CollegeWrap({required this.colleges, required this.onTap});
+
+  final List<RateCollege> colleges;
+  final ValueChanged<RateCollege> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.shuyoColors;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final college in colleges)
+          Material(
+            color: colors.surface,
+            shape: StadiumBorder(side: BorderSide(color: colors.border)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => onTap(college),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Text(
+                  college.name,
+                  style: ShuYoTextStyles.label(
+                    color: colors.textSecondary,
+                    size: 13,
+                    weight: FontWeight.w400,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

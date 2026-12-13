@@ -9,8 +9,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/classroom_url_resolver.dart';
 import '../core/app_tab.dart';
+import '../core/campus_service_route.dart';
 import '../core/campus_system.dart';
 import '../core/client_app_info.dart';
+import '../core/client_backend_constants.dart';
 import '../core/client_update_policy.dart';
 import '../core/otp_url_resolver.dart';
 import '../data/demo/demo_campus_card_repository.dart';
@@ -37,6 +39,7 @@ import '../data/repositories/otp_token_repository.dart';
 import '../data/services/academic_account_store.dart';
 import '../data/services/academic_calendar_api_client.dart';
 import '../data/services/academic_native_auth_service.dart';
+import '../data/services/academic_network_error.dart';
 import '../data/services/academic_profile_preferences.dart';
 import '../data/services/academic_auth_service.dart';
 import '../data/services/academic_schedule_api_client.dart';
@@ -44,6 +47,9 @@ import '../data/services/academic_session_recovery.dart';
 import '../data/services/academic_schedule_display_settings_service.dart';
 import '../data/services/academic_schedule_notification_service.dart';
 import '../data/services/academic_schedule_widget_service.dart';
+import '../data/services/android_app_updater.dart';
+import '../data/services/app_store_version_service.dart';
+import '../data/services/campus_route_controller.dart';
 import '../data/services/client_settings_service.dart';
 import '../data/services/campus_card_service.dart';
 import '../data/services/campus_card_balance_store.dart';
@@ -63,20 +69,24 @@ import '../features/home/announcements_page.dart';
 import '../features/home/campus_card_page.dart';
 import '../features/home/empty_classroom_page.dart';
 import '../features/home/home_dashboard_page.dart';
-import '../features/home/home_layout_page.dart';
 import '../features/home/otp_token_page.dart';
 import '../features/home/shuyo_content_page.dart';
 import '../features/library_booking/library_booking_page.dart';
 import '../features/onboarding/startup_onboarding.dart';
 import '../features/rate/rate_home_page.dart';
+import '../features/settings/changelog_page.dart';
+import '../features/settings/client_feedback_page.dart';
 import '../features/settings/client_settings_page.dart';
 import '../shared/layout/adaptive_layout.dart';
+import '../shared/layout/adaptive_navigation.dart';
 import '../shared/navigation/shuyo_route.dart';
 import '../shared/theme/custom_background.dart';
 import '../shared/theme/shuyo_theme.dart';
+import '../shared/user_error_message.dart';
 import '../shared/widgets/app_header.dart';
 import '../shared/widgets/client_update_prompt.dart';
-import '../shared/widgets/info_confirm_dialog.dart';
+import '../shared/widgets/shuyo_rich_dialog.dart';
+import '../shared/widgets/urgent_notice_banner.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -101,10 +111,12 @@ class AppShell extends StatefulWidget {
     this.scheduleRepository,
     this.progressRepository,
     this.rankingRepository,
+    this.classroomRepository,
     this.academicAuthService,
     this.academicNativeAuthServiceFactory,
     this.studentIdentityService,
     this.unifiedAccountService,
+    this.settingsService,
     this.initialOpenSchedule = false,
     this.initialStartupTab = AppTab.home,
     this.initialScheduleState,
@@ -135,10 +147,12 @@ class AppShell extends StatefulWidget {
   final AcademicScheduleRepository? scheduleRepository;
   final AcademicProgressRepository? progressRepository;
   final AcademicRankingRepository? rankingRepository;
+  final ClassroomRepository? classroomRepository;
   final AcademicAuthService? academicAuthService;
   final AcademicNativeAuthService Function()? academicNativeAuthServiceFactory;
   final StudentIdentityService? studentIdentityService;
   final UnifiedAccountService? unifiedAccountService;
+  final ClientSettingsService? settingsService;
   final bool initialOpenSchedule;
   final AppTab initialStartupTab;
   final AcademicScheduleCacheState? initialScheduleState;
@@ -153,12 +167,14 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
-  static const _readingPaneMaxWidth = 820.0;
   static const _exitBackPressInterval = Duration(seconds: 2);
   static const _webVpnStatusRefreshInterval = Duration(minutes: 5);
+  static const _noticeResumeRefreshInterval = Duration(minutes: 10);
 
+  final GlobalKey _tabStackKey = GlobalKey(debugLabel: 'app-tab-stack');
   AppTab _tab = AppTab.home;
   HomeLayout? _homeLayout;
+  bool _homeLayoutLoaded = false;
   late final Future<void> _homeLayoutReady;
   bool _openingHomeLayout = false;
   late AppTab _preferredStartupTab = widget.initialStartupTab;
@@ -184,11 +200,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   bool _changingCampusAccount = false;
   int _campusAccountRevision = 0;
   int? _completingAcademicLoginRevision;
+  bool _initialAcademicSyncActive = false;
   bool _syncingAcademicSchedule = false;
   bool _syncingAcademicExtras = false;
+  final ValueNotifier<bool> _scheduleBackgroundSyncing = ValueNotifier(false);
+  final ValueNotifier<bool> _progressBackgroundSyncing = ValueNotifier(false);
   bool _loadingScheduleSummary = false;
   bool _loadingAnnouncementSummary = false;
   bool _checkingClientBackendPrompts = false;
+  bool _hasPendingStartupModalPrompts = false;
   bool _refreshingWebVpnStatus = false;
   bool _openingLibraryBooking = false;
   late final _demoLibraryBookingSession = DemoLibraryBookingSession();
@@ -218,13 +238,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     bool enableWebVpn,
   })? _webVpnFeatureRecoveryTask;
   bool _refreshingCampusCardFromHome = false;
-  String _scheduleSummaryText = '正在读取课表...';
-  String _announcementSummaryText = '正在读取通知公告...';
+  String _scheduleSummaryText = '正在读取课表…';
+  String _announcementSummaryText = '正在读取通知公告…';
   String _academicCalendarSummaryText = '查看学校校历';
   DateTime? _lastWebVpnStatusFetchAttempt;
+  DateTime? _lastNoticeRefreshAt;
   DateTime? _lastExitBackAt;
   WebVpnServiceStatus _webVpnServiceStatus =
       const WebVpnServiceStatus.unknown();
+  ClientNoticeLocalState _noticeLocalState = const ClientNoticeLocalState();
+  ClientNoticesSummary? _latestNotices;
+  List<ClientAnnouncement> _visibleBanners = const [];
+  int _unreadNoticeCount = 0;
+  final AndroidAppUpdater _androidUpdater = AndroidAppUpdater();
   Timer? _scheduleSummaryTimer;
   Timer? _announcementSummaryTimer;
   StreamSubscription<Uri?>? _widgetClickSubscription;
@@ -253,7 +279,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _academicCalendarRepository = AcademicCalendarRepository();
   late ClassroomRepository _classroomRepository;
   late final OtpTokenRepository _otpTokenRepository;
-  final _clientSettingsService = ClientSettingsService();
+  late final _clientSettingsService =
+      widget.settingsService ?? ClientSettingsService();
   final _profilePreferences = AcademicProfilePreferences();
   late final UnifiedAccountService _unifiedAccountService =
       widget.unifiedAccountService ?? UnifiedAccountService();
@@ -342,12 +369,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             details: demo.announcementDetails,
           )
         : AnnouncementRepository();
-    _classroomRepository = widget.isDemo && demo != null
-        ? DemoClassroomRepository(
-            options: demo.classroomOptions,
-            schedules: demo.classroomSchedules,
-          )
-        : ClassroomRepository();
+    _classroomRepository = widget.classroomRepository ??
+        (widget.isDemo && demo != null
+            ? DemoClassroomRepository(
+                options: demo.classroomOptions,
+                schedules: demo.classroomSchedules,
+              )
+            : ClassroomRepository());
     _otpTokenRepository = widget.isDemo
         ? DemoOtpTokenRepository()
         : OtpTokenRepository(sessionActive: _hasAcademicSession);
@@ -356,6 +384,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       onCampusAccountChange: _changeCampusAccount,
     );
     widget.onboardingController.setWebVpnChangeHandler(_changeWebVpnPreference);
+    CampusRouteController.shared.configure(
+      webVpnFallbackEnabled: _webVpnEnabled,
+    );
     widget.onboardingController.setProfileChangeHandlers(
       onNicknameChanged: _saveNickname,
       onCampusChanged: _savePreferredCampus,
@@ -374,6 +405,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       });
     }
     if (!widget.isDemo) {
+      widget.onboardingController
+          .addListener(_handleOnboardingOverlayChanged);
+      _androidUpdater.addListener(_onAndroidUpdaterChanged);
+      unawaited(_androidUpdater.cleanupCachedApks());
       if (_isGraduate) {
         unawaited(_restoreGraduateSession());
       } else {
@@ -392,7 +427,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         unawaited(_refreshAnnouncementSummaryQuietly());
-        unawaited(_checkClientBackendPrompts());
+        if (_hasAcademicSession && _webVpnEnabled && !_webVpnSessionReady) {
+          unawaited(_recoverWebVpn(backgroundPrewarm: true));
+        }
+        final overlayVisible = widget.onboardingController.isOverlayVisible;
+        if (overlayVisible) {
+          _hasPendingStartupModalPrompts = true;
+        }
+        unawaited(_checkClientBackendPrompts(allowModal: !overlayVisible));
         unawaited(_studentIdentityService.retryPendingRevocations());
         unawaited(_studentIdentityService.refreshLocalStatus());
         if (!_isGraduate) unawaited(_clientBackendRepository.reportPresence());
@@ -403,6 +445,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(covariant AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.onboardingController != oldWidget.onboardingController &&
+        !widget.isDemo) {
+      oldWidget.onboardingController
+          .removeListener(_handleOnboardingOverlayChanged);
+      widget.onboardingController
+          .addListener(_handleOnboardingOverlayChanged);
+    }
     if (widget.initialStartupTab != oldWidget.initialStartupTab) {
       _preferredStartupTab = widget.initialStartupTab;
     }
@@ -418,7 +467,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _resetViewedSchedule();
       _academicStudentId = null;
       _nickname = null;
-      _scheduleSummaryText = '正在读取课表...';
+      _scheduleSummaryText = '正在读取课表…';
     }
     if (widget.academicLoginSignal != oldWidget.academicLoginSignal) {
       if (_isGraduate) {
@@ -436,6 +485,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _scheduleRepository.pauseDiscovery();
       return;
     }
+    CampusRouteController.shared.resetReachabilityCache();
     if (!_changingCampusAccount) {
       if (_isGraduate) {
         unawaited(_restoreGraduateSession());
@@ -452,10 +502,51 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         DateTime.now().difference(last) >= _webVpnStatusRefreshInterval) {
       unawaited(_refreshWebVpnStatus());
     }
+    final lastNotice = _lastNoticeRefreshAt;
+    if (lastNotice == null ||
+        DateTime.now().difference(lastNotice) >= _noticeResumeRefreshInterval) {
+      unawaited(_checkClientBackendPrompts(allowModal: false));
+    }
+  }
+
+  void _handleOnboardingOverlayChanged() {
+    if (!mounted || widget.isDemo) return;
+    if (!_hasPendingStartupModalPrompts) return;
+    if (widget.onboardingController.isOverlayVisible) return;
+    _flushDeferredStartupModalPrompts();
+  }
+
+  void _flushDeferredStartupModalPrompts() {
+    if (!mounted ||
+        widget.isDemo ||
+        !_hasPendingStartupModalPrompts ||
+        widget.onboardingController.isOverlayVisible ||
+        _checkingClientBackendPrompts) {
+      return;
+    }
+    _hasPendingStartupModalPrompts = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.isDemo) return;
+      if (widget.onboardingController.isOverlayVisible) {
+        _hasPendingStartupModalPrompts = true;
+        return;
+      }
+      unawaited(_checkClientBackendPrompts(allowModal: true));
+    });
+  }
+
+  void _onAndroidUpdaterChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    if (!widget.isDemo) {
+      widget.onboardingController
+          .removeListener(_handleOnboardingOverlayChanged);
+    }
+    _androidUpdater.removeListener(_onAndroidUpdaterChanged);
+    _androidUpdater.dispose();
     _scheduleRepository.pauseDiscovery();
     WidgetsBinding.instance.removeObserver(this);
     _scheduleSummaryTimer?.cancel();
@@ -468,6 +559,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _campusCardServiceInstance?.dispose();
     _courseReviewRepositoryInstance?.dispose();
     _otpTokenRepository.dispose();
+    _scheduleBackgroundSyncing.dispose();
+    _progressBackgroundSyncing.dispose();
     if (widget.studentIdentityService == null) {
       _studentIdentityService.dispose();
     }
@@ -479,42 +572,88 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final expanded = usesExpandedLayout(context);
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) _handleRootPop();
-      },
-      child: Scaffold(
-        body: SafeArea(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (expanded) ...[
-                _buildNavigationRail(context),
-                const VerticalDivider(width: 1),
-              ],
-              // Keep the tab stack mounted when the navigation changes.
-              Expanded(
-                key: const ValueKey('app-tab-content'),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: expanded && _tab != AppTab.schedule
-                          ? _readingPaneMaxWidth
-                          : double.infinity,
-                    ),
-                    child: SizedBox.expand(child: _buildTabContent()),
-                  ),
+    final regular = usesExpandedLayout(context);
+    final tabStack = KeyedSubtree(
+      key: _tabStackKey,
+      child: _buildTabStack(),
+    );
+    final shellBody = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildTopNoticesColumn(),
+        Expanded(child: tabStack),
+      ],
+    );
+    final content = regular
+        ? ShuYoAdaptiveShellFrame(
+            tabs: [
+              for (final tab in _tabs)
+                ShuYoNavTab(
+                  id: tab.storageId,
+                  label: tab.label,
+                  icon: _tabIcon(tab),
+                  selectedIcon: _tabSelectedIcon(tab),
                 ),
-              ),
             ],
+            selectedIndex: _tabs.indexOf(_tab),
+            onTabSelected: (index) => _selectTab(_tabs[index]),
+            onNotificationTap: _openNotifications,
+            hasUnreadNotification: _unreadNoticeCount > 0,
+            onSettingsTap: _openClientSettings,
+            child: shellBody,
+          )
+        : Column(
+            children: [
+              if (_tab == AppTab.home)
+                AppHeader(
+                  title: AppTab.home.label,
+                  showSettings: true,
+                  onSettings: _openClientSettings,
+                  onNotification: _openNotifications,
+                  hasUnreadNotification: _unreadNoticeCount > 0,
+                ),
+              Expanded(child: shellBody),
+            ],
+          );
+
+    return CallbackShortcuts(
+      bindings: _buildKeyboardShortcuts(),
+      child: Focus(
+        autofocus: true,
+        child: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop) _handleRootPop();
+          },
+          child: Scaffold(
+            body: SafeArea(
+              bottom: !regular,
+              child: KeyedSubtree(
+                key: const ValueKey('app-tab-content'),
+                child: content,
+              ),
+            ),
+            bottomNavigationBar: regular ? null : _buildBottomNavigation(),
           ),
         ),
-        bottomNavigationBar: expanded ? null : _buildBottomNavigation(),
       ),
     );
+  }
+
+  Map<ShortcutActivator, VoidCallback> _buildKeyboardShortcuts() {
+    final apple = usesAppleShortcuts();
+    ShortcutActivator key(LogicalKeyboardKey logicalKey) => SingleActivator(
+          logicalKey,
+          meta: apple,
+          control: !apple,
+        );
+    final bindings = <ShortcutActivator, VoidCallback>{
+      for (var i = 0; i < _tabs.length && i < 4; i++)
+        key(LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + i)): () =>
+            _selectTab(_tabs[i]),
+      key(LogicalKeyboardKey.comma): () => unawaited(_openClientSettings()),
+    };
+    return bindings;
   }
 
   Widget _buildBottomNavigation() => BottomNavigationBar(
@@ -524,57 +663,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         items: [
           for (final tab in _tabs)
             BottomNavigationBarItem(
-                icon: Icon(_tabIcon(tab)), label: tab.label),
+              icon: Icon(_tabIcon(tab)),
+              activeIcon: Icon(_tabSelectedIcon(tab)),
+              label: tab.label,
+            ),
         ],
       );
 
-  Widget _buildNavigationRail(BuildContext context) {
-    final colors = context.shuyoColors;
-    return NavigationRail(
-      backgroundColor: Colors.transparent,
-      minWidth: 72,
-      labelType: NavigationRailLabelType.all,
-      scrollable: true,
-      selectedIndex: _tabs.indexOf(_tab),
-      onDestinationSelected: (index) => _selectTab(_tabs[index]),
-      useIndicator: true,
-      indicatorColor: colors.accentSoft,
-      selectedIconTheme: IconThemeData(color: colors.onAccentSoft),
-      unselectedIconTheme: IconThemeData(color: colors.navUnselected),
-      selectedLabelTextStyle: TextStyle(
-        color: colors.navSelected,
-        fontWeight: FontWeight.w600,
-      ),
-      unselectedLabelTextStyle: TextStyle(color: colors.navUnselected),
-      destinations: [
-        for (final tab in _tabs)
-          NavigationRailDestination(
-            icon: Icon(_tabIcon(tab)),
-            label: Text(tab.label),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildTabContent() {
-    return Column(
+  Widget _buildTabStack() {
+    return IndexedStack(
+      index: _tabs.indexOf(_tab),
       children: [
-        if (_tab == AppTab.home)
-          AppHeader(
-            title: AppTab.home.label,
-            showSettings: true,
-            onSettings: _openClientSettings,
-            onNotification: _openNotifications,
-          ),
-        Expanded(
-          child: IndexedStack(
-            index: _tabs.indexOf(_tab),
-            children: [
-              for (final tab in _tabs)
-                KeyedSubtree(key: ValueKey(tab), child: _buildTab(tab)),
-            ],
-          ),
-        ),
+        for (final tab in _tabs)
+          KeyedSubtree(key: ValueKey(tab), child: _buildTab(tab)),
       ],
     );
   }
@@ -592,6 +693,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             repository: _progressRepository,
             rankingRepository: _rankingRepository,
             onLoginRequired: _handleInvalidAcademicSession,
+            backgroundSyncing: _progressBackgroundSyncing,
             isDemo: widget.isDemo,
           ),
         AppTab.schedule when _scheduleTabInitialized => _buildScheduleTab(),
@@ -615,6 +717,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       onViewedScheduleChanged: (schedule) =>
           _viewedScheduleChanged(schedule, revision),
       studentIdentityService: _studentIdentityService,
+      backgroundSyncing: _scheduleBackgroundSyncing,
       initialState: useStartupCache ? widget.initialScheduleState : null,
       initialDisplayState:
           useStartupCache ? widget.initialScheduleDisplayState : null,
@@ -636,9 +739,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   IconData _tabIcon(AppTab tab) => switch (tab) {
-        AppTab.home => Icons.dashboard,
+        AppTab.home => Icons.dashboard_outlined,
         AppTab.rate => Icons.rate_review_outlined,
         AppTab.progress => Icons.school_outlined,
+        AppTab.schedule => Icons.calendar_month_outlined,
+      };
+
+  IconData _tabSelectedIcon(AppTab tab) => switch (tab) {
+        AppTab.home => Icons.dashboard,
+        AppTab.rate => Icons.rate_review,
+        AppTab.progress => Icons.school,
         AppTab.schedule => Icons.calendar_month,
       };
 
@@ -656,11 +766,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  Widget _homeBody() {
-    final layout = _homeLayout;
-    if (layout == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
+  HomeLayout _defaultHomeLayout(BuildContext context) => isTabletDevice(context)
+      ? HomeLayout.tabletDefaults()
+      : HomeLayout.defaults();
+
+  HomeLayout _effectiveHomeLayout(BuildContext context) =>
+      _homeLayout ?? _defaultHomeLayout(context);
+
+  Widget _buildHomeDashboard({
+    required HomeLayout layout,
+    required bool isEditingLayout,
+    ValueChanged<HomeLayout>? onLayoutChanged,
+    int openAddSheetSignal = 0,
+  }) {
     final syncingSchedule = !_isGraduate && _syncingAcademicSchedule;
     return HomeDashboardPage(
       layout: layout,
@@ -670,7 +788,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       isAcademicLoginCompleting: syncingSchedule && !_academicSessionExpired,
       onLogin: _openAccountManager,
       onOpenAcademicSystem: syncingSchedule
-          ? () => _showSnack('正在获取课表，请稍后')
+          ? () => _showSnack('正在获取课表，请稍候')
           : () => _selectTab(AppTab.schedule),
       onOpenAnnouncements: () => unawaited(_openAnnouncements()),
       onOpenAcademicCalendar: () => unawaited(_openAcademicCalendar()),
@@ -697,45 +815,250 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       announcementContent: _announcementSummaryText,
       academicCalendarContent: _academicCalendarSummaryText,
       isDemo: widget.isDemo,
+      isEditingLayout: isEditingLayout,
+      onLayoutChanged: onLayoutChanged,
+      openAddSheetSignal: openAddSheetSignal,
     );
   }
 
-  Future<void> _loadHomeLayout() async {
-    final layout =
-        await _clientSettingsService.loadHomeLayout(isDemo: widget.isDemo);
-    if (mounted) setState(() => _homeLayout = layout);
+  Widget _homeBody() {
+    if (!_homeLayoutLoaded) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return _buildHomeDashboard(
+      layout: _effectiveHomeLayout(context),
+      isEditingLayout: false,
+    );
   }
 
-  Future<void> _openHomeLayout() async {
+  Future<void> _openHomeLayoutFromSettings(BuildContext settingsContext) async {
     if (_openingHomeLayout) return;
     _openingHomeLayout = true;
     try {
       await _homeLayoutReady;
-      if (!mounted) return;
-      await Navigator.of(context).push<void>(shuyoRoute(
-        builder: (_) => HomeLayoutPage(
-          initialLayout: _homeLayout!,
-          onChanged: (layout) async {
-            await _clientSettingsService.saveHomeLayout(layout,
-                isDemo: widget.isDemo);
-            if (mounted) setState(() => _homeLayout = layout);
-          },
+      if (!mounted || !settingsContext.mounted) return;
+      await Navigator.of(settingsContext).push<void>(
+        shuyoRoute(
+          builder: (_) => _HomeLayoutEditorRoutePage(
+            initialLayout: _effectiveHomeLayout(settingsContext),
+            onSave: _updateHomeLayout,
+            buildDashboard: ({
+              required HomeLayout layout,
+              required ValueChanged<HomeLayout> onLayoutChanged,
+              required int openAddSheetSignal,
+            }) =>
+                _buildHomeDashboard(
+              layout: layout,
+              isEditingLayout: true,
+              onLayoutChanged: onLayoutChanged,
+              openAddSheetSignal: openAddSheetSignal,
+            ),
+          ),
         ),
-      ));
+      );
     } finally {
       _openingHomeLayout = false;
     }
   }
 
-  void _openNotifications() {
+  Future<void> _loadHomeLayout() async {
+    final layout =
+        await _clientSettingsService.loadSavedHomeLayout(isDemo: widget.isDemo);
+    if (mounted) {
+      setState(() {
+        _homeLayout = layout;
+        _homeLayoutLoaded = true;
+      });
+    }
+  }
+
+  Future<void> _updateHomeLayout(HomeLayout layout) async {
+    await _clientSettingsService.saveHomeLayout(layout, isDemo: widget.isDemo);
+    if (mounted) {
+      setState(() {
+        _homeLayout = layout;
+        _homeLayoutLoaded = true;
+      });
+    }
+  }
+
+  Widget _buildTopNoticesColumn() {
+    if (widget.isDemo) return const SizedBox.shrink();
+    final banner = _visibleBanners.isNotEmpty ? _visibleBanners.first : null;
+    final downloadState = _androidUpdater.state;
+    final showDownloadBar =
+        downloadState.minimized && downloadState.release != null;
+    if (banner == null && !showDownloadBar) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (banner != null)
+          UrgentNoticeBanner(
+            announcement: banner,
+            onTap: () => unawaited(_openAnnouncementDetail(banner)),
+            onDismiss: banner.bannerDismissible
+                ? () => unawaited(_dismissUrgentBanner(banner))
+                : null,
+          ),
+        if (showDownloadBar)
+          AndroidUpdateMiniBar(
+            state: downloadState,
+            onTap: () => unawaited(_reopenMinimizedUpdateDialog()),
+            onCancel: () => unawaited(_androidUpdater.cancel()),
+          ),
+      ],
+    );
+  }
+
+  void _openNotifications({
+    ShuyoContentKind initialKind = ShuyoContentKind.announcements,
+  }) {
     Navigator.of(context).push<void>(
       shuyoRoute(
         builder: (_) => ShuyoContentPage(
           repository: ShuyoContentRepository(),
+          initialKind: initialKind,
+          backendRepository: _clientBackendRepository,
+          onInternalRoute: _handleInternalRoute,
+          onReadStateChanged: () => unawaited(_reloadLocalNoticeUi()),
           isDemo: widget.isDemo,
         ),
       ),
     );
+  }
+
+  Future<void> _openAnnouncementDetail(ClientAnnouncement announcement) async {
+    final updated = await _clientBackendRepository.markAnnouncementRead(
+      announcement.id,
+      announcement.reminderRevision,
+    );
+    _applyNoticeLocalState(updated);
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      shuyoRoute(
+        builder: (_) => ShuyoContentDetailPage(
+          item: ShuyoContentItem.fromAnnouncement(announcement),
+          kind: ShuyoContentKind.announcements,
+          baseUri: Uri.parse(ClientBackendConstants.baseUrl),
+          onInternalRoute: _handleInternalRoute,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _dismissUrgentBanner(ClientAnnouncement banner) async {
+    final updated = await _clientBackendRepository.markBannerDismissed(
+      banner.id,
+      banner.reminderRevision,
+    );
+    _applyNoticeLocalState(updated);
+  }
+
+  Future<void> _reloadLocalNoticeUi() async {
+    final state = await _clientBackendRepository.loadNoticeState();
+    _applyNoticeLocalState(state);
+  }
+
+  void _applyNoticeLocalState(ClientNoticeLocalState state) {
+    if (!mounted) return;
+    final notices = _latestNotices;
+    setState(() {
+      _noticeLocalState = state;
+      if (notices != null) {
+        _visibleBanners =
+            _clientBackendRepository.selectVisibleBanners(notices, state);
+        _unreadNoticeCount =
+            _clientBackendRepository.countUnreadNotices(notices, state);
+      }
+    });
+  }
+
+  Future<bool> _handleInternalRoute(String route) async {
+    if (!mounted) return false;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((r) => r.isFirst);
+    switch (route) {
+      case 'schedule':
+        _selectTab(AppTab.schedule);
+        return true;
+      case 'progress':
+        if (_tabs.contains(AppTab.progress)) {
+          _selectTab(AppTab.progress);
+          return true;
+        }
+        return false;
+      case 'rate':
+        if (_tabs.contains(AppTab.rate)) {
+          _selectTab(AppTab.rate);
+          return true;
+        }
+        return false;
+      case 'campus-card':
+        unawaited(_openCampusCard());
+        return true;
+      case 'classroom':
+        unawaited(_openEmptyClassroom());
+        return true;
+      case 'library':
+        unawaited(_openLibraryBooking());
+        return true;
+      case 'campus-map':
+        unawaited(_openCampusMap());
+        return true;
+      case 'otp':
+        unawaited(_openOtp());
+        return true;
+      case 'notifications/announcements':
+        _openNotifications(initialKind: ShuyoContentKind.announcements);
+        return true;
+      case 'notifications/tips':
+        _openNotifications(initialKind: ShuyoContentKind.tips);
+        return true;
+      case 'settings/webvpn':
+        unawaited(
+          _openClientSettings(
+            initialSection: ClientSettingsInitialSection.webVpn,
+          ),
+        );
+        return true;
+      case 'settings/about':
+        unawaited(
+          _openClientSettings(
+            initialSection: ClientSettingsInitialSection.about,
+          ),
+        );
+        return true;
+      case 'settings/feedback':
+        if (widget.isDemo) return false;
+        unawaited(
+          navigator.push<void>(
+            shuyoRoute(
+              builder: (_) => ClientFeedbackPage(
+                repository: _clientBackendRepository,
+              ),
+            ),
+          ),
+        );
+        return true;
+      case 'settings/changelog':
+        if (widget.isDemo) return false;
+        unawaited(
+          navigator.push<void>(
+            shuyoRoute(
+              builder: (_) => ChangelogPage(
+                repository: _clientBackendRepository,
+                onInternalRoute: _handleInternalRoute,
+              ),
+            ),
+          ),
+        );
+        return true;
+      default:
+        return false;
+    }
   }
 
   void _openAccountManager() {
@@ -781,7 +1104,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void _connectSharedCampusServices() {
     _directBookingClient?.resetSession();
     _webVpnBookingClient?.resetSession();
-    unawaited(_recoverWebVpn());
+    unawaited(_recoverWebVpn(backgroundPrewarm: true));
     final task = _establishThereInBackground();
     _thereRecoveryTask = task;
     unawaited(task.whenComplete(() {
@@ -789,16 +1112,28 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }));
   }
 
+  Future<void> _autoEnableWebVpnFallbackIfEligible() async {
+    if (widget.isDemo || _webVpnEnabled) return;
+    try {
+      if (await _clientSettingsService.loadWebVpnUserDisabled()) return;
+      await _setWebVpnEnabled(true, resumeDiscovery: false);
+    } on Object {
+      // Never block campus login on a local network-setting persistence error.
+    }
+  }
+
   Future<void> _finishGraduateLogin() async {
     final revision = _campusAccountRevision;
     _resetCampusCardRequests();
     await _loadAcademicStudentId();
     if (!_currentCampusAccount(revision) || _academicStudentId == null) return;
+    await _autoEnableWebVpnFallbackIfEligible();
+    if (!_currentCampusAccount(revision)) return;
     setState(() {
       _hasAcademicSession = true;
       _academicSessionExpired = false;
       _scheduleDataRevision++;
-      _scheduleSummaryText = '正在读取课表...';
+      _scheduleSummaryText = '正在读取课表…';
       _resetViewedSchedule();
     });
     _otpTokenRepository.resetSession();
@@ -870,9 +1205,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (!_currentCampusAccount(revision) || _academicStudentId == null) {
         return;
       }
-      if (connectWebVpn) _connectSharedCampusServices();
-      final firstLogin = allowInitialSync &&
-          await AcademicAccountStore().takeInitialSync(_academicStudentId!);
+      if (connectWebVpn) {
+        await _autoEnableWebVpnFallbackIfEligible();
+        if (!_currentCampusAccount(revision)) return;
+        _connectSharedCampusServices();
+      }
       if (!_currentCampusAccount(revision)) return;
       setState(() {
         _hasAcademicSession = true;
@@ -894,14 +1231,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       });
       _syncOnboardingAccountStatus();
       unawaited(_initializeCampusCardBalance());
+      String? existingDirectCookie;
       try {
         await _academicAuthService.markLoggedIn();
-        await _academicAuthService.cookieHeader();
+        existingDirectCookie = await _academicAuthService.cookieHeader();
       } on Object {
         // A transient cookie delay can recover on a manual refresh.
       }
       if (!_currentCampusAccount(revision)) return;
-      // The school session already supplies the account. ShuYo verification
+      // The eportal/SSO session already supplies the account. ShuYo verification
       // must not wait for a timetable or academic-progress refresh.
       unawaited(() async {
         await _studentIdentityService.ensureAfterCampusLogin();
@@ -916,6 +1254,41 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       } on Object {
         // Reminder availability must not block authentication or initial sync.
       }
+      if (!_currentCampusAccount(revision)) return;
+      // Undergraduate sign-in is decoupled from intranet-only jwxt via
+      // newsso -> eportal. Establish the jwxt business session in the
+      // background when missing so on-campus users sync immediately while
+      // off-campus users enter the app cleanly with clear campus-network copy.
+      var jwxtReady = existingDirectCookie != null;
+      if (!jwxtReady && CampusRouteController.shared.webVpnFallbackEnabled) {
+        try {
+          final webVpnCookies =
+              await _academicAuthService.resolveCookieHeaderForTransport(
+            transport: CampusTransport.webVpn,
+          );
+          jwxtReady = webVpnCookies.cookieHeader != null;
+        } on Object {
+          jwxtReady = false;
+        }
+      }
+      if (allowInitialSync || resumeScheduleDiscovery) {
+        _initialAcademicSyncActive = true;
+        _updateAcademicBackgroundSyncIndicators();
+      }
+      if (!jwxtReady && (allowInitialSync || resumeScheduleDiscovery)) {
+        jwxtReady = await _bootstrapAcademicSessionAfterPortalLogin(
+          revision: revision,
+        );
+        if (!_currentCampusAccount(revision) || !_hasAcademicSession) return;
+      }
+      if (!jwxtReady) {
+        if (!allowInitialSync && showRecoveryNotice) {
+          _showSnack('登录已恢复，请再次点击刷新更新数据');
+        }
+        return;
+      }
+      final firstLogin = allowInitialSync &&
+          await AcademicAccountStore().takeInitialSync(_academicStudentId!);
       if (!_currentCampusAccount(revision)) return;
       if (!firstLogin) {
         if (resumeScheduleDiscovery) unawaited(_resumeScheduleDiscovery());
@@ -940,7 +1313,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (_completingAcademicLoginRevision == revision) {
         _completingAcademicLoginRevision = null;
       }
+      _initialAcademicSyncActive = false;
+      _updateAcademicBackgroundSyncIndicators();
     }
+  }
+
+  void _updateAcademicBackgroundSyncIndicators() {
+    if (!mounted) return;
+    _scheduleBackgroundSyncing.value =
+        _initialAcademicSyncActive || _syncingAcademicSchedule;
+    _progressBackgroundSyncing.value =
+        _initialAcademicSyncActive || _syncingAcademicExtras;
   }
 
   Future<void> _syncAcademicExtrasAfterLogin() async {
@@ -952,21 +1335,28 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     final revision = _campusAccountRevision;
     _syncingAcademicExtras = true;
-    Future<bool> syncProgress() async {
+    _updateAcademicBackgroundSyncIndicators();
+    Future<({bool ok, AcademicNetworkException? networkError})>
+        syncProgress() async {
       try {
         await _progressRepository.refreshProgress();
-        return true;
+        return (ok: true, networkError: null);
+      } on AcademicNetworkException catch (error) {
+        return (ok: false, networkError: error);
       } on Object {
-        return false;
+        return (ok: false, networkError: null);
       }
     }
 
-    Future<bool> syncRanking() async {
+    Future<({bool ok, AcademicNetworkException? networkError})>
+        syncRanking() async {
       try {
         await _rankingRepository.refreshRanking();
-        return true;
+        return (ok: true, networkError: null);
+      } on AcademicNetworkException catch (error) {
+        return (ok: false, networkError: error);
       } on Object {
-        return false;
+        return (ok: false, networkError: null);
       }
     }
 
@@ -974,15 +1364,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       final results = await Future.wait([syncProgress(), syncRanking()]);
       if (!_currentCampusAccount(revision) || !_hasAcademicSession) return;
       setState(() => _progressDataRevision++);
-      if (results.every((success) => success)) {
+      final networkError =
+          results[0].networkError ?? results[1].networkError;
+      if (results.every((result) => result.ok)) {
         _showSnack('学业情况已同步');
-      } else if (results.any((success) => success)) {
+      } else if (results.any((result) => result.ok)) {
         _showSnack('部分学业信息同步失败，可在学业页刷新');
       } else {
-        _showSnack('学业情况同步失败，可在学业页刷新');
+        _showSnack(networkError?.message ?? '学业情况同步失败，可在学业页刷新');
       }
     } finally {
       _syncingAcademicExtras = false;
+      _updateAcademicBackgroundSyncIndicators();
     }
   }
 
@@ -1045,8 +1438,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final revision = _campusAccountRevision;
     setState(() {
       _syncingAcademicSchedule = true;
-      _scheduleSummaryText = '课表获取中...';
+      _scheduleSummaryText = '正在获取课表…';
     });
+    _updateAcademicBackgroundSyncIndicators();
     try {
       final refreshed = await requestWithAcademicSessionRecovery(
         request: _scheduleRepository.refreshSchedule,
@@ -1076,11 +1470,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       // The bounded recovery already tried; retain the account and local data.
       if (_currentCampusAccount(revision)) _showSnack('教务登录恢复后仍无法同步，请稍后重试');
       return false;
-    } on Object {
-      if (_currentCampusAccount(revision)) _showSnack('课表同步失败，请稍后重试');
+    } on Object catch (error) {
+      if (_currentCampusAccount(revision)) {
+        _showSnack(UserErrorMessage.format(error, fallback: '课表同步失败，请稍后重试'));
+      }
       return false;
     } finally {
-      if (mounted) setState(() => _syncingAcademicSchedule = false);
+      if (mounted) {
+        setState(() => _syncingAcademicSchedule = false);
+        _updateAcademicBackgroundSyncIndicators();
+      }
       unawaited(_refreshScheduleSummaryQuietly());
     }
   }
@@ -1186,7 +1585,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         if (mounted) setState(() => _announcementSummaryText = summary.text);
       }
     } on Object {
-      if (mounted && _announcementSummaryText == '正在读取通知公告...') {
+      if (mounted && _announcementSummaryText == '正在读取通知公告…') {
         setState(() => _announcementSummaryText = '点击查看通知公告');
       }
     } finally {
@@ -1260,6 +1659,48 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
   }
 
+  /// Best-effort post-login `jwxt` bootstrap after decoupled `newsso -> eportal`
+  /// sign-in. Never marks the primary campus account expired when `jwxt` is
+  /// unreachable off-campus.
+  Future<bool> _bootstrapAcademicSessionAfterPortalLogin({
+    required int revision,
+  }) async {
+    final routeController = CampusRouteController.shared;
+    var transport = routeController.preferredTransport(CampusService.academic);
+    var attempt = await _redeemAcademicSessionWithSso(
+      revision: revision,
+      transport: transport,
+      allowAccountExpiry: false,
+    );
+    if (attempt.networkFailure &&
+        transport == CampusTransport.direct &&
+        routeController.webVpnFallbackEnabled &&
+        !routeController.isDirectPreferred(CampusService.academic) &&
+        !routeController.isWebVpnServiceUnavailable() &&
+        _currentCampusAccount(revision)) {
+      routeController.markDirectUnreachable(CampusService.academic);
+      transport = CampusTransport.webVpn;
+      attempt = await _redeemAcademicSessionWithSso(
+        revision: revision,
+        transport: transport,
+        allowAccountExpiry: false,
+      );
+    }
+    if (attempt.recovered) {
+      if (transport == CampusTransport.direct) {
+        routeController.markDirectReachable(CampusService.academic);
+      }
+      await _academicAuthService.markLoggedIn();
+      return true;
+    }
+    if (_currentCampusAccount(revision) &&
+        attempt.networkFailure &&
+        attempt.errorMessage != null) {
+      _showSnack(attempt.errorMessage!);
+    }
+    return false;
+  }
+
   /// true: recovered; false: SSO explicitly needs authentication;
   /// null: transport or business result is uncertain, so retain credentials.
   Future<bool?> _recoverAcademicWithSso({
@@ -1267,46 +1708,37 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     bool resumeScheduleDiscovery = true,
   }) async {
     final revision = _campusAccountRevision;
-    Uri? callback;
-    try {
-      callback = await _unifiedAccountService.authorizeAcademic();
-    } on Object {
-      if (_currentCampusAccount(revision)) _showSnack('暂时无法恢复教务登录，请稍后重试');
-      return null;
+    final routeController = CampusRouteController.shared;
+    var transport = routeController.preferredTransport(CampusService.academic);
+    var attempt = await _redeemAcademicSessionWithSso(
+      revision: revision,
+      transport: transport,
+    );
+    // If direct jwxt redemption hit a transport failure and WebVPN fallback is
+    // enabled (and not unavailable), mark direct unreachable and immediately
+    // complete SSO redemption over WebVPN.
+    if (attempt.networkFailure &&
+        transport == CampusTransport.direct &&
+        routeController.webVpnFallbackEnabled &&
+        !routeController.isDirectPreferred(CampusService.academic) &&
+        !routeController.isWebVpnServiceUnavailable() &&
+        _currentCampusAccount(revision)) {
+      routeController.markDirectUnreachable(CampusService.academic);
+      transport = CampusTransport.webVpn;
+      attempt = await _redeemAcademicSessionWithSso(
+        revision: revision,
+        transport: transport,
+      );
     }
-    if (callback == null) return false;
-    if (!_currentCampusAccount(revision)) return null;
-    final completer = widget.academicNativeAuthServiceFactory?.call() ??
-        AcademicNativeAuthService();
-    try {
-      await completer.completeLogin(callback, publish: false);
-      if (!_currentCampusAccount(revision)) return null;
-      // Replace only the rejected jwxt cookies after a successful exchange.
-      // Keep the SSO session, account identity and saved timetables intact.
-      await _academicAuthService.clearCookies();
-      await completer.publishSessionCookies();
-      await _academicAuthService.markLoggedIn();
-    } on Object {
-      if (_currentCampusAccount(revision)) _showSnack('教务会话兑换失败，请稍后重试');
-      return null;
-    } finally {
-      completer.dispose();
-    }
-    if (!mounted) return null;
-    final WebVpnSessionStatus status;
-    try {
-      status = await _academicAuthService.validateDirectAcademicSession();
-    } on Object {
-      if (mounted) _showSnack('暂时无法验证教务登录，请稍后重试');
-      return null;
-    }
-    if (status != WebVpnSessionStatus.valid) {
-      if (mounted) {
-        _showSnack(status == WebVpnSessionStatus.unavailable
-            ? '暂时无法验证教务登录，请稍后重试'
-            : '教务会话兑换失败，请稍后重试');
+    if (attempt.ssoExpired) return false;
+    if (!attempt.recovered) {
+      if (_currentCampusAccount(revision) && attempt.errorMessage != null) {
+        _showSnack(attempt.errorMessage!);
       }
       return null;
+    }
+    if (transport == CampusTransport.direct) {
+      routeController.markDirectReachable(CampusService.academic);
     }
     await _academicAuthService.markLoggedIn();
     if (!mounted) return null;
@@ -1318,6 +1750,181 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       reloadSchedulePage: false,
     );
     return true;
+  }
+
+  Future<
+      ({
+        bool recovered,
+        bool ssoExpired,
+        bool networkFailure,
+        String? errorMessage,
+      })> _redeemAcademicSessionWithSso({
+    required int revision,
+    required CampusTransport transport,
+    bool allowAccountExpiry = true,
+  }) async {
+    final routeController = CampusRouteController.shared;
+    if (transport == CampusTransport.webVpn) {
+      final webVpnOutcome =
+          await _recoverWebVpn(backgroundPrewarm: !allowAccountExpiry);
+      if (!_currentCampusAccount(revision)) {
+        return (
+          recovered: false,
+          ssoExpired: false,
+          networkFailure: false,
+          errorMessage: null,
+        );
+      }
+      if (webVpnOutcome == WebVpnRecoveryOutcome.needsAuthentication) {
+        return (
+          recovered: false,
+          ssoExpired: true,
+          networkFailure: false,
+          errorMessage: null,
+        );
+      }
+      if (webVpnOutcome != WebVpnRecoveryOutcome.alreadyValid &&
+          webVpnOutcome != WebVpnRecoveryOutcome.recovered) {
+        return (
+          recovered: false,
+          ssoExpired: false,
+          networkFailure: true,
+          errorMessage: AcademicNetworkException.messageFor(
+            isTimeout: false,
+            transport: CampusTransport.webVpn,
+            webVpnSupported: true,
+            webVpnEnabled: routeController.webVpnFallbackEnabled,
+            webVpnUnavailable: routeController.isWebVpnServiceUnavailable(),
+          ),
+        );
+      }
+    }
+
+    Uri? callback;
+    try {
+      callback = await _unifiedAccountService.authorizeAcademic();
+    } on Object {
+      return (
+        recovered: false,
+        ssoExpired: false,
+        networkFailure: false,
+        errorMessage: '暂时无法恢复教务登录，请稍后重试',
+      );
+    }
+    if (callback == null) {
+      return (
+        recovered: false,
+        ssoExpired: true,
+        networkFailure: false,
+        errorMessage: null,
+      );
+    }
+    if (!_currentCampusAccount(revision)) {
+      return (
+        recovered: false,
+        ssoExpired: false,
+        networkFailure: false,
+        errorMessage: null,
+      );
+    }
+
+    final completer = widget.academicNativeAuthServiceFactory?.call() ??
+        AcademicNativeAuthService();
+    try {
+      if (transport == CampusTransport.direct) {
+        await completer.completeLogin(callback, publish: false);
+      } else {
+        await completer.completeLoginForTransport(
+          callback,
+          publish: false,
+          transport: transport,
+        );
+      }
+      if (!_currentCampusAccount(revision)) {
+        return (
+          recovered: false,
+          ssoExpired: false,
+          networkFailure: false,
+          errorMessage: null,
+        );
+      }
+      // Replace only the rejected jwxt cookies for this transport bucket after
+      // a successful exchange. Keep the other transport's cookies, SSO session,
+      // account identity, and saved timetables intact.
+      await _academicAuthService.clearCookiesForTransport(transport);
+      await completer.publishSessionCookies();
+      await _academicAuthService.markLoggedIn();
+    } on AcademicNativeAuthException catch (error) {
+      final isNetwork =
+          error.code == AcademicNativeAuthService.academicNetworkTimeout ||
+              error.code == AcademicNativeAuthService.academicNetworkUnreachable;
+      return (
+        recovered: false,
+        ssoExpired: false,
+        networkFailure: isNetwork,
+        errorMessage: error.message,
+      );
+    } on Object {
+      return (
+        recovered: false,
+        ssoExpired: false,
+        networkFailure: false,
+        errorMessage: '教务登录状态恢复失败，请稍后重试',
+      );
+    } finally {
+      completer.dispose();
+    }
+    if (!mounted) {
+      return (
+        recovered: false,
+        ssoExpired: false,
+        networkFailure: false,
+        errorMessage: null,
+      );
+    }
+
+    final WebVpnSessionStatus status;
+    try {
+      status = await _academicAuthService.validateAcademicSession(
+        transport: transport,
+      );
+    } on Object {
+      return (
+        recovered: false,
+        ssoExpired: false,
+        networkFailure: true,
+        errorMessage: AcademicNetworkException.messageFor(
+          isTimeout: false,
+          transport: transport,
+          webVpnSupported: true,
+          webVpnEnabled: routeController.webVpnFallbackEnabled,
+          webVpnUnavailable: routeController.isWebVpnServiceUnavailable(),
+        ),
+      );
+    }
+    if (status != WebVpnSessionStatus.valid) {
+      final unavailable = status == WebVpnSessionStatus.unavailable;
+      return (
+        recovered: false,
+        ssoExpired: false,
+        networkFailure: unavailable,
+        errorMessage: unavailable
+            ? AcademicNetworkException.messageFor(
+                isTimeout: false,
+                transport: transport,
+                webVpnSupported: true,
+                webVpnEnabled: routeController.webVpnFallbackEnabled,
+                webVpnUnavailable: routeController.isWebVpnServiceUnavailable(),
+              )
+            : '教务登录状态恢复失败，请稍后重试',
+      );
+    }
+    return (
+      recovered: true,
+      ssoExpired: false,
+      networkFailure: false,
+      errorMessage: null,
+    );
   }
 
   Future<void> _openAnnouncements() async {
@@ -1362,8 +1969,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     interactive: interactive,
                     enableWebVpn: false,
                   ),
-          onDisableWebVpn:
-              widget.isDemo ? null : () => _changeWebVpnPreference(false),
+          onPreferDirect: widget.isDemo
+              ? null
+              : () async {
+                  CampusRouteController.shared
+                      .preferDirect(CampusService.classroom);
+                  return true;
+                },
           webVpnServiceStatus: () => _webVpnServiceStatus,
         ),
       ),
@@ -1721,6 +2333,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   chaoxingClient: _chaoxingBookingClient ??=
                       ChaoxingBookingClient(),
                   useWebVpn: useWebVpn,
+                  routeController: CampusRouteController.shared,
                   onWebVpnSessionRequired: () => _changeWebVpnPreference(true),
                   onWebVpnRecoveryRequired: (interactive) =>
                       _recoverWebVpnForFeature(interactive: interactive),
@@ -1753,7 +2366,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       );
 
   Future<void> _establishThereInBackground() async {
-    final client = ThereBookingClient();
+    final transport =
+        CampusRouteController.shared.preferredTransport(CampusService.there);
+    final client = ThereBookingClient(
+      useWebVpn: transport == CampusTransport.webVpn,
+    );
     try {
       try {
         await client.selectVenue(BookingVenue.library);
@@ -1786,17 +2403,26 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openClientSettings() async {
+  Future<void> _openClientSettings({
+    ClientSettingsInitialSection? initialSection,
+  }) async {
+    await _homeLayoutReady;
     final hasWebVpnSession = !widget.isDemo &&
         (_webVpnEnabled || await WebVpnSessionStore().hasStoredSession());
     if (!mounted) return;
     await Navigator.of(context).push<void>(
       shuyoRoute(
-        builder: (_) => ClientSettingsPage(
+        builder: (settingsContext) => ClientSettingsPage(
           settingsService: _clientSettingsService,
-          onOpenHomeLayout: () => unawaited(_openHomeLayout()),
+          onOpenHomeLayout: () =>
+              unawaited(_openHomeLayoutFromSettings(settingsContext)),
+          homeLayout: _effectiveHomeLayout(settingsContext),
+          onHomeLayoutChanged: _updateHomeLayout,
           scheduleNotificationService: _scheduleNotificationService,
           backendRepository: _clientBackendRepository,
+          androidUpdater: _androidUpdater,
+          onInternalRoute: _handleInternalRoute,
+          initialSection: initialSection,
           selectedThemeId: widget.selectedThemeId,
           followSystemTheme: widget.followSystemTheme,
           onThemeChanged: widget.onThemeChanged,
@@ -1843,7 +2469,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (!cleared) {
         throw const AcademicNativeAuthException(
           'accountSwitchCleanupFailed',
-          '未能清除旧账号的服务会话，请重试切换',
+          '未能清除旧账户的登录状态，请重试切换',
         );
       }
       await commit();
@@ -2066,33 +2692,58 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       case WebVpnRecoveryOutcome.needsAuthentication:
         if (interactive) _showSnack('统一认证需要重新登录');
       case WebVpnRecoveryOutcome.unavailable:
-        if (interactive) _showSnack('暂时无法确认WebVPN连接，请稍后重试');
+        if (interactive) _showSnack('暂时无法确认 WebVPN 连接，请稍后重试');
       case WebVpnRecoveryOutcome.businessFailure:
         if (interactive) {
           _showSnack(_unifiedAccountService.lastWebVpnFailureMessage ??
-              'WebVPN会话恢复失败，请稍后重试');
+              'WebVPN 登录恢复失败，请稍后重试');
         }
     }
     return outcome;
   }
 
-  Future<void> _setWebVpnEnabled(bool enabled) async {
+  Future<void> _setWebVpnEnabled(
+    bool enabled, {
+    bool resumeDiscovery = true,
+  }) async {
     final settings = await _clientSettingsService.loadNetworkSettings();
     if (settings.webVpnEnabled != enabled) {
       await _clientSettingsService.saveNetworkSettings(
         settings.copyWith(webVpnEnabled: enabled),
       );
     }
+    if (enabled) {
+      await _clientSettingsService.saveWebVpnUserDisabled(false);
+    }
     final changed = ClassroomUrlResolver.usesWebVpn != enabled;
     ClassroomUrlResolver.configure(useWebVpn: enabled);
     // The token client reads this switch on every request, so a page already
     // open follows the new transport without being rebuilt.
     OtpUrlResolver.configure(useWebVpn: enabled);
-    if (changed) _classroomRepository = ClassroomRepository();
+    CampusRouteController.shared.configure(webVpnFallbackEnabled: enabled);
+    if (changed && widget.classroomRepository == null) {
+      _classroomRepository = ClassroomRepository();
+    }
     if (mounted) {
       setState(() => _webVpnEnabled = enabled);
       _syncOnboardingAccountStatus();
+      if (enabled &&
+          changed &&
+          resumeDiscovery &&
+          !widget.isDemo &&
+          !_isGraduate &&
+          _hasAcademicSession &&
+          !_changingCampusAccount) {
+        unawaited(_resumeScheduleDiscoveryAfterWebVpnEnabled());
+      }
     }
+  }
+
+  Future<void> _resumeScheduleDiscoveryAfterWebVpnEnabled() async {
+    final revision = _campusAccountRevision;
+    if (await _scheduleRepository.loadPrimaryTermKey() != null) return;
+    if (!_currentCampusAccount(revision) || !_hasAcademicSession) return;
+    await _resumeScheduleDiscovery();
   }
 
   Future<bool> _changeWebVpnPreference(bool enabled) async {
@@ -2101,27 +2752,39 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       return _recoverWebVpnForFeature();
     }
     try {
+      await _clientSettingsService.saveWebVpnUserDisabled(true);
       await _setWebVpnEnabled(enabled);
       return true;
     } on Object {
-      _showSnack('WebVPN设置失败，请稍后重试');
+      _showSnack('WebVPN 设置失败，请稍后重试');
       return false;
     }
   }
 
-  Future<WebVpnRecoveryOutcome> _recoverWebVpn() {
+  Future<WebVpnRecoveryOutcome> _recoverWebVpn({
+    bool backgroundPrewarm = false,
+  }) {
     final running = _webVpnRecoveryTask;
     if (running != null) return running;
-    final task = _runWebVpnRecovery();
+    final task = _runWebVpnRecovery(backgroundPrewarm: backgroundPrewarm);
     _webVpnRecoveryTask = task;
     return task;
   }
 
-  Future<WebVpnRecoveryOutcome> _runWebVpnRecovery() async {
+  Future<WebVpnRecoveryOutcome> _runWebVpnRecovery({
+    bool backgroundPrewarm = false,
+  }) async {
     final revision = _campusCardRevision;
+    final shouldTrackPending = _webVpnEnabled || !backgroundPrewarm;
     try {
-      final outcome = await _unifiedAccountService.recoverWebVpn();
+      final outcome = backgroundPrewarm
+          ? await _unifiedAccountService.prewarmWebVpn()
+          : await _unifiedAccountService.recoverWebVpn();
+      // A best-effort background pre-warm must never invalidate the user's
+      // campus account (especially right after decoupled eportal sign-in or
+      // silent WebVPN fallback activation).
       if (!_isGraduate &&
+          !backgroundPrewarm &&
           outcome == WebVpnRecoveryOutcome.needsAuthentication) {
         if (revision != _campusCardRevision && _hasAcademicSession) {
           return WebVpnRecoveryOutcome.unavailable;
@@ -2129,10 +2792,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         await _markCampusAccountExpired();
       }
       if (mounted) {
+        final ready = outcome == WebVpnRecoveryOutcome.alreadyValid ||
+            outcome == WebVpnRecoveryOutcome.recovered;
         setState(() {
-          _webVpnSessionReady = outcome == WebVpnRecoveryOutcome.alreadyValid ||
-              outcome == WebVpnRecoveryOutcome.recovered;
-          _webVpnPendingRecovery = !_webVpnSessionReady;
+          _webVpnSessionReady = ready;
+          _webVpnPendingRecovery = ready
+              ? false
+              : (!backgroundPrewarm && shouldTrackPending
+                  ? true
+                  : _webVpnPendingRecovery);
         });
         _syncOnboardingAccountStatus();
       }
@@ -2140,7 +2808,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     } on Object {
       if (mounted) {
         setState(() {
-          _webVpnPendingRecovery = true;
+          if (!backgroundPrewarm && shouldTrackPending) {
+            _webVpnPendingRecovery = true;
+          }
           _webVpnSessionReady = false;
         });
         _syncOnboardingAccountStatus();
@@ -2151,58 +2821,227 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _checkClientBackendPrompts() async {
+  Future<void> _reopenMinimizedUpdateDialog() async {
+    final dlState = _androidUpdater.state;
+    final release = dlState.release;
+    final policy = dlState.policy;
+    if (!mounted || release == null || policy == null) return;
+    _androidUpdater.restoreFromBackground();
+    await showReleaseUpdatePrompt(
+      context,
+      release: release,
+      policy: policy,
+      isForced: dlState.isForced,
+      manual: true,
+      androidUpdater: _androidUpdater,
+      onInternalRoute: _handleInternalRoute,
+      onOpenExternalUrl: _openUpdateDownload,
+    );
+  }
+
+  Future<void> _checkClientBackendPrompts({bool allowModal = true}) async {
     if (widget.isDemo || _checkingClientBackendPrompts) return;
     _checkingClientBackendPrompts = true;
-    _lastWebVpnStatusFetchAttempt = DateTime.now();
+    final now = DateTime.now();
+    _lastWebVpnStatusFetchAttempt = now;
+    _lastNoticeRefreshAt = now;
     try {
-      final bootstrap =
-          await _clientBackendRepository.fetchBootstrap(forceRefresh: true);
+      final platform = ClientUpdatePolicy.source == ClientUpdateSource.appStore
+          ? 'ios'
+          : 'android';
+      final bootstrap = await _clientBackendRepository.fetchBootstrap(
+        forceRefresh: true,
+        platform: platform,
+        buildNumber: ClientAppInfo.buildNumber,
+      );
       if (!mounted) return;
+      CampusRouteController.shared.updateWebVpnServiceStatus(
+        bootstrap.webVpnStatus,
+      );
       setState(() => _webVpnServiceStatus = bootstrap.webVpnStatus);
       _syncOnboardingAccountStatus();
-      if (ClientUpdatePolicy.source == ClientUpdateSource.backend) {
-        final version = bootstrap.version;
-        if (version.isNewerThan(ClientAppInfo.buildNumber)) {
-          final prompt = await _clientBackendRepository
-              .shouldPromptUpdate(version.latestBuild);
-          if (mounted && prompt) {
-            final open = await showClientUpdatePrompt(context, update: version);
-            await _clientBackendRepository
-                .markUpdatePrompted(version.latestBuild);
-            if (open == true && version.hasDownloadUrl && mounted) {
-              await _openUpdateDownload(version.downloadUrl);
-            }
+
+      if (bootstrap.isV2 && bootstrap.notices != null) {
+        final notices = bootstrap.notices!;
+        final state = await _clientBackendRepository
+            .initializeWatermarkIfNeeded(notices);
+        if (!mounted) return;
+        _latestNotices = notices;
+        _applyNoticeLocalState(state);
+
+        if (!allowModal || widget.onboardingController.isOverlayVisible) {
+          if (allowModal && widget.onboardingController.isOverlayVisible) {
+            _hasPendingStartupModalPrompts = true;
+          }
+          return;
+        }
+
+        // Priority 1: Forced update (both Android and iOS when currentBuild < minSupportedBuild)
+        final updatePolicy = bootstrap.update;
+        UpdateEvaluation? updateEval;
+        if (updatePolicy != null) {
+          updateEval = _clientBackendRepository.evaluateUpdate(
+            policy: updatePolicy,
+            currentBuild: ClientAppInfo.buildNumber,
+            state: state,
+            manual: false,
+          );
+          if (updateEval.isForced && updateEval.release != null) {
+            await _presentReleaseUpdate(
+              eval: updateEval,
+              policy: updatePolicy,
+            );
             return;
           }
-        } else {
-          await _clientBackendRepository
-              .ensureUpdateBaselineInitialized(version.latestBuild);
         }
-      }
-      final announcement = bootstrap.latestAnnouncement;
-      if (announcement == null) {
-        await _clientBackendRepository.ensureAnnouncementBaselineInitialized();
+
+        // Priority 2: Active popup announcement (urgent popup or important)
+        final popup =
+            _clientBackendRepository.selectNextPopup(notices, _noticeLocalState);
+        if (popup != null && mounted) {
+          final action = await showAnnouncementNoticeDialog(
+            context,
+            announcement: popup,
+            baseUri: Uri.parse(ClientBackendConstants.baseUrl),
+            onInternalRoute: _handleInternalRoute,
+          );
+          if (action == AnnouncementDialogAction.readLater) {
+            final next = await _clientBackendRepository.markPopupReadLater(
+              popup.id,
+              popup.reminderRevision,
+            );
+            _applyNoticeLocalState(next);
+          } else {
+            final next = await _clientBackendRepository.markPopupAcknowledged(
+              popup.id,
+              popup.reminderRevision,
+            );
+            _applyNoticeLocalState(next);
+            if (action == AnnouncementDialogAction.viewDetail && mounted) {
+              await _openAnnouncementDetail(popup);
+            }
+          }
+          return;
+        }
+
+        // Priority 3: Optional update (Android or iOS when store-confirmed / direct)
+        if (updatePolicy != null &&
+            updateEval != null &&
+            updateEval.shouldPrompt &&
+            updateEval.release != null &&
+            mounted) {
+          await _presentReleaseUpdate(
+            eval: updateEval,
+            policy: updatePolicy,
+          );
+        }
         return;
       }
-      final prompt = await _clientBackendRepository
-          .shouldPromptAnnouncement(announcement.id);
-      if (!mounted || !prompt) return;
-      final acknowledged = await showInfoConfirmDialog(
+
+      // Legacy v1 backend fallback: never resurrect old announcements.
+      if (!allowModal || widget.onboardingController.isOverlayVisible) {
+        if (allowModal && widget.onboardingController.isOverlayVisible) {
+          _hasPendingStartupModalPrompts = true;
+        }
+        return;
+      }
+      if (ClientUpdatePolicy.source == ClientUpdateSource.backend) {
+        final version = bootstrap.version;
+        final state = await _clientBackendRepository.loadNoticeState();
+        if (version.isNewerThan(ClientAppInfo.buildNumber) &&
+            !state.skippedBuilds.contains(version.latestBuild) &&
+            mounted) {
+          final open = await showClientUpdatePrompt(context, update: version);
+          if (!open) {
+            await _clientBackendRepository.markUpdateSnoozed(
+              version.latestBuild,
+              snoozeDays: 3,
+            );
+          } else if (version.hasDownloadUrl && mounted) {
+            await _openUpdateDownload(version.downloadUrl);
+          }
+          return;
+        }
+      }
+      final legacyAnnouncement = bootstrap.latestAnnouncement;
+      if (legacyAnnouncement == null) return;
+      final state = await _clientBackendRepository.loadNoticeState();
+      if ((state.dismissedPopups[legacyAnnouncement.id] ?? 0) >= 1) return;
+      if (!mounted) return;
+      final action = await showAnnouncementNoticeDialog(
         context,
-        title: announcement.title,
-        message: announcement.content,
-        confirmText: '知道了',
-        secondaryText: '不再提示',
+        announcement: legacyAnnouncement,
+        baseUri: Uri.parse(ClientBackendConstants.baseUrl),
+        onInternalRoute: _handleInternalRoute,
+        showDetailAction: false,
       );
-      if (!acknowledged) {
-        await _clientBackendRepository
-            .markAnnouncementPrompted(announcement.id);
+      if (action == AnnouncementDialogAction.readLater) {
+        await _clientBackendRepository.markPopupReadLater(
+          legacyAnnouncement.id,
+          1,
+        );
+      } else {
+        await _clientBackendRepository.markPopupAcknowledged(
+          legacyAnnouncement.id,
+          1,
+        );
       }
     } on Object {
       // A backend outage must not block the app.
     } finally {
       _checkingClientBackendPrompts = false;
+      if (_hasPendingStartupModalPrompts &&
+          mounted &&
+          !widget.onboardingController.isOverlayVisible) {
+        _flushDeferredStartupModalPrompts();
+      }
+    }
+  }
+
+  Future<void> _presentReleaseUpdate({
+    required UpdateEvaluation eval,
+    required ClientUpdatePolicyInfo policy,
+  }) async {
+    final release = eval.release;
+    if (release == null || !mounted) return;
+    String? resolvedAppStoreUrl;
+    if (policy.platform == 'ios' && eval.requiresAppStoreConfirmation) {
+      try {
+        final storeUpdate =
+            await AppStoreVersionService(detectStorefront: true)
+                .checkForUpdate();
+        if (storeUpdate == null) return;
+        resolvedAppStoreUrl =
+            release.ios.noDownloadLink ? '' : storeUpdate.productUrl;
+      } on Object {
+        // Store lookup unavailable: skip optional auto-prompt rather than sending
+        // users to an App Store page that may not yet show an update button.
+        return;
+      }
+    }
+    if (!mounted) return;
+    final outcome = await showReleaseUpdatePrompt(
+      context,
+      release: release,
+      policy: policy,
+      isForced: eval.isForced,
+      manual: false,
+      androidUpdater: _androidUpdater,
+      resolvedAppStoreUrl: resolvedAppStoreUrl,
+      onInternalRoute: _handleInternalRoute,
+      onOpenExternalUrl: _openUpdateDownload,
+    );
+    if (eval.isForced) return;
+    final targetBuild = release.buildForPlatform(policy.platform);
+    if (outcome == UpdateDialogOutcome.skipped) {
+      final next = await _clientBackendRepository.markUpdateSkipped(targetBuild);
+      _applyNoticeLocalState(next);
+    } else if (outcome == UpdateDialogOutcome.snoozed) {
+      final next = await _clientBackendRepository.markUpdateSnoozed(
+        targetBuild,
+        snoozeDays: policy.snoozeDays,
+      );
+      _applyNoticeLocalState(next);
     }
   }
 
@@ -2218,11 +3057,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       final bootstrap =
           await _clientBackendRepository.fetchBootstrap(forceRefresh: true);
       if (mounted) {
+        CampusRouteController.shared.updateWebVpnServiceStatus(
+          bootstrap.webVpnStatus,
+        );
         setState(() => _webVpnServiceStatus = bootstrap.webVpnStatus);
         _syncOnboardingAccountStatus();
       }
     } on Object {
       if (mounted && !_webVpnServiceStatus.isFreshAt(DateTime.now())) {
+        CampusRouteController.shared.updateWebVpnServiceStatus(
+          const WebVpnServiceStatus.unknown(),
+        );
         setState(
           () => _webVpnServiceStatus = const WebVpnServiceStatus.unknown(),
         );
@@ -2258,4 +3103,199 @@ class _ScheduleServices {
   late final notifications =
       AcademicScheduleNotificationService(repository: repository);
   late final widget = AcademicScheduleWidgetService(repository: repository);
+}
+
+class _HomeLayoutEditorRoutePage extends StatefulWidget {
+  const _HomeLayoutEditorRoutePage({
+    required this.initialLayout,
+    required this.onSave,
+    required this.buildDashboard,
+  });
+
+  final HomeLayout initialLayout;
+  final Future<void> Function(HomeLayout layout) onSave;
+  final Widget Function({
+    required HomeLayout layout,
+    required ValueChanged<HomeLayout> onLayoutChanged,
+    required int openAddSheetSignal,
+  }) buildDashboard;
+
+  @override
+  State<_HomeLayoutEditorRoutePage> createState() =>
+      _HomeLayoutEditorRoutePageState();
+}
+
+class _HomeLayoutEditorRoutePageState
+    extends State<_HomeLayoutEditorRoutePage> {
+  late HomeLayout _draft = widget.initialLayout;
+  int _openAddSheetSignal = 0;
+  bool _saving = false;
+
+  void _handleAdd() {
+    setState(() => _openAddSheetSignal++);
+  }
+
+  void _handleReset() {
+    final next = isTabletDevice(context)
+        ? HomeLayout.tabletDefaults()
+        : HomeLayout.defaults();
+    setState(() => _draft = next);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已恢复默认首页布局')),
+    );
+  }
+
+  Future<void> _handleDone() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await widget.onSave(_draft);
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('首页布局保存失败，请重试')),
+        );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  void _handleCancel() {
+    if (_saving) return;
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final regular = usesExpandedLayout(context);
+    final colors = context.shuyoColors;
+    final customBg = CustomBackgroundScope.maybeOf(context);
+    final horizontal = ShuYoLayout.horizontalMargin(context);
+
+    final dashboard = widget.buildDashboard(
+      layout: _draft,
+      onLayoutChanged: (updated) {
+        if (!_saving) setState(() => _draft = updated);
+      },
+      openAddSheetSignal: _openAddSheetSignal,
+    );
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): _handleCancel,
+      },
+      child: Focus(
+        autofocus: true,
+        child: PopScope(
+          canPop: !_saving,
+          child: Scaffold(
+            backgroundColor: customBg != null ? Colors.transparent : null,
+            appBar: regular
+                ? null
+                : AppBar(
+                    scrolledUnderElevation: 0,
+                    leading: IconButton(
+                      key: const ValueKey('home-editor-cancel'),
+                      tooltip:
+                          MaterialLocalizations.of(context).backButtonTooltip,
+                      onPressed: _saving ? null : _handleCancel,
+                      icon: const BackButtonIcon(),
+                    ),
+                    title: const Text('首页布局'),
+                    actions: [
+                      IconButton(
+                        key: const ValueKey('home-edit-add-button'),
+                        tooltip: '添加',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _saving ? null : _handleAdd,
+                        icon: const Icon(Icons.add),
+                      ),
+                      IconButton(
+                        key: const ValueKey('home-edit-reset-button'),
+                        tooltip: '恢复默认',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _saving ? null : _handleReset,
+                        icon: const Icon(Icons.restart_alt),
+                      ),
+                      TextButton(
+                        key: const ValueKey('home-edit-done-button'),
+                        onPressed:
+                            _saving ? null : () => unawaited(_handleDone()),
+                        child: const Text('完成'),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
+            body: SafeArea(
+              top: regular,
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (regular) ...[
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 56),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: horizontal - 4,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 84,
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: IconButton(
+                                  key: const ValueKey('home-editor-cancel'),
+                                  tooltip: MaterialLocalizations.of(context)
+                                      .backButtonTooltip,
+                                  onPressed: _saving ? null : _handleCancel,
+                                  color: colors.textSecondary,
+                                  icon: const BackButtonIcon(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Center(
+                                child: ShuYoHomeEditPillBar(
+                                  onAdd: _saving ? null : _handleAdd,
+                                  onReset: _saving ? null : _handleReset,
+                                  onDone: _saving
+                                      ? null
+                                      : () => unawaited(_handleDone()),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const SizedBox(width: 84),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: colors.border
+                          .withValues(alpha: customBg != null ? 0.35 : 0.6),
+                    ),
+                  ],
+                  Expanded(
+                    child: ExcludeFocus(
+                      excluding: _saving,
+                      child: IgnorePointer(ignoring: _saving, child: dashboard),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

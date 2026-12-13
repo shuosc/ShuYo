@@ -175,7 +175,8 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
       widget.authServiceFactory?.call() ??
       switch (widget.destination) {
         NativeLoginDestination.webVpn => AcademicNativeAuthService.forWebVpn(),
-        NativeLoginDestination.academic => AcademicNativeAuthService(),
+        NativeLoginDestination.academic =>
+          AcademicNativeAuthService.forUndergraduatePortal(),
         NativeLoginDestination.graduate =>
           AcademicNativeAuthService.forGraduate(),
         NativeLoginDestination.there => AcademicNativeAuthService.forThere(),
@@ -184,7 +185,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
         NativeLoginDestination.dataDeletion =>
           widget.deletionSystem == CampusSystem.graduate
               ? AcademicNativeAuthService.forGraduate()
-              : AcademicNativeAuthService(),
+              : AcademicNativeAuthService.forUndergraduatePortal(),
       };
 
   final _verificationDeliveryService = VerificationDeliveryService();
@@ -302,7 +303,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
                                     ? '登录图书馆预约'
                                     : campusCard
                                         ? '登录校园卡服务'
-                                        : 'WebVPN服务'),
+                                        : 'WebVPN 服务'),
                         textAlign: TextAlign.center,
                         style: Theme.of(context)
                             .textTheme
@@ -317,12 +318,12 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
                               (dataDeletion
                                   ? '重新登录上海大学账户，以确认本人操作'
                                   : campus != null
-                                      ? '使用上海大学统一认证账户来访问各类校园服务'
+                                      ? '使用上海大学统一认证账户访问各类校园服务'
                                       : there
-                                          ? '使用上海大学统一认证账户来访问图书馆预约'
+                                          ? '使用上海大学统一认证账户访问图书馆预约'
                                           : campusCard
                                               ? '使用当前校园账户查询余额和消费记录'
-                                              : '使用上海大学统一认证账户来访问WebVPN服务'),
+                                              : '使用上海大学统一认证账户访问 WebVPN 服务'),
                           textAlign: TextAlign.center,
                           style: TextStyle(color: colors.textSecondary),
                         ),
@@ -680,7 +681,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
                         ),
                       ),
                       _validationSlot(
-                        _codeError ? '请输入6位验证码' : null,
+                        _codeError ? '请输入 6 位验证码' : null,
                         height: 24,
                       ),
                       FilledButton(
@@ -733,7 +734,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
           _studentId.text, _password.text)) {
         _closeWith(NativeLoginResult.demo);
       } else {
-        _showError('演示账号密码不正确');
+        _showError('演示账户密码不正确');
       }
       return;
     }
@@ -747,7 +748,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
         if (currentStudentId != null &&
             currentStudentId.toLowerCase() !=
                 _studentId.text.trim().toLowerCase()) {
-          _showError('登录账号须与当前校园账户一致');
+          _showError('登录账户须与当前校园账户一致');
           return;
         }
       }
@@ -759,7 +760,12 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
         return;
       }
       final challenge = result.challenge;
-      if (challenge == null) throw StateError('学校未返回登录结果');
+      if (challenge == null) {
+        throw const AcademicNativeAuthException(
+          'missingChallenge',
+          '学校认证服务响应异常，请稍后重试',
+        );
+      }
       final methods = challenge.methods.keys;
       final preferred =
           await _verificationDeliveryService.preferredMethod(methods);
@@ -775,7 +781,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
     } on AcademicNativeAuthException catch (error) {
       _showError(error.message);
     } on Object {
-      _showError('无法连接学校认证服务，请稍后再试');
+      _showError('无法连接学校认证服务，请稍后重试');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -802,12 +808,10 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
       final session = await weCom.startQrSession(state: challenge?.state);
       if (!mounted || _routeClosed) return;
       final redeemed = await Navigator.of(context).push<WeComSessionResult>(
-        MaterialPageRoute(
-          builder: (_) => ShuYoRouteSurface(
-            child: WeComScanPage(
-              session: session,
-              authService: weCom,
-            ),
+        shuyoRoute(
+          builder: (_) => WeComScanPage(
+            session: session,
+            authService: weCom,
           ),
         ),
       );
@@ -848,7 +852,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
         debugPrint('[SHU_WECOM] unexpected error type=${error.runtimeType}');
         debugPrintStack(label: '[SHU_WECOM] stack', stackTrace: stackTrace);
       }
-      _showError('无法连接企业微信服务，请稍后再试');
+      _showError('无法连接企业微信服务，请稍后重试');
     } finally {
       graduateAuth?.dispose();
       weCom.dispose();
@@ -865,12 +869,14 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
   /// 否则 SSO 会把授权码下发给错误的业务系统。
   WeComOAuthTarget get _weComTarget => switch (widget.destination) {
         NativeLoginDestination.webVpn => WeComOAuthTarget.webVpn,
-        NativeLoginDestination.academic => WeComOAuthTarget.academic,
+        // Undergraduate sign-in is decoupled from intranet-only jwxt onto
+        // externally reachable newsso -> eportal.
+        NativeLoginDestination.academic => WeComOAuthTarget.campusCard,
         NativeLoginDestination.graduate =>
           throw StateError('YJS authorization must come from the portal'),
         NativeLoginDestination.there => WeComOAuthTarget.there,
         NativeLoginDestination.campusCard => WeComOAuthTarget.campusCard,
-        NativeLoginDestination.dataDeletion => WeComOAuthTarget.academic,
+        NativeLoginDestination.dataDeletion => WeComOAuthTarget.campusCard,
       };
 
   Future<void> _sendCode() async {
@@ -948,6 +954,18 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
       try {
         final system = widget.deletionSystem!;
         await _authService.completeLogin(callbackUri, publish: false);
+        final eportalToken = system == CampusSystem.undergraduate
+            ? _authService.eportalAccessToken
+            : null;
+        if (eportalToken != null && eportalToken.isNotEmpty) {
+          final grant = await widget.studentIdentityService!.beginDataDeletion(
+            system: system,
+            eportalToken: eportalToken,
+            expectedStudentId: _studentId.text.trim(),
+          );
+          _closeWith(grant);
+          return;
+        }
         final schoolUri = switch (system) {
           CampusSystem.undergraduate => AcademicUrlResolver.studentIdentityUri,
           CampusSystem.graduate => GraduateSessionStore.userInfoUri,
@@ -968,7 +986,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
       } on StudentIdentityException catch (error) {
         _showError(error.message);
       } on Object {
-        _showError('身份验证失败，请稍后再试');
+        _showError('身份认证失败，请稍后重试');
       }
       return;
     }
@@ -979,7 +997,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
       if (currentStudentId != null &&
           currentStudentId.toLowerCase() !=
               weComRedeem!.accountName!.trim().toLowerCase()) {
-        _showError('WebVPN账号与当前校园账户不一致');
+        _showError('WebVPN 账户与当前校园账户不一致');
         return;
       }
     }
@@ -1005,7 +1023,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
       try {
         final expected = await AcademicAccountStore().loadStudentId();
         if (expected == null) {
-          _showError('请先登录上大校园账户');
+          _showError('请先登录校园账户');
           return;
         }
         await service.completeOAuth(callbackUri, expectedStudentId: expected);
@@ -1045,7 +1063,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
         if (expected != null &&
             !ThereBookingClient.matchesAccount(profile, expected)) {
           await client.clearSession();
-          _showError('图书馆预约账号与当前校园账户不一致');
+          _showError('图书馆预约账户与当前校园账户不一致');
           return;
         }
         _closeWith(NativeLoginResult.authenticated,
@@ -1072,7 +1090,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
     final status = await AcademicAuthService().validateWebVpnSession();
     if (!mounted) return;
     if (status != WebVpnSessionStatus.valid) {
-      _showError('WebVPN登录未完成，请重试');
+      _showError('WebVPN 登录未完成，请重试');
       return;
     }
     _closeWith(NativeLoginResult.authenticated,
@@ -1090,7 +1108,7 @@ class _NativeLoginPageState extends State<NativeLoginPage> {
     final studentId = await _authService.readCampusAccount();
     if (!weCom &&
         studentId.toUpperCase() != _studentId.text.trim().toUpperCase()) {
-      _showError('学校返回的学号与输入的学号不一致');
+      _showError('登录结果中的学号与输入不一致');
       return;
     }
     await _commitCampusLogin(

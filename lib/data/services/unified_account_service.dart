@@ -110,7 +110,7 @@ class UnifiedAccountService {
           actualAccount != null &&
           actualAccount.isNotEmpty &&
           actualAccount.toLowerCase() != expectedAccount.toLowerCase()) {
-        _lastWebVpnFailureMessage = 'WebVPN账号与当前校园账户不一致';
+        _lastWebVpnFailureMessage = 'WebVPN 账户与当前校园账户不一致';
         return await _finish(WebVpnRecoveryOutcome.businessFailure);
       }
       final installer = _webVpnInstallerFactory();
@@ -153,6 +153,20 @@ class UnifiedAccountService {
     } finally {
       auth.dispose();
     }
+  }
+
+  /// Best-effort post-login pre-warm. Uses [recoverWebVpn] so overrides and
+  /// test doubles intercept it, without leaving pending-recovery flags behind
+  /// when WebVPN has not been enabled yet.
+  Future<WebVpnRecoveryOutcome> prewarmWebVpn() async {
+    final wasPending = await isWebVpnPendingRecovery();
+    final outcome = await recoverWebVpn();
+    final succeeded = outcome == WebVpnRecoveryOutcome.alreadyValid ||
+        outcome == WebVpnRecoveryOutcome.recovered;
+    if (!succeeded && !wasPending) {
+      await setWebVpnPendingRecovery(false);
+    }
+    return outcome;
   }
 
   /// Returns null only when SSO cannot authorize without new user input.

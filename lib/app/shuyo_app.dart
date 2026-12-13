@@ -17,6 +17,7 @@ import '../data/services/academic_profile_preferences.dart';
 import '../data/services/academic_auth_service.dart';
 import '../data/services/academic_schedule_display_settings_service.dart';
 import '../data/services/app_data_migration_service.dart';
+import '../data/services/campus_route_controller.dart';
 import '../data/services/client_settings_service.dart';
 import '../data/services/student_identity_service.dart';
 import '../data/services/unified_account_service.dart';
@@ -25,6 +26,7 @@ import 'app_shell.dart';
 import '../features/onboarding/startup_onboarding.dart';
 import '../shared/theme/shuyo_theme.dart';
 import '../shared/theme/custom_background.dart';
+import '../shared/user_error_message.dart';
 import '../shared/widgets/shuyo_launch_surface.dart';
 
 class ShuYoApp extends StatefulWidget {
@@ -123,7 +125,12 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
         future: _startupFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return _StartupError(error: snapshot.error.toString());
+            return _StartupError(
+              error: UserErrorMessage.format(
+                snapshot.error!,
+                fallback: '应用启动失败，请重新打开',
+              ),
+            );
           }
           if (snapshot.connectionState != ConnectionState.done ||
               !snapshot.hasData) {
@@ -220,12 +227,7 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
     }
     final openScheduleFromWidget = await _takeInitialScheduleWidgetLaunch();
     await ClientAppInfo.load();
-    final networkSettings = await _settingsService.loadNetworkSettings();
     final startupTab = await _settingsService.loadStartupTab();
-    ClassroomUrlResolver.configure(
-      useWebVpn: networkSettings.webVpnEnabled,
-    );
-    OtpUrlResolver.configure(useWebVpn: networkSettings.webVpnEnabled);
     final academicAccountStore = AcademicAccountStore();
     final campusSystem = await academicAccountStore.loadSystem();
     if (campusSystem == CampusSystem.undergraduate) {
@@ -235,6 +237,14 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
       }
     }
     final academicStudentId = await academicAccountStore.loadStudentId();
+    final webVpnEnabled = await _settingsService.applyUpgradeWebVpnAutoEnable(
+      hasAcademicSession: academicStudentId != null,
+    );
+    ClassroomUrlResolver.configure(useWebVpn: webVpnEnabled);
+    OtpUrlResolver.configure(useWebVpn: webVpnEnabled);
+    CampusRouteController.shared.configure(
+      webVpnFallbackEnabled: webVpnEnabled,
+    );
     final profilePreferences = AcademicProfilePreferences();
     final nickname = academicStudentId == null
         ? null
@@ -247,7 +257,7 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
             AcademicScheduleRepository(campusSystem: campusSystem))
         : const _InitialScheduleLoad();
     return _StartupData(
-      webVpnEnabled: networkSettings.webVpnEnabled,
+      webVpnEnabled: webVpnEnabled,
       webVpnPendingRecovery:
           await UnifiedAccountService().isWebVpnPendingRecovery(),
       webVpnSessionReady: await _hasStoredWebVpnSession(),
@@ -305,7 +315,9 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
         displayState: displayState,
       );
     } on Object catch (error) {
-      return _InitialScheduleLoad(error: error.toString());
+      return _InitialScheduleLoad(
+        error: UserErrorMessage.format(error, fallback: '课表加载失败，请稍后重试'),
+      );
     }
   }
 

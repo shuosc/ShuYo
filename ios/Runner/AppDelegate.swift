@@ -1,5 +1,6 @@
 import Flutter
 import Photos
+import StoreKit
 import UIKit
 import UserNotifications
 
@@ -61,6 +62,32 @@ import UserNotifications
       name: "work.shuyo.app/campus_map_location/events",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     ).setStreamHandler(campusMapLocationController)
+    FlutterMethodChannel(
+      name: "work.shuyo.app/storefront",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { call, result in
+      if call.method == "getCountryCode" {
+        result(Self.storefrontCountryCode())
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private static func storefrontCountryCode() -> String? {
+    guard let alpha3 = SKPaymentQueue.default().storefront?.countryCode.uppercased(),
+      !alpha3.isEmpty
+    else {
+      return nil
+    }
+    let mapping: [String: String] = [
+      "CHN": "cn", "HKG": "hk", "MAC": "mo", "TWN": "tw",
+      "USA": "us", "CAN": "ca", "GBR": "gb", "JPN": "jp",
+      "KOR": "kr", "SGP": "sg", "AUS": "au", "NZL": "nz",
+      "DEU": "de", "FRA": "fr", "NLD": "nl", "SWE": "se",
+      "CHE": "ch", "ITA": "it", "ESP": "es", "MYS": "my",
+    ]
+    return mapping[alpha3] ?? String(alpha3.prefix(2)).lowercased()
   }
 
   private func handleEarlyClassAlarm(call: FlutterMethodCall, result: @escaping FlutterResult) {

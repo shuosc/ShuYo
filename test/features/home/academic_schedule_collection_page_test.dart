@@ -335,11 +335,13 @@ void main() {
     await tester.pumpAndSettle();
     final sheetFinder =
         find.byKey(const ValueKey('schedule-term-picker-sheet'));
-    final sheet = tester.widget<Container>(sheetFinder);
-    final decoration = sheet.decoration! as BoxDecoration;
-    expect(decoration.color, Colors.white);
-    expect(decoration.borderRadius,
+    final sheetMaterial = tester.widget<Material>(
+      find.descendant(of: sheetFinder, matching: find.byType(Material)).first,
+    );
+    expect(sheetMaterial.color, Colors.white);
+    expect(sheetMaterial.borderRadius,
         const BorderRadius.vertical(top: Radius.circular(8)));
+    expect(sheetMaterial.clipBehavior, Clip.antiAlias);
     expect(find.text('切换课表'), findsNothing);
     expect(find.byType(ExpansionTile), findsNothing);
     expect(find.byKey(const ValueKey('schedule-term-2026:3')), findsOneWidget);
@@ -971,9 +973,15 @@ void main() {
     final surface = ShuYoThemes.byId(ShuYoThemes.systemDarkId).colors.surface;
     await tester.tap(find.byKey(const ValueKey('schedule-term-picker')));
     await tester.pumpAndSettle();
-    final sheet = tester.widget<Container>(
-        find.byKey(const ValueKey('schedule-term-picker-sheet')));
-    expect((sheet.decoration! as BoxDecoration).color, surface);
+    final sheetMaterial = tester.widget<Material>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('schedule-term-picker-sheet')),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(sheetMaterial.color, surface);
     await tester.tap(find.text('管理课表'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('管理 2025-2026 秋'));
@@ -994,7 +1002,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('setting primary is explicit and warns about an unset calendar',
+  testWidgets(
+      'setting primary warns about an unset calendar and switches on back',
       (tester) async {
     await showPage(tester);
     await openManager(tester);
@@ -1008,8 +1017,85 @@ void main() {
     expect(notifications.publishedYears, ['2025']);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    // Setting primary does not silently navigate away from the term being read.
-    expect(find.text('2026-2027 秋'), findsOneWidget);
+    expect(find.text('2025-2026 秋'), findsOneWidget);
+    expect(find.text('开学日期未设置'), findsOneWidget);
+    expect(find.text('正在浏览其他学期，首页、组件和提醒仍使用常用课表'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tapping a managed schedule sets primary and switches on back',
+      (tester) async {
+    await showPage(tester);
+    await openManager(tester);
+
+    final historyTileFinder =
+        find.byKey(ValueKey('managed-schedule-${_history.key}'));
+    final historyTile = tester.widget<ListTile>(historyTileFinder);
+    final tileTheme = Theme.of(tester.element(historyTileFinder));
+    expect(historyTile.splashColor, isNull);
+    expect(tileTheme.splashFactory, isNot(NoSplash.splashFactory));
+
+    // Tapping the current primary tile stays on the page and does nothing.
+    await tester.tap(find.byKey(ValueKey('managed-schedule-${_current.key}')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AcademicScheduleCollectionPage), findsOneWidget);
+    expect(await repository.loadPrimaryTermKey(), _current.key);
+    expect(notifications.publishedYears, isEmpty);
+    expect(find.byType(SnackBar), findsNothing);
+
+    // Tapping another schedule sets it as primary without leaving the page.
+    await tester.tap(historyTileFinder);
+    await tester.pumpAndSettle();
+    expect(find.byType(AcademicScheduleCollectionPage), findsOneWidget);
+    expect(await repository.loadPrimaryTermKey(), _history.key);
+    expect(find.byKey(ValueKey('managed-schedule-primary-${_history.key}')),
+        findsOneWidget);
+    expect(find.byKey(ValueKey('managed-schedule-primary-${_current.key}')),
+        findsNothing);
+    expect(find.text('已设为常用课表，请设置开学日期后启用课程提醒'), findsOneWidget);
+    expect(notifications.publishedYears, ['2025']);
+
+    // The more menu still keeps the explicit set-primary and view actions.
+    await tester.tap(find.byTooltip('管理 2026-2027 秋'));
+    await tester.pumpAndSettle();
+    expect(find.text('查看课表'), findsOneWidget);
+    expect(find.text('更新这一学期'), findsOneWidget);
+    expect(find.text('设为常用'), findsOneWidget);
+    Navigator.of(tester.element(find.text('设为常用'))).pop();
+    await tester.pumpAndSettle();
+
+    // Navigating back automatically switches to the selected primary schedule.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(AcademicScheduleCollectionPage), findsNothing);
+    expect(find.text('2025-2026 秋'), findsOneWidget);
+    expect(find.text('正在浏览其他学期，首页、组件和提醒仍使用常用课表'), findsNothing);
+
+    // Opening manager again and switching primary back to the configured term.
+    await openManager(tester);
+    await tester.tap(find.byKey(ValueKey('managed-schedule-${_current.key}')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AcademicScheduleCollectionPage), findsOneWidget);
+    expect(await repository.loadPrimaryTermKey(), _current.key);
+    expect(find.byKey(ValueKey('managed-schedule-primary-${_current.key}')),
+        findsOneWidget);
+    expect(find.text('已设为常用课表'), findsOneWidget);
+    expect(notifications.publishedYears, ['2025', '2026']);
+
+    // Explicit "查看课表" still overrides the selected primary on exit.
+    await tester.tap(find.byTooltip('管理 2025-2026 秋'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查看课表'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AcademicScheduleCollectionPage), findsNothing);
+    expect(find.text('2025-2026 秋'), findsOneWidget);
+    expect(find.text('正在浏览其他学期，首页、组件和提醒仍使用常用课表'), findsOneWidget);
+
+    // Returning without changing primary keeps the currently viewed schedule.
+    await openManager(tester);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('2025-2026 秋'), findsOneWidget);
     expect(find.text('正在浏览其他学期，首页、组件和提醒仍使用常用课表'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1025,7 +1111,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('更新这一学期'));
     await tester.pumpAndSettle();
-    expect(find.text('更新将覆盖 2025-2026 秋 的本地修改。'), findsOneWidget);
+    expect(find.text('更新将覆盖 2025-2026 秋 的本地修改'), findsOneWidget);
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     final record = (await repository.loadTermRecord(_history.key))!;

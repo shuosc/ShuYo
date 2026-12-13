@@ -2,9 +2,11 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/campus_service_route.dart';
 import '../../core/classroom_url_resolver.dart';
 import '../models/classroom.dart';
 import '../models/common.dart';
+import '../services/campus_route_controller.dart';
 import '../services/classroom_api_client.dart';
 
 class ClassroomSectionRange {
@@ -27,16 +29,19 @@ class ClassroomRepository {
   ClassroomRepository({
     ClassroomApiClient? apiClient,
     Future<SharedPreferences> Function()? preferencesLoader,
+    CampusRouteController? routeController,
     this.optionsCacheDuration = const Duration(days: 7),
     this.scheduleCacheDuration = const Duration(minutes: 10),
   })  : _apiClient = apiClient,
-        _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance;
+        _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance,
+        _routeController = routeController ?? CampusRouteController.shared;
 
   static const _optionsCacheKey = 'classroom.options.cache';
   static const _optionsLastRefreshKey = 'classroom.options.lastRefreshAt';
 
   ClassroomApiClient? _apiClient;
   final Future<SharedPreferences> Function() _preferencesLoader;
+  final CampusRouteController _routeController;
   final Duration optionsCacheDuration;
   final Duration scheduleCacheDuration;
 
@@ -50,13 +55,22 @@ class ClassroomRepository {
   /// from the same entry.
   ClassroomSearchOptions? get optionsSnapshot => _memoryOptions;
 
-  ClassroomApiClient get _client => _apiClient ??= ClassroomApiClient();
+  ClassroomApiClient get _client =>
+      _apiClient ??= ClassroomApiClient(routeController: _routeController);
+
+  ClassroomAccessMode _cacheMode(ClassroomAccessMode? accessMode) {
+    if (accessMode != null) return accessMode;
+    return _routeController.preferredTransport(CampusService.classroom) ==
+            CampusTransport.webVpn
+        ? ClassroomAccessMode.webVpn
+        : ClassroomAccessMode.direct;
+  }
 
   Future<ClassroomSearchOptions> loadOptions({
     bool forceRefresh = false,
     ClassroomAccessMode? accessMode,
   }) async {
-    final mode = accessMode ?? ClassroomUrlResolver.accessMode;
+    final requestedMode = accessMode;
     if (!forceRefresh && _memoryOptions != null) {
       return _memoryOptions!;
     }
@@ -66,7 +80,9 @@ class ClassroomRepository {
       return cached;
     }
     try {
-      final options = await _client.fetchSearchOptions(accessMode: mode);
+      final options = await _client.fetchSearchOptions(
+        accessMode: requestedMode,
+      );
       await _saveOptions(options);
       return options;
     } on Object {
@@ -84,10 +100,10 @@ class ClassroomRepository {
     bool forceRefresh = false,
     ClassroomAccessMode? accessMode,
   }) async {
-    final mode = accessMode ?? ClassroomUrlResolver.accessMode;
-    final key = '${mode.name}:${building.id}:'
+    final lookupMode = _cacheMode(accessMode);
+    final lookupKey = '${lookupMode.name}:${building.id}:'
         '${date.year}-${date.month}-${date.day}';
-    final cached = _scheduleCache[key];
+    final cached = _scheduleCache[lookupKey];
     if (!forceRefresh &&
         cached != null &&
         DateTime.now().difference(cached.createdAt) < scheduleCacheDuration) {
@@ -96,9 +112,12 @@ class ClassroomRepository {
     final schedule = await _client.fetchBuildingSchedule(
       building: building,
       date: date,
-      accessMode: mode,
+      accessMode: accessMode,
     );
-    _scheduleCache[key] = _CachedClassroomSchedule(
+    final storeMode = _cacheMode(accessMode);
+    final storeKey = '${storeMode.name}:${building.id}:'
+        '${date.year}-${date.month}-${date.day}';
+    _scheduleCache[storeKey] = _CachedClassroomSchedule(
       schedule: schedule,
       createdAt: DateTime.now(),
     );

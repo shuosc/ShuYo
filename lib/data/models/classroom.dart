@@ -289,5 +289,5 @@ String _campusName(int campusId, String fullName, String cachedName) {
   if (parts.length >= 2) {
     return parts[1].replaceAll('校区', '');
   }
-  return '其它';
+  return '其他';
 }

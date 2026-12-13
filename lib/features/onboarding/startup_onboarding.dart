@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,6 +11,8 @@ import '../../data/models/client_backend.dart';
 import '../../data/models/classroom.dart';
 import '../../data/services/client_settings_service.dart';
 import '../../data/services/student_identity_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/widgets/webvpn_toggle.dart';
 import '../auth/native_login_page.dart';
@@ -34,6 +37,7 @@ class StartupOnboardingController extends ChangeNotifier {
       const WebVpnServiceStatus.unknown();
   int _openRequest = 0;
   bool _accountManagerOpen = false;
+  bool _overlayVisible = false;
   bool _notificationScheduled = false;
   bool _disposed = false;
 
@@ -45,6 +49,7 @@ class StartupOnboardingController extends ChangeNotifier {
   String get preferredCampus => _preferredCampus;
   int get openRequest => _openRequest;
   bool get accountManagerOpen => _accountManagerOpen;
+  bool get isOverlayVisible => _overlayVisible;
   bool get webVpnEnabled => _webVpnEnabled;
   bool get webVpnPendingRecovery => _webVpnPendingRecovery;
   bool get webVpnSessionReady => _webVpnSessionReady;
@@ -81,6 +86,16 @@ class StartupOnboardingController extends ChangeNotifier {
   }
 
   void markAccountManagerClosed() => _accountManagerOpen = false;
+
+  void syncInitialOverlayVisible(bool visible) {
+    _overlayVisible = visible;
+  }
+
+  void setOverlayVisible(bool visible) {
+    if (_overlayVisible == visible) return;
+    _overlayVisible = visible;
+    _notifyListenersSafely();
+  }
 
   void updateAccountStatus({
     required bool academicLoggedIn,
@@ -234,6 +249,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
       widget.settingsService ?? ClientSettingsService();
   late final AnimationController _panelAnimationController;
   late final Animation<Offset> _panelSlideAnimation;
+  late final Animation<double> _panelScaleAnimation;
   late final Animation<double> _barrierOpacityAnimation;
   int _page = 0;
   late bool _visible = !widget.initiallyCompleted;
@@ -276,11 +292,16 @@ class _StartupOnboardingState extends State<StartupOnboarding>
       begin: const Offset(0, 1),
       end: Offset.zero,
     ).animate(curvedAnimation);
+    _panelScaleAnimation = Tween<double>(
+      begin: 0.96,
+      end: 1.0,
+    ).animate(curvedAnimation);
     _barrierOpacityAnimation = CurvedAnimation(
       parent: _panelAnimationController,
       curve: const Interval(0, .72, curve: Curves.easeOut),
       reverseCurve: Curves.easeIn,
     );
+    widget.controller.syncInitialOverlayVisible(_visible);
     widget.controller.addListener(_handleControllerChange);
     widget.controller.setAccountManagerDismissHandler(_dismissFromSystemBack);
     if (_visible) {
@@ -295,6 +316,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
       oldWidget.controller.removeListener(_handleControllerChange);
+      widget.controller.syncInitialOverlayVisible(_visible);
       widget.controller.addListener(_handleControllerChange);
       _handledOpenRequest = widget.controller.openRequest;
     }
@@ -321,6 +343,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
       return;
     }
     _handledOpenRequest = widget.controller.openRequest;
+    widget.controller.syncInitialOverlayVisible(true);
     setState(() {
       _visible = true;
       _accountManagerMode = true;
@@ -481,15 +504,13 @@ class _StartupOnboardingState extends State<StartupOnboarding>
     setState(() => _openingCampusLogin = true);
     try {
       final result = await Navigator.of(context).push<NativeLoginResult>(
-        MaterialPageRoute(
-          builder: (_) => ShuYoRouteSurface(
-            child: NativeLoginPage(
-              destination: system == CampusSystem.graduate
-                  ? NativeLoginDestination.graduate
-                  : NativeLoginDestination.academic,
-              onCampusAccountChange: widget.controller.onCampusAccountChange,
-              allowGraduateDemo: allowGraduateDemo,
-            ),
+        shuyoRoute(
+          builder: (_) => NativeLoginPage(
+            destination: system == CampusSystem.graduate
+                ? NativeLoginDestination.graduate
+                : NativeLoginDestination.academic,
+            onCampusAccountChange: widget.controller.onCampusAccountChange,
+            allowGraduateDemo: allowGraduateDemo,
           ),
         ),
       );
@@ -526,7 +547,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
     final callback =
         widget.onAcademicLogout ?? widget.controller.logoutAcademic;
     final confirmed = await _confirmLogout(
-      title: '确认退出',
+      title: '退出登录',
       message: widget.campusSystem == CampusSystem.graduate
           ? '退出后将需要重新登录研究生系统'
           : '退出后将需要重新登录，仍可查看已保存的课表和学业信息',
@@ -633,6 +654,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
     await _panelAnimationController.reverse();
     if (mounted) setState(() => _visible = false);
     if (_accountManagerMode) widget.controller.markAccountManagerClosed();
+    widget.controller.setOverlayVisible(false);
   }
 
   void _dismissFromSystemBack() {
@@ -641,6 +663,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
 
   @override
   void dispose() {
+    widget.controller.syncInitialOverlayVisible(false);
     widget.controller.setAccountManagerDismissHandler(null);
     widget.controller.removeListener(_handleControllerChange);
     _panelAnimationController.dispose();
@@ -651,6 +674,8 @@ class _StartupOnboardingState extends State<StartupOnboarding>
 
   @override
   Widget build(BuildContext context) {
+    final regular = usesExpandedLayout(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return PopScope(
       // When opened from the home account row this panel is the foremost
       // surface. Consume the first back gesture/key to dismiss it instead of
@@ -677,13 +702,51 @@ class _StartupOnboardingState extends State<StartupOnboarding>
                 ),
               ),
             ),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: SlideTransition(
-                position: _panelSlideAnimation,
-                child: _panel(context),
+            if (regular)
+              Positioned.fill(
+                child: CallbackShortcuts(
+                  bindings: _accountManagerMode
+                      ? {
+                          const SingleActivator(LogicalKeyboardKey.escape):
+                              () => unawaited(_hidePanel()),
+                        }
+                      : const {},
+                  child: Focus(
+                    autofocus: true,
+                    child: AnimatedPadding(
+                      duration: disableAnimations
+                          ? Duration.zero
+                          : const Duration(milliseconds: 160),
+                      curve: Curves.easeOut,
+                      padding: EdgeInsets.fromLTRB(
+                        24,
+                        24,
+                        24,
+                        24 + MediaQuery.viewInsetsOf(context).bottom,
+                      ),
+                      child: Center(
+                        child: disableAnimations
+                            ? _panel(context, regular: true)
+                            : FadeTransition(
+                                opacity: _barrierOpacityAnimation,
+                                child: ScaleTransition(
+                                  scale: _panelScaleAnimation,
+                                  child: _panel(context, regular: true),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: SlideTransition(
+                  position: _panelSlideAnimation,
+                  child: _panel(context, regular: false),
+                ),
               ),
-            ),
             _panelNoticeOverlay(context),
           ],
         ],
@@ -693,49 +756,56 @@ class _StartupOnboardingState extends State<StartupOnboarding>
 
   Widget _panelNoticeOverlay(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return Positioned(
       left: 24,
       right: 24,
       bottom: MediaQuery.paddingOf(context).bottom + 96,
       child: IgnorePointer(
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          child: _panelNotice == null
-              ? const SizedBox.shrink()
-              : Material(
-                  key: ValueKey(_panelNotice),
-                  color: colors.inverseSurface,
-                  elevation: 6,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.info_outline,
-                          size: 20,
-                          color: colors.onInverseSurface,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            _panelNotice!,
-                            style: TextStyle(color: colors.onInverseSurface),
+        child: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.formSheetMaxWidth,
+          shrinkWrapHeight: true,
+          child: AnimatedSwitcher(
+            duration: disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            child: _panelNotice == null
+                ? const SizedBox.shrink()
+                : Material(
+                    key: ValueKey(_panelNotice),
+                    color: colors.inverseSurface,
+                    elevation: 6,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 20,
+                            color: colors.onInverseSurface,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              _panelNotice!,
+                              style: TextStyle(color: colors.onInverseSurface),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _panel(BuildContext context) {
+  Widget _panel(BuildContext context, {required bool regular}) {
     final colors = Theme.of(context).colorScheme;
     final managingAccount = _accountManagerMode &&
         !_selectingCampusSystem &&
@@ -743,6 +813,148 @@ class _StartupOnboardingState extends State<StartupOnboarding>
     final showFooter = _onIdentityPage ||
         _page < _loginPageIndex ||
         (_accountManagerMode ? !_selectingCampusSystem : _academicLoggedIn);
+    final header = SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (!regular)
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colors.outlineVariant,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          if (_page > 0)
+            Positioned(
+              left: 8,
+              top: 4,
+              child: IconButton(
+                tooltip: '返回上一页',
+                onPressed: _goBack,
+                icon: const BackButtonIcon(),
+              ),
+            ),
+          if (_accountManagerMode)
+            Positioned(
+              right: 8,
+              top: 4,
+              child: IconButton(
+                tooltip: '关闭',
+                onPressed: _closeAccountManager,
+                icon: const Icon(Icons.close),
+              ),
+            ),
+        ],
+      ),
+    );
+    final panelColumn = Column(
+      children: [
+        if (regular)
+          header
+        else
+          GestureDetector(
+            key: const ValueKey('startup-onboarding-drag-handle'),
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragUpdate:
+                _accountManagerMode ? _handlePanelDragUpdate : null,
+            onVerticalDragEnd: _accountManagerMode ? _handlePanelDragEnd : null,
+            child: header,
+          ),
+        Expanded(
+          child: PageView(
+            key: const ValueKey('startup-onboarding-pages'),
+            controller: _pageController,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              _welcome(context),
+              _notifications(context),
+              _login(context),
+              if (widget.studentIdentityService != null)
+                _identityChoice(context),
+            ],
+          ),
+        ),
+        SizedBox(
+          key: const ValueKey('startup-onboarding-footer'),
+          height: 78,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 18),
+            child: showFooter
+                ? Row(
+                    children: [
+                      if (managingAccount) ...[
+                        TextButton(
+                          onPressed: () => setState(
+                            () => _selectingCampusSystem = true,
+                          ),
+                          child: const Text('切换登录系统'),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: _onIdentityPage
+                              ? (_choosingIdentity
+                                  ? null
+                                  : () => _chooseIdentity(true))
+                              : _continue,
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(52),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: Text(
+                            _onIdentityPage
+                                ? '确认'
+                                : managingAccount
+                                    ? '完成'
+                                    : _page == _loginPageIndex
+                                        ? '开始使用'
+                                        : '继续',
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ],
+    );
+
+    if (regular) {
+      final size = MediaQuery.sizeOf(context);
+      final availableHeight =
+          (size.height - MediaQuery.viewInsetsOf(context).bottom - 48)
+              .clamp(240.0, 680.0);
+      final preferredHeight = (size.height * .82).clamp(240.0, 680.0);
+      final panelHeight =
+          availableHeight < preferredHeight ? availableHeight : preferredHeight;
+      return ShuYoSheetPresentation(
+        isFormSheet: true,
+        child: ConstrainedBox(
+          key: const ValueKey('startup-onboarding-panel'),
+          constraints: BoxConstraints(
+            maxWidth: ShuYoLayout.formSheetMaxWidth,
+            maxHeight: panelHeight,
+          ),
+          child: ShuYoFormSheetFrame(
+            backgroundColor: colors.surface,
+            child: SizedBox(
+              width: double.infinity,
+              height: panelHeight,
+              child: panelColumn,
+            ),
+          ),
+        ),
+      );
+    }
+
     return Material(
       key: const ValueKey('startup-onboarding-panel'),
       color: colors.surface,
@@ -753,115 +965,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
         child: SizedBox(
           width: double.infinity,
           height: MediaQuery.sizeOf(context).height * .86,
-          child: Column(
-            children: [
-              GestureDetector(
-                key: const ValueKey('startup-onboarding-drag-handle'),
-                behavior: HitTestBehavior.opaque,
-                onVerticalDragUpdate:
-                    _accountManagerMode ? _handlePanelDragUpdate : null,
-                onVerticalDragEnd:
-                    _accountManagerMode ? _handlePanelDragEnd : null,
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: colors.outlineVariant,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      if (_page > 0)
-                        Positioned(
-                          left: 8,
-                          top: 4,
-                          child: IconButton(
-                            tooltip: '返回上一页',
-                            onPressed: _goBack,
-                            icon: const Icon(Icons.arrow_back),
-                          ),
-                        ),
-                      if (_accountManagerMode)
-                        Positioned(
-                          right: 8,
-                          top: 4,
-                          child: IconButton(
-                            tooltip: '关闭',
-                            onPressed: _closeAccountManager,
-                            icon: const Icon(Icons.close),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              Expanded(
-                child: PageView(
-                  key: const ValueKey('startup-onboarding-pages'),
-                  controller: _pageController,
-                  physics: const NeverScrollableScrollPhysics(),
-                  children: [
-                    _welcome(context),
-                    _notifications(context),
-                    _login(context),
-                    if (widget.studentIdentityService != null)
-                      _identityChoice(context),
-                  ],
-                ),
-              ),
-              SizedBox(
-                key: const ValueKey('startup-onboarding-footer'),
-                height: 78,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 18),
-                  child: showFooter
-                      ? Row(
-                          children: [
-                            if (managingAccount) ...[
-                              TextButton(
-                                onPressed: () => setState(
-                                  () => _selectingCampusSystem = true,
-                                ),
-                                child: const Text('切换登录系统'),
-                              ),
-                              const SizedBox(width: 12),
-                            ],
-                            Expanded(
-                              child: FilledButton(
-                                onPressed: _onIdentityPage
-                                    ? (_choosingIdentity
-                                        ? null
-                                        : () => _chooseIdentity(true))
-                                    : _continue,
-                                style: FilledButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(52),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                child: Text(
-                                  _onIdentityPage
-                                      ? '确认'
-                                      : managingAccount
-                                          ? '完成'
-                                          : _page == _loginPageIndex
-                                              ? '开始使用'
-                                              : '继续',
-                                ),
-                              ),
-                            ),
-                          ],
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ),
-            ],
-          ),
+          child: panelColumn,
         ),
       ),
     );
@@ -869,7 +973,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
 
   Widget _welcome(BuildContext context) => _content(
         context,
-        '欢迎使用ShuYo',
+        '欢迎使用 ShuYo',
         null,
         [
           _feature(Icons.calendar_month, '课表与空教室', '快速查看课程安排和可用教室'),
@@ -887,8 +991,8 @@ class _StartupOnboardingState extends State<StartupOnboarding>
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
             child: Text(
-              'ShuYo 会发送上课提醒，请在下一步中授予我们推送通知权限，'
-              '你可以随时在系统设置中关闭通知',
+              '开启通知权限后，ShuYo 会在上课前发送提醒。'
+              '你也可以随时在系统设置中关闭。',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurface,
@@ -908,7 +1012,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
             child: Text(
-              'ShuYo 服务器会临时使用你当前校园系统的会话向学校核实学号。认证后可使用问题反馈等功能。',
+              'ShuYo 服务器会临时使用你当前的校园登录状态向学校核实学号。认证后可使用课评、课表分享和问题反馈等功能。',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurface,
@@ -966,7 +1070,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
               context,
               icon: Icons.school_outlined,
               title: widget.campusSystem.label,
-              description: '登入上海大学研究生系统',
+              description: '登录上海大学${widget.campusSystem.label}',
               statusLabel: _academicLoggedIn
                   ? '已登录'
                   : _academicSessionExpired
@@ -1183,9 +1287,13 @@ class _StartupOnboardingState extends State<StartupOnboarding>
       child: Column(
         children: [
           ListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             contentPadding: const EdgeInsets.only(left: 56, right: 4),
-            title: Text(
-                _webVpnPendingRecovery ? '使用WebVPN连接 · 登录待恢复' : '使用WebVPN连接'),
+            title: Text(_webVpnPendingRecovery
+                ? '使用 WebVPN 连接 · 登录待恢复'
+                : '使用 WebVPN 连接'),
             trailing: Icon(
               _webVpnExpanded ? Icons.expand_less : Icons.expand_more,
             ),
@@ -1207,7 +1315,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
                     children: [
                       Expanded(
                         child: Text(
-                          '启用后，可使用外部网络访问校内服务',
+                          '直连不可用时，通过 WebVPN 访问校内服务',
                           style: TextStyle(
                             color: colors.onSurfaceVariant,
                             height: 1.45,
@@ -1229,7 +1337,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
                         onPressed:
                             _changingWebVpn ? null : () => _changeWebVpn(true),
                         icon: const Icon(Icons.refresh),
-                        label: const Text('恢复WebVPN登录'),
+                        label: const Text('恢复 WebVPN 登录'),
                       ),
                     ),
                   const SizedBox(height: 12),
@@ -1266,10 +1374,10 @@ class _StartupOnboardingState extends State<StartupOnboarding>
 
   (Color, String) _webVpnStatusPresentation(ColorScheme colors) {
     return switch (_webVpnServiceStatus.effectiveStateAt(DateTime.now())) {
-      WebVpnServiceState.available => (colors.primary, '当前WebVPN服务可用'),
-      WebVpnServiceState.degraded => (Colors.orange, '当前WebVPN服务可能不稳定'),
-      WebVpnServiceState.unavailable => (colors.error, '当前WebVPN服务不可用'),
-      WebVpnServiceState.unknown => (colors.outline, '暂时无法获取WebVPN服务状态'),
+      WebVpnServiceState.available => (colors.primary, '当前 WebVPN 服务可用'),
+      WebVpnServiceState.degraded => (Colors.orange, '当前 WebVPN 服务可能不稳定'),
+      WebVpnServiceState.unavailable => (colors.error, '当前 WebVPN 服务不可用'),
+      WebVpnServiceState.unknown => (colors.outline, '暂时无法获取 WebVPN 服务状态'),
     };
   }
 
@@ -1457,7 +1565,7 @@ class _StartupOnboardingState extends State<StartupOnboarding>
   Widget _terms(BuildContext context) => Center(
         child: Text.rich(
           TextSpan(
-            text: '继续即表示您已同意我们的',
+            text: '继续即表示你同意',
             children: [
               _link(context, '使用条款', 'https://shuyo.work/doc/terms.html'),
               const TextSpan(text: '和'),

@@ -52,13 +52,14 @@ class ClassroomAccessWindow {
     final prefix =
         detail == null || detail.trim().isEmpty ? '' : '${detail.trim()}。';
     if (!isExternalAccessOpen(now ?? DateTime.now())) {
-      final suggestion =
-          webVpnEnabled ? '请连接校园网或学校VPN后重试直连。' : '请连接校园网、学校VPN，或开启WebVPN后重试。';
-      return '$prefix当前处于空教室查询外网关闭时段（每日23:00至次日07:00）。'
+      final suggestion = webVpnEnabled
+          ? '请连接校园网或学校 VPN 后重试。'
+          : '请连接校园网、学校 VPN，或开启 WebVPN 后重试。';
+      return '$prefix每日 23:00–次日 07:00 空教室仅支持校内访问。'
           '$suggestion';
     }
-    final fallback = prefix.isEmpty ? '空教室系统暂时无法访问，请稍后重试。' : prefix;
-    return '$fallback外网开放时段为每日07:00至23:00。';
+    final fallback = prefix.isEmpty ? '空教室暂时无法访问，请稍后重试。' : prefix;
+    return '$fallback校外开放时段为每日 07:00–23:00。';
   }
 
   static String webVpnFailureMessage({
@@ -66,15 +67,16 @@ class ClassroomAccessWindow {
     bool serviceUnavailable = false,
     DateTime? now,
   }) {
-    final prefix = serviceUnavailable ? '当前WebVPN服务不可用。' : '通过WebVPN连接空教室失败。';
+    final prefix =
+        serviceUnavailable ? 'WebVPN 服务暂时不可用。' : '通过 WebVPN 访问空教室失败。';
     final reason = detail?.trim().replaceFirst(RegExp(r'[。.!！]+$'), '');
     final explanation = serviceUnavailable || reason == null || reason.isEmpty
         ? ''
         : '$reason。';
     if (isExternalAccessOpen(now ?? DateTime.now())) {
-      return '$prefix$explanation当前处于外网开放时段（每日07:00至23:00），可尝试直连。';
+      return '$prefix$explanation当前为校外开放时段（每日 07:00–23:00），可尝试直连。';
     }
-    return '$prefix$explanation当前处于外网关闭时段（每日23:00至次日07:00）。'
-        '连接校园网或学校VPN后，可尝试直连。';
+    return '$prefix$explanation每日 23:00–次日 07:00 仅支持校内访问，'
+        '连接校园网或学校 VPN 后可尝试直连。';
   }
 }

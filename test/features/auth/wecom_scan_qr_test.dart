@@ -81,13 +81,13 @@ void main() {
       'polling failure returns and shows an error SnackBar',
       (Completer<WeComScanResult> result) =>
           result.completeError(StateError('test poll error')),
-      '无法连接企业微信服务，请稍后再试',
+      '无法连接企业微信服务，请稍后重试',
     ),
     (
       'expiration returns with a notice',
       (Completer<WeComScanResult> result) =>
           result.complete(const WeComScanResult.expired()),
-      '二维码已过期或已取消，请重新尝试',
+      '二维码已过期或已取消，请重试',
     ),
   ]) {
     testWidgets(name, (tester) async {

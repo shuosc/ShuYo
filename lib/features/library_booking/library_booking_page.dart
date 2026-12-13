@@ -1,17 +1,23 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPicker;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoPageTransition, CupertinoPicker;
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/campus_service_route.dart';
 import '../../data/demo/demo_library_booking.dart';
 import '../../data/models/classroom.dart';
 import '../../data/services/academic_account_store.dart';
+import '../../data/services/campus_route_controller.dart';
 import '../../data/services/chaoxing_booking_adapter.dart';
 import '../../data/services/chaoxing_booking_client.dart';
 import '../../data/services/library_booking_cache.dart';
 import '../../data/services/there_booking_client.dart';
 import '../../data/services/unified_account_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
+import '../../shared/layout/adaptive_presentation.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../../shared/theme/custom_background.dart';
 import '../../shared/theme/shuyo_theme.dart';
@@ -147,6 +153,7 @@ class LibraryBookingPage extends StatefulWidget {
     this.thereClientFactory,
     this.chaoxingClient,
     this.useWebVpn = false,
+    this.routeController,
     this.onWebVpnSessionRequired,
     this.onChaoxingLoginRequired,
     this.onCampusLoginRequired,
@@ -167,6 +174,7 @@ class LibraryBookingPage extends StatefulWidget {
         thereClientFactory = null,
         chaoxingClient = null,
         useWebVpn = false,
+        routeController = null,
         onWebVpnSessionRequired = null,
         onChaoxingLoginRequired = null,
         onCampusLoginRequired = null,
@@ -180,6 +188,7 @@ class LibraryBookingPage extends StatefulWidget {
   final ThereBookingClient Function(BookingVenue)? thereClientFactory;
   final ChaoxingBookingClient? chaoxingClient;
   final bool useWebVpn;
+  final CampusRouteController? routeController;
   final Future<bool> Function()? onWebVpnSessionRequired;
   final Future<bool> Function()? onChaoxingLoginRequired;
   final Future<bool> Function()? onCampusLoginRequired;
@@ -204,9 +213,21 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
   bool get _isDemo => widget._demoSession != null;
 
   final Map<BookingVenue, ThereBookingClient> _thereClients = {};
+  final Map<CampusTransport, Map<BookingVenue, ThereBookingClient>>
+      _thereClientsByTransport = {
+    CampusTransport.direct: {},
+    CampusTransport.webVpn: {},
+  };
   final Map<BookingVenue, ChaoxingBookingAdapter> _chaoxingAdapters = {};
-  final Map<BookingVenue, Future<void>> _pendingVenueSelections = {};
+  final Map<Object, Future<void>> _pendingVenueSelections = {};
+  CampusTransport _thereTransport = CampusTransport.direct;
   ChaoxingBookingClient? _ownedChaoxingClient;
+
+  CampusRouteController get _routeController =>
+      widget.routeController ?? CampusRouteController.shared;
+
+  bool get _supportsDynamicThereRouting =>
+      !_isDemo && widget.thereClientFactory == null;
   Future<List<Map<String, dynamic>>>? _sharedChaoxingRoomLoad;
   bool _sharedChaoxingRoomLoadPending = false;
   DateTime? _sharedChaoxingRoomLoadAt;
@@ -251,35 +272,48 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
   LibraryBookingVenueData _clientForVenue(BookingVenue venue) =>
       widget._demoSession?.forVenue(venue) ?? _liveClientForVenue(venue);
 
-  ThereBookingClient _liveClientForVenue(BookingVenue venue) => venue.isChaoxing
-      ? _chaoxingAdapters.putIfAbsent(
-          venue,
-          () => ChaoxingBookingAdapter(
-            client: widget.chaoxingClient ??
-                (_ownedChaoxingClient ??= ChaoxingBookingClient()),
-            schoolClock: () => _schoolNow,
-            loadRooms: _loadSharedChaoxingRooms,
-          ),
-        )
-      : _thereClients.putIfAbsent(
-          venue,
-          () =>
-              widget.thereClientFactory?.call(venue) ??
-              ThereBookingClient(useWebVpn: widget.useWebVpn),
-        );
+  ThereBookingClient _liveClientForVenue(BookingVenue venue) {
+    if (venue.isChaoxing) {
+      return _chaoxingAdapters.putIfAbsent(
+        venue,
+        () => ChaoxingBookingAdapter(
+          client: widget.chaoxingClient ??
+              (_ownedChaoxingClient ??= ChaoxingBookingClient()),
+          schoolClock: () => _schoolNow,
+          loadRooms: _loadSharedChaoxingRooms,
+        ),
+      );
+    }
+    if (widget.thereClientFactory != null) {
+      return _thereClients.putIfAbsent(
+        venue,
+        () => widget.thereClientFactory!(venue),
+      );
+    }
+    return _thereClientsByTransport[_thereTransport]!.putIfAbsent(
+      venue,
+      () => ThereBookingClient(
+        useWebVpn: _thereTransport == CampusTransport.webVpn,
+      ),
+    );
+  }
+
+  Object _selectionKey(BookingVenue venue, ThereBookingClient client) =>
+      (venue, client);
 
   Future<void> _ensureVenueSelected(
       BookingVenue venue, LibraryBookingVenueData client) async {
     if (client is! ThereBookingClient) return;
-    final pending = _pendingVenueSelections[venue];
+    final key = _selectionKey(venue, client);
+    final pending = _pendingVenueSelections[key];
     if (pending != null) return pending;
     final selection = client.selectVenue(venue);
-    _pendingVenueSelections[venue] = selection;
+    _pendingVenueSelections[key] = selection;
     try {
       await selection;
     } finally {
-      if (identical(_pendingVenueSelections[venue], selection)) {
-        _pendingVenueSelections.remove(venue);
+      if (identical(_pendingVenueSelections[key], selection)) {
+        _pendingVenueSelections.remove(key);
       }
     }
   }
@@ -290,7 +324,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     _activeClientVenue = venue;
     if (client is! ThereBookingClient) return;
     if (refresh) {
-      final pending = _pendingVenueSelections[venue];
+      final key = _selectionKey(venue, client);
+      final pending = _pendingVenueSelections[key];
       if (pending != null) {
         try {
           await pending;
@@ -404,6 +439,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     super.initState();
     _campus = _BookingCampus.fromPreferredCampus(widget.initialCampus);
     _day = _clockDay;
+    if (_supportsDynamicThereRouting) {
+      _thereTransport = _routeController.preferredTransport(CampusService.there);
+    }
     unawaited(_refreshHomeData());
   }
 
@@ -412,6 +450,11 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     if (widget.thereClientFactory == null) {
       for (final client in _thereClients.values) {
         client.dispose();
+      }
+      for (final map in _thereClientsByTransport.values) {
+        for (final client in map.values) {
+          client.dispose();
+        }
       }
     }
     for (final adapter in _chaoxingAdapters.values) {
@@ -615,6 +658,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final seatStep = _step == _BookingStep.seat;
     final enteringStep = _step;
     final slideForward = _slideForward;
+    final useCupertinoTransition = defaultTargetPlatform == TargetPlatform.iOS;
     return PopScope(
       canPop: _step == _BookingStep.venue && !_busy,
       onPopInvokedWithResult: (didPop, _) {
@@ -622,11 +666,43 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       },
       child: ClipRect(
           child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 240),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeOutCubic,
+        duration: useCupertinoTransition
+            ? const Duration(milliseconds: 500)
+            : const Duration(milliseconds: 240),
+        reverseDuration: useCupertinoTransition
+            ? const Duration(milliseconds: 500)
+            : const Duration(milliseconds: 210),
+        switchInCurve:
+            useCupertinoTransition ? Curves.linear : Curves.easeOutCubic,
+        switchOutCurve:
+            useCupertinoTransition ? Curves.linear : Curves.easeOutCubic,
+        layoutBuilder: (currentChild, previousChildren) => Stack(
+          fit: StackFit.passthrough,
+          alignment: Alignment.center,
+          children: useCupertinoTransition && !slideForward
+              ? <Widget>[
+                  if (currentChild != null) currentChild,
+                  ...previousChildren,
+                ]
+              : <Widget>[
+                  ...previousChildren,
+                  if (currentChild != null) currentChild,
+                ],
+        ),
         transitionBuilder: (child, animation) {
           final incoming = child.key == ValueKey(enteringStep);
+          if (useCupertinoTransition) {
+            final isTopLayer = slideForward ? incoming : !incoming;
+            return CupertinoPageTransition(
+              primaryRouteAnimation:
+                  isTopLayer ? animation : kAlwaysCompleteAnimation,
+              secondaryRouteAnimation: isTopLayer
+                  ? kAlwaysDismissedAnimation
+                  : ReverseAnimation(animation),
+              linearTransition: false,
+              child: child,
+            );
+          }
           final begin = incoming
               ? Offset(slideForward ? 1 : -1, 0)
               : Offset(slideForward ? -1 : 1, 0);
@@ -645,26 +721,29 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
                   : IconButton(
                       tooltip: '返回上一步',
                       onPressed: _busy ? null : _goBack,
-                      icon: const Icon(Icons.arrow_back),
+                      icon: const BackButtonIcon(),
                     ),
               title: Text(_isDemo ? '$_pageTitle · 演示' : _pageTitle),
             ),
-            body: _loading
-                ? _loadingBody()
-                : _error != null
-                    ? EmptyState(
-                        icon: _error!.contains('校园网')
-                            ? Icons.wifi_off_outlined
-                            : Icons.event_busy_outlined,
-                        title: '加载失败',
-                        message: _error!,
-                        action: TextButton.icon(
-                          onPressed: _retry,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('重试'),
-                        ),
-                      )
-                    : _stepBody(),
+            body: ShuYoReadablePane(
+              maxWidth: ShuYoLayout.canvasMaxWidth,
+              child: _loading
+                  ? _loadingBody()
+                  : _error != null
+                      ? EmptyState(
+                          icon: _error!.contains('校园网')
+                              ? Icons.wifi_off_outlined
+                              : Icons.event_busy_outlined,
+                          title: '加载失败',
+                          message: _error!,
+                          action: TextButton.icon(
+                            onPressed: _retry,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('重试'),
+                          ),
+                        )
+                      : _stepBody(),
+            ),
             bottomNavigationBar: seatStep && !_loading && _error == null
                 ? _seatBottomBar()
                 : null,
@@ -724,7 +803,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
   Widget _pageList(List<Widget> children, {bool refreshable = false}) =>
       ListView(
         physics: refreshable ? const AlwaysScrollableScrollPhysics() : null,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        padding: EdgeInsets.fromLTRB(
+            16, 12, 16, 24 + MediaQuery.paddingOf(context).bottom),
         children: children,
       );
 
@@ -754,10 +834,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       );
 
   void _openInfo(String title, String asset) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ShuYoRouteSurface(
-        child: LibraryBookingInfoPage(title: title, asset: asset),
-      ),
+    Navigator.of(context).push(shuyoRoute<void>(
+      builder: (_) => LibraryBookingInfoPage(title: title, asset: asset),
     ));
   }
 
@@ -798,34 +876,89 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         onTap: _selectCampus,
       );
 
-  Widget _venuePage() => RefreshIndicator(
-        key: const ValueKey('booking-home-refresh'),
-        onRefresh: () async {
-          if (!_busy) await _refreshHomeData(force: true);
-        },
-        child: _pageList([
-          if (_isDemo)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Text('你可以试用座位预约。演示记录仅在本次演示期间保留。'),
-            ),
-          _homeRecentSection(),
-          const SizedBox(height: 18),
-          Row(children: [
-            Expanded(
-                child: Text('选择场馆',
-                    style: Theme.of(context).textTheme.titleLarge)),
-            _infoLink('使用规则', () => _openInfo('使用规则', libraryRulesAsset)),
-          ]),
+  Widget _responsiveCardGrid(
+    List<Widget> children, {
+    double minTileWidth = 280,
+    int maxColumns = 3,
+    double gap = 12,
+    Key? gridKey,
+  }) {
+    if (!usesExpandedLayout(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < children.length; index++) ...[
+            if (index > 0) const SizedBox(height: 10),
+            children[index],
+          ],
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = children.length <= 1
+            ? 1
+            : ((constraints.maxWidth + gap) / (minTileWidth + gap))
+                .floor()
+                .clamp(1, maxColumns);
+        if (columns <= 1) {
+          return Column(
+            key: gridKey,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var index = 0; index < children.length; index++) ...[
+                if (index > 0) SizedBox(height: gap),
+                children[index],
+              ],
+            ],
+          );
+        }
+        final tileWidth =
+            (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          key: gridKey,
+          spacing: gap,
+          runSpacing: gap,
+          crossAxisAlignment: WrapCrossAlignment.start,
+          children: [
+            for (final child in children)
+              SizedBox(width: tileWidth, child: child),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _venueListSection({double horizontalPadding = 0}) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            child: Row(children: [
+              Expanded(
+                  child: Text('选择场馆',
+                      style: Theme.of(context).textTheme.titleLarge)),
+              _infoLink('使用规则', () => _openInfo('使用规则', libraryRulesAsset)),
+            ]),
+          ),
           const SizedBox(height: 16),
-          _campusBar(),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            child: _campusBar(),
+          ),
           const SizedBox(height: 16),
           for (final (index, venue) in _campus.venues.indexed) ...[
             if (index > 0)
-              Divider(height: 1, color: context.shuyoColors.border),
+              Divider(
+                height: 1,
+                indent: horizontalPadding,
+                endIndent: horizontalPadding,
+                color: context.shuyoColors.border,
+              ),
             ListTile(
               key: ValueKey('home-venue-${venue.name}'),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              contentPadding:
+                  EdgeInsets.symmetric(horizontal: horizontalPadding + 4),
               title: Row(children: [
                 Flexible(
                   child: Text(LibraryBookingNames.venue(venue),
@@ -852,63 +985,151 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
                       ? Icons.keyboard_arrow_up
                       : Icons.keyboard_arrow_down),
               onTap: () => _toggleHomeVenue(venue),
-              // The old area step remains available in the page state, but the
-              // venue row now expands its areas directly on this screen.
-              // onTap: () { setState(() => _venue = venue); unawaited(_loadVenue()); },
             ),
             AnimatedSize(
               duration: const Duration(milliseconds: 220),
               alignment: Alignment.topCenter,
               curve: Curves.easeOutCubic,
               child: _expandedVenues.contains(venue)
-                  ? _homeVenueAreas(venue)
+                  ? _homeVenueAreas(venue, horizontalPadding: horizontalPadding)
                   : const SizedBox(width: double.infinity),
             ),
           ],
-        ], refreshable: true),
+        ],
       );
 
-  Widget _homeVenueAreas(BookingVenue venue) {
+  Widget _venuePage() => RefreshIndicator(
+        key: const ValueKey('booking-home-refresh'),
+        onRefresh: () async {
+          if (!_busy) await _refreshHomeData(force: true);
+        },
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final regular = usesExpandedLayout(context);
+            final bottomInset = MediaQuery.paddingOf(context).bottom;
+            Widget buildSingleColumn() => ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(0, 12, 0, 24 + bottomInset),
+                  children: [
+                    if (_isDemo)
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: Text('你可以试用座位预约。演示记录仅在本次演示期间保留。'),
+                      ),
+                    _homeRecentSection(horizontalPadding: 16),
+                    const SizedBox(height: 18),
+                    _venueListSection(horizontalPadding: 16),
+                  ],
+                );
+            if (!regular) {
+              return buildSingleColumn();
+            }
+
+            if (constraints.maxWidth >= 840) {
+              return SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(24, 12, 24, 24 + bottomInset),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_isDemo)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: Text('你可以试用座位预约。演示记录仅在本次演示期间保留。'),
+                      ),
+                    Row(
+                      key: const ValueKey('library-booking-ipad-home'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 6, child: _venueListSection()),
+                        const SizedBox(width: 32),
+                        Expanded(
+                          flex: 5,
+                          child: _homeRecentSection(includeTopPadding: false),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return ShuYoReadablePane(
+              maxWidth: ShuYoLayout.contentMaxWidth,
+              child: buildSingleColumn(),
+            );
+          },
+        ),
+      );
+
+  Widget _homeVenueAreas(BookingVenue venue, {double horizontalPadding = 0}) {
     final areas = _homeAreasByVenue[venue];
+    final insetLeft = horizontalPadding + 16;
+    final insetRight = horizontalPadding + 4;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 4, 12),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (_homeAreaErrors.containsKey(venue) && areas == null)
-          TextButton.icon(
-            onPressed: _loadingHomeAreas.contains(venue)
-                ? null
-                : () => unawaited(
-                    _loadHomeVenueAreas(venue, interactiveAuth: true)),
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('分区暂时无法加载，重试'),
+          Padding(
+            padding: EdgeInsets.fromLTRB(insetLeft, 0, insetRight, 0),
+            child: TextButton.icon(
+              onPressed: _loadingHomeAreas.contains(venue)
+                  ? null
+                  : () => unawaited(
+                      _loadHomeVenueAreas(venue, interactiveAuth: true)),
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('分区暂时无法加载，重试'),
+            ),
           )
         else if (areas != null && _selectableAreas(areas).isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('当前场馆没有可选分区'),
+          Padding(
+            padding: EdgeInsets.fromLTRB(insetLeft, 12, insetRight, 12),
+            child: const Text('当前场馆没有可选分区'),
           )
         else if (areas != null)
           for (final area in _selectableAreas(areas)) ...[
-            _areaCard(venue, area, areas, embedded: true),
-            Divider(height: 1, color: context.shuyoColors.border),
+            _areaCard(
+              venue,
+              area,
+              areas,
+              embedded: true,
+              embeddedHorizontalInset: horizontalPadding,
+            ),
+            Divider(
+              height: 1,
+              indent: insetLeft,
+              endIndent: insetRight,
+              color: context.shuyoColors.border,
+            ),
           ],
         if (venue == BookingVenue.studySpace) ...[
           const SizedBox(height: 12),
-          Wrap(spacing: 16, runSpacing: 8, children: [
-            _infoLink('座位分布', _showSeatsMap, icon: Icons.map_outlined),
-            _infoLink('常见问题', () => _openInfo('常见问题', libraryQaAsset)),
-          ]),
+          Padding(
+            padding: EdgeInsets.fromLTRB(insetLeft, 0, insetRight, 0),
+            child: Wrap(spacing: 16, runSpacing: 8, children: [
+              _infoLink('座位分布', _showSeatsMap, icon: Icons.map_outlined),
+              _infoLink('常见问题', () => _openInfo('常见问题', libraryQaAsset)),
+            ]),
+          ),
         ],
       ]),
     );
   }
 
-  Widget _homeRecentSection() {
+  Widget _homeRecentSection({
+    bool includeTopPadding = true,
+    double horizontalPadding = 0,
+  }) {
     final colors = context.shuyoColors;
     final booking = _homeActiveBookings().firstOrNull;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(0, 8, 16, 8),
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          includeTopPadding ? 8 : 0,
+          horizontalPadding + 16,
+          8,
+        ),
         child: Text('我的预约', style: Theme.of(context).textTheme.titleLarge),
       ),
       ConstrainedBox(
@@ -920,10 +1141,15 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
           children: [
             if (booking == null)
               Padding(
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  0,
+                  horizontalPadding,
+                  16,
+                ),
                 child: Text(
                     _bookingsLoading || (!_isDemo && !_homeCacheLoaded)
-                        ? '加载中'
+                        ? '加载中…'
                         : _bookingsIncomplete
                             ? '预约列表暂时无法完整加载，请检查是否连接校园网'
                             : '暂无待履约或进行中的预约',
@@ -931,7 +1157,10 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               ),
             if (!_bookingsLoading && booking != null && _bookingsIncomplete)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: EdgeInsets.symmetric(
+                  horizontal: horizontalPadding,
+                  vertical: 12,
+                ),
                 child: Text('部分预约状态暂时无法更新',
                     style: TextStyle(color: colors.textTertiary)),
               ),
@@ -942,18 +1171,21 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
           ],
         ),
       ),
-      Align(
-        alignment: Alignment.centerRight,
-        child: TextButton(
-          onPressed: _openBookings,
-          style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('查看历史预约'),
-              SizedBox(width: 2),
-              Icon(Icons.chevron_right, size: 18),
-            ],
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: _openBookings,
+            style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('查看历史预约'),
+                SizedBox(width: 2),
+                Icon(Icons.chevron_right, size: 18),
+              ],
+            ),
           ),
         ),
       ),
@@ -1065,20 +1297,20 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       if (!_homeAreasByVenue.containsKey(venue)) _loadingHomeAreas.add(venue);
       _homeAreaErrors.remove(venue);
     });
-    final client = _clientForVenue(venue);
     try {
       final request = () async {
         final profile = await _read(() async {
+          final currentClient = _clientForVenue(venue);
           if (interactiveAuth && !venue.isChaoxing) {
             await _selectBookingVenue(venue, refresh: true);
           } else {
-            await _ensureVenueSelected(venue, client);
+            await _ensureVenueSelected(venue, currentClient);
           }
-          return client.profile();
-        }, venue: venue, client: client, interactiveAuth: interactiveAuth);
-        await _checkAccount(profile, client: client);
-        return _read(() => client.areas(_clockDay),
-            venue: venue, client: client, interactiveAuth: interactiveAuth);
+          return currentClient.profile();
+        }, venue: venue, interactiveAuth: interactiveAuth);
+        await _checkAccount(profile, client: _clientForVenue(venue));
+        return _read(() => _clientForVenue(venue).areas(_clockDay),
+            venue: venue, interactiveAuth: interactiveAuth);
       }();
       final areas = await (interactiveAuth
           ? request
@@ -1151,12 +1383,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
 
   Widget _viewVenueSelectionPage() {
     final selected = _viewVenueSelection;
-    return _pageList([
-      Text('选择要查看的场馆', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 16),
-      _campusBar(),
-      const SizedBox(height: 16),
-      for (final venue in _campus.venues) ...[
+    final regular = usesExpandedLayout(context);
+    final venueTiles = [
+      for (final venue in _campus.venues)
         _surface(
           padding: EdgeInsets.zero,
           child: CheckboxListTile(
@@ -1173,13 +1402,31 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
             }),
           ),
         ),
-        const SizedBox(height: 10),
-      ],
-      const SizedBox(height: 8),
-      FilledButton(
-        onPressed: selected.isEmpty ? null : () => unawaited(_loadAllAreas()),
-        child: const Text('下一步'),
+    ];
+    final nextButton = FilledButton(
+      onPressed: selected.isEmpty ? null : () => unawaited(_loadAllAreas()),
+      child: const Text('下一步'),
+    );
+    return _pageList([
+      Text('选择要查看的场馆', style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 16),
+      _campusBar(),
+      const SizedBox(height: 16),
+      _responsiveCardGrid(
+        venueTiles,
+        minTileWidth: 280,
+        maxColumns: 3,
+        gap: 12,
+        gridKey: const ValueKey('library-booking-view-venues-grid'),
       ),
+      const SizedBox(height: 18),
+      if (regular)
+        Align(
+          alignment: Alignment.centerRight,
+          child: SizedBox(width: 220, child: nextButton),
+        )
+      else
+        nextButton,
     ]);
   }
 
@@ -1206,11 +1453,16 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               )),
       ]),
       const SizedBox(height: 16),
-      if (selectable.isEmpty) const Text('当前场馆没有可选分区'),
-      for (final area in selectable) ...[
-        _areaCard(_venue, area, _areas),
-        const SizedBox(height: 10),
-      ],
+      if (selectable.isEmpty)
+        const Text('当前场馆没有可选分区')
+      else
+        _responsiveCardGrid(
+          [for (final area in selectable) _areaCard(_venue, area, _areas)],
+          minTileWidth: 300,
+          maxColumns: 3,
+          gap: 12,
+          gridKey: const ValueKey('library-booking-area-grid'),
+        ),
     ]);
   }
 
@@ -1226,17 +1478,22 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               Text(LibraryBookingNames.venue(venue),
                   style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 10),
-              for (final area in _selectableAreas(areas)) ...[
-                _areaCard(venue, area, areas),
-                const SizedBox(height: 10),
-              ],
-              const SizedBox(height: 8),
+              _responsiveCardGrid(
+                [
+                  for (final area in _selectableAreas(areas))
+                    _areaCard(venue, area, areas),
+                ],
+                minTileWidth: 300,
+                maxColumns: 3,
+                gap: 12,
+              ),
+              const SizedBox(height: 18),
             ],
         if (_loadingAllAreas) ...[
           const SizedBox(height: 10),
           const Center(child: CircularProgressIndicator()),
           const SizedBox(height: 12),
-          const Center(child: Text('正在加载其他场馆的分区')),
+          const Center(child: Text('正在加载其他场馆的分区…')),
         ],
         if (_allAreasError != null) ...[
           Text(_allAreasError!),
@@ -1265,7 +1522,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
 
   Widget _areaCard(BookingVenue venue, Map<String, dynamic> area,
       List<Map<String, dynamic>> areas,
-      {bool embedded = false}) {
+      {bool embedded = false, double embeddedHorizontalInset = 0}) {
     final content = InkWell(
       onTap: _step == _BookingStep.allAreas && _loadingAllAreas
           ? null
@@ -1294,7 +1551,12 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
             },
       child: Padding(
         padding: embedded
-            ? const EdgeInsets.fromLTRB(4, 12, 8, 14)
+            ? EdgeInsets.fromLTRB(
+                embeddedHorizontalInset + 20,
+                12,
+                embeddedHorizontalInset + 12,
+                14,
+              )
             : const EdgeInsets.all(18),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -1477,7 +1739,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         '${date.month.toString().padLeft(2, '0')}-'
         '${date.day.toString().padLeft(2, '0')}';
     const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-    return _pageList([
+    final dateAndTimeChildren = <Widget>[
       Text('已选场馆', style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 8),
       Text(_selectedAreaPath, style: Theme.of(context).textTheme.bodyMedium),
@@ -1634,129 +1896,186 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
                   : '今天已无可预约时段'
               : '当前没有可选时段'),
         ],
-        const SizedBox(height: 22),
-        Text(_viewOnly ? '查看座位' : '选择座位',
-            style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 24,
-          child: hasInterval &&
-                  !_loadingAreaRules &&
-                  !_timeRangeDragging &&
-                  !_previewLoading &&
-                  _previewAvailable != null &&
-                  _previewKey == _currentPreviewKey
-              ? _seatStats(_previewAvailable!, _previewRooms.length)
-              : null,
-        ),
-        if (_previewError != null && !_timeRangeDragging) ...[
-          Text(_previewError!, style: TextStyle(color: colors.danger)),
-          TextButton.icon(
-            onPressed:
-                _previewLoading ? null : () => unawaited(_previewSeats()),
-            icon: const Icon(Icons.refresh),
-            label: const Text('重试查询座位'),
-          ),
-        ],
-        if (_areaRulesError != null) ...[
-          const SizedBox(height: 8),
-          TextButton.icon(
-            onPressed: () => unawaited(_loadAreaRules()),
-            icon: const Icon(Icons.refresh),
-            label: const Text('重试加载时段'),
-          ),
-        ],
-        const SizedBox(height: 14),
-        if (_viewOnly)
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: hasInterval &&
-                      !_loadingAreaRules &&
-                      _areaRulesError == null &&
-                      !_timeRangeDragging &&
-                      !_previewLoading
-                  ? _openSeatPage
-                  : null,
-              child: const Text('查看座位'),
-            ),
-          )
-        else ...[
-          Container(
-            padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              border: Border.all(color: colors.border),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('座位号',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: colors.textTertiary)),
-                    Text(
-                      selectedPreviewRoomName ?? '——',
-                      key: const ValueKey('selected-seat-label'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontSize: 24,
-                            color: selectedPreviewRoomName == null
-                                ? colors.textMuted
-                                : null,
-                            fontWeight: FontWeight.w500,
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-              Tooltip(
-                message: '手动选座',
-                child: OutlinedButton.icon(
-                  key: const ValueKey('manual-seat-button'),
-                  onPressed: _canSelectSeat ? _openSeatPage : null,
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  icon: const Icon(Icons.grid_view_outlined),
-                  label: const Text('自选'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Tooltip(
-                message: '随机选座',
-                child: OutlinedButton.icon(
-                  key: const ValueKey('random-seat-button'),
-                  onPressed: _canSelectSeat ? _selectRandomSeat : null,
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  icon: const Icon(Icons.casino_outlined),
-                  label: const Text('随机'),
-                ),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed:
-                  _canSelectSeat && _selectedPreviewRoom != null && !_busy
-                      ? _createBooking
-                      : null,
-              child: const Text('创建预约'),
-            ),
-          ),
-        ],
       ],
-    ]);
+    ];
+
+    final showSeatPanel = !(_loadingAreaRules && _areaData == null) &&
+        !(_areaRulesError != null && _areaData == null) &&
+        _days.isNotEmpty;
+    final seatSummaryChildren = <Widget>[
+      Text(_viewOnly ? '查看座位' : '选择座位',
+          style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
+      SizedBox(
+        height: 24,
+        child: hasInterval &&
+                !_loadingAreaRules &&
+                !_timeRangeDragging &&
+                !_previewLoading &&
+                _previewAvailable != null &&
+                _previewKey == _currentPreviewKey
+            ? _seatStats(_previewAvailable!, _previewRooms.length)
+            : null,
+      ),
+      if (_previewError != null && !_timeRangeDragging) ...[
+        Text(_previewError!, style: TextStyle(color: colors.danger)),
+        TextButton.icon(
+          onPressed: _previewLoading ? null : () => unawaited(_previewSeats()),
+          icon: const Icon(Icons.refresh),
+          label: const Text('重试查询座位'),
+        ),
+      ],
+      if (_areaRulesError != null) ...[
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: () => unawaited(_loadAreaRules()),
+          icon: const Icon(Icons.refresh),
+          label: const Text('重试加载时段'),
+        ),
+      ],
+      const SizedBox(height: 14),
+      if (_viewOnly)
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: hasInterval &&
+                    !_loadingAreaRules &&
+                    _areaRulesError == null &&
+                    !_timeRangeDragging &&
+                    !_previewLoading
+                ? _openSeatPage
+                : null,
+            child: const Text('查看座位'),
+          ),
+        )
+      else ...[
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border.all(color: colors.border),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(children: [
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('座位号',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: colors.textTertiary)),
+                  Text(
+                    selectedPreviewRoomName ?? '——',
+                    key: const ValueKey('selected-seat-label'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontSize: 24,
+                          color: selectedPreviewRoomName == null
+                              ? colors.textMuted
+                              : null,
+                          fontWeight: FontWeight.w500,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+            Tooltip(
+              message: '手动选座',
+              child: OutlinedButton.icon(
+                key: const ValueKey('manual-seat-button'),
+                onPressed: _canSelectSeat ? _openSeatPage : null,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                icon: const Icon(Icons.grid_view_outlined),
+                label: const Text('自选'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Tooltip(
+              message: '随机选座',
+              child: OutlinedButton.icon(
+                key: const ValueKey('random-seat-button'),
+                onPressed: _canSelectSeat ? _selectRandomSeat : null,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                icon: const Icon(Icons.casino_outlined),
+                label: const Text('随机'),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: _canSelectSeat && _selectedPreviewRoom != null && !_busy
+                ? _createBooking
+                : null,
+            child: const Text('创建预约'),
+          ),
+        ),
+      ],
+    ];
+
+    if (!usesExpandedLayout(context)) {
+      return _pageList([
+        ...dateAndTimeChildren,
+        if (showSeatPanel) ...[
+          const SizedBox(height: 22),
+          ...seatSummaryChildren,
+        ],
+      ]);
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bottomInset = MediaQuery.paddingOf(context).bottom;
+        if (constraints.maxWidth >= 840) {
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(24, 12, 24, 24 + bottomInset),
+            child: Row(
+              key: const ValueKey('library-booking-ipad-time'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 6,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: dateAndTimeChildren,
+                  ),
+                ),
+                const SizedBox(width: 32),
+                Expanded(
+                  flex: 5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showSeatPanel) ...seatSummaryChildren,
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        return ShuYoReadablePane(
+          maxWidth: ShuYoLayout.contentMaxWidth,
+          child: _pageList([
+            ...dateAndTimeChildren,
+            if (showSeatPanel) ...[
+              const SizedBox(height: 22),
+              ...seatSummaryChildren,
+            ],
+          ]),
+        );
+      },
+    );
   }
 
   Widget _timePair(String label, String value, List<String> choices,
@@ -1848,14 +2167,15 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         FixedExtentScrollController(initialItem: hours.indexOf(selectedHour));
     final minuteController = FixedExtentScrollController(
         initialItem: initialMinutes.indexOf(selectedMinute));
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showShuYoAdaptiveSheet<String>(
       context: context,
-      isScrollControlled: true,
+      maxWidth: 460,
       showDragHandle: true,
       backgroundColor: context.shuyoColors.surface,
-      elevation: 0,
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, updateSheet) {
+          final isForm = ShuYoSheetPresentation.isFormSheetOf(sheetContext) ||
+              usesExpandedLayout(sheetContext);
           final minutes = eligible
               .where((value) => value.startsWith('$selectedHour:'))
               .map((value) => value.substring(3, 5))
@@ -1863,8 +2183,11 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               .toList();
           return SafeArea(
             top: false,
+            bottom: !isForm,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+              padding: isForm
+                  ? const EdgeInsets.all(24)
+                  : const EdgeInsets.fromLTRB(20, 6, 20, 24),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text(start ? '选择开始时间' : '选择结束时间',
                     style: Theme.of(sheetContext).textTheme.titleLarge),
@@ -2293,67 +2616,129 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
   Widget _seatPage() {
     if (_loadingSeats) return _loadingBody();
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
     final available = _rooms.where(_isBookable).length;
     final visible = _rooms.where((room) {
       final name = ThereBookingClient.string(room['name']) ?? '';
       return (!_onlyAvailable || _isBookable(room)) &&
           name.toLowerCase().contains(_seatFilter.toLowerCase());
     }).toList();
+    final searchField = TextField(
+      decoration: const InputDecoration(
+          hintText: '搜索座位号', prefixIcon: Icon(Icons.search)),
+      onChanged: (value) => setState(() => _seatFilter = value.trim()),
+    );
     return CustomScrollView(slivers: [
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        padding: regular
+            ? const EdgeInsets.fromLTRB(24, 12, 24, 12)
+            : const EdgeInsets.fromLTRB(16, 12, 16, 0),
         sliver: SliverToBoxAdapter(
-            child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Expanded(
-                  child: Text(_selectedAreaPath,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyMedium
-                          ?.copyWith(fontWeight: FontWeight.w600))),
-              if (_venue == BookingVenue.studySpace)
-                _infoLink('座位分布', _showSeatsMap, icon: Icons.map_outlined),
-            ]),
-            const SizedBox(height: 4),
-            Text('${_monthDay(_day)}  $_start–$_end',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: colors.textTertiary)),
-            const SizedBox(height: 6),
-            _seatStats(available, _rooms.length),
-            const SizedBox(height: 14),
-            TextField(
-              decoration: const InputDecoration(
-                  hintText: '搜索座位号', prefixIcon: Icon(Icons.search)),
-              onChanged: (value) => setState(() => _seatFilter = value.trim()),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('仅看可选座位'),
-              value: _onlyAvailable,
-              onChanged: (value) => setState(() => _onlyAvailable = value),
-            ),
-            if (_rooms.isEmpty) const Text('所选时段没有返回座位，请更换时间'),
-            if (_rooms.isNotEmpty && visible.isEmpty) const Text('没有符合条件的座位'),
-          ],
-        )),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Expanded(
+                    child: Text(_selectedAreaPath,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(fontWeight: FontWeight.w600))),
+                if (_venue == BookingVenue.studySpace)
+                  _infoLink('座位分布', _showSeatsMap, icon: Icons.map_outlined),
+              ]),
+              const SizedBox(height: 4),
+              Text('${_monthDay(_day)}  $_start–$_end',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.copyWith(color: colors.textTertiary)),
+              const SizedBox(height: 6),
+              _seatStats(available, _rooms.length),
+              const SizedBox(height: 14),
+              if (regular) ...[
+                Row(
+                  children: [
+                    Expanded(child: searchField),
+                    const SizedBox(width: 16),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('仅看可选座位',
+                            style: Theme.of(context).textTheme.bodyMedium),
+                        const SizedBox(width: 8),
+                        Switch(
+                          value: _onlyAvailable,
+                          onChanged: (value) =>
+                              setState(() => _onlyAvailable = value),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                if (_rooms.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('所选时段暂无可用座位，请更换时间'),
+                ],
+                if (_rooms.isNotEmpty && visible.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('没有符合条件的座位'),
+                ],
+              ] else
+                searchField,
+            ],
+          ),
+        ),
       ),
+      if (!regular) ...[
+        SliverToBoxAdapter(
+          child: SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            title: const Text('仅看可选座位'),
+            value: _onlyAvailable,
+            onChanged: (value) => setState(() => _onlyAvailable = value),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_rooms.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('所选时段暂无可用座位，请更换时间'),
+                ],
+                if (_rooms.isNotEmpty && visible.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('没有符合条件的座位'),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        padding: EdgeInsets.fromLTRB(regular ? 24 : 16, 0, regular ? 24 : 16,
+            24 + MediaQuery.paddingOf(context).bottom),
         sliver: SliverLayoutBuilder(builder: (context, constraints) {
-          final width = constraints.crossAxisExtent - 32;
-          final columns = width >= 480 ? 6 : 5;
+          final width = constraints.crossAxisExtent - (regular ? 48 : 32);
+          final columns = width >= 900
+              ? 10
+              : width >= 680
+                  ? 8
+                  : width >= 480
+                      ? 6
+                      : 5;
           return SliverGrid.builder(
+            key: const ValueKey('library-booking-seat-grid'),
             itemCount: visible.length,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
-              crossAxisSpacing: 7,
-              mainAxisSpacing: 7,
+              crossAxisSpacing: regular ? 9 : 7,
+              mainAxisSpacing: regular ? 9 : 7,
               childAspectRatio: 1,
             ),
             itemBuilder: (context, index) {
@@ -2367,39 +2752,41 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               final selected = id != null && id == _seatSelectionDraftId;
               return Tooltip(
                 message: '$name${enabled ? '，可选' : '，不可选'}',
-                child: InkWell(
-                  onTap: !_viewOnly && enabled && !_busy && id != null
-                      ? () => setState(
-                          () => _seatSelectionDraftId = selected ? null : id)
-                      : null,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? colors.accent
-                          : enabled
-                              ? colors.surface
-                              : colors.disabledFill,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                          color: selected ? colors.accent : colors.border),
+                child: Material(
+                  color: selected
+                      ? colors.accent
+                      : enabled
+                          ? colors.surface
+                          : colors.disabledFill,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: selected ? colors.accent : colors.border,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(name,
-                            style: TextStyle(
-                              color: isPlaceholder
-                                  ? colors.textMuted
-                                  : selected
-                                      ? colors.onAccent
-                                      : enabled
-                                          ? colors.textPrimary
-                                          : colors.textMuted,
-                              fontWeight: FontWeight.w500,
-                            )),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: !_viewOnly && enabled && !_busy && id != null
+                        ? () => setState(
+                            () => _seatSelectionDraftId = selected ? null : id)
+                        : null,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(3),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(name,
+                              style: TextStyle(
+                                color: isPlaceholder
+                                    ? colors.textMuted
+                                    : selected
+                                        ? colors.onAccent
+                                        : enabled
+                                            ? colors.textPrimary
+                                            : colors.textMuted,
+                                fontWeight: FontWeight.w500,
+                              )),
+                        ),
                       ),
                     ),
                   ),
@@ -2416,20 +2803,29 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final room =
         _rooms.where((item) => item['id'] == _seatSelectionDraftId).firstOrNull;
     final colors = context.shuyoColors;
+    final regular = usesExpandedLayout(context);
     final selectedRoomName = ThereBookingClient.string(room?['name']);
     return Container(
-        decoration: BoxDecoration(
-          color: colors.surface,
-          border: Border(top: BorderSide(color: colors.border)),
-          boxShadow: [
-            BoxShadow(
-                color: Colors.black.withValues(alpha: 0.08), blurRadius: 16)
-          ],
-        ),
-        child: SafeArea(
-          top: false,
+      key: const ValueKey('library-booking-seat-bottom-bar'),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(top: BorderSide(color: colors.border)),
+        boxShadow: regular
+            ? null
+            : [
+                BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 16),
+              ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: ShuYoReadablePane(
+          maxWidth: ShuYoLayout.canvasMaxWidth,
+          shrinkWrapHeight: true,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            padding: EdgeInsets.fromLTRB(
+                regular ? 24 : 16, 12, regular ? 24 : 16, 12),
             child: Row(children: [
               Expanded(
                   child: Column(
@@ -2481,7 +2877,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
                 ),
             ]),
           ),
-        ));
+        ),
+      ),
+    );
   }
 
   Widget _bookingsPage() {
@@ -2497,60 +2895,64 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         if (ThereBookingClient.string(item['id']) case final String id)
           '$_bookingAnimationEpoch:$id': index,
     };
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-        child: _selectionTabBar(
-          labels: filters,
-          selectedIndex: filters.indexOf(_bookingFilter),
-          onTap: (index) {
-            if (_bookingFilter == filters[index]) return;
-            setState(() {
-              _bookingFilter = filters[index];
-              _bookingAnimationEpoch++;
-            });
-          },
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return ShuYoReadablePane(
+      maxWidth: ShuYoLayout.contentMaxWidth,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: _selectionTabBar(
+            labels: filters,
+            selectedIndex: filters.indexOf(_bookingFilter),
+            onTap: (index) {
+              if (_bookingFilter == filters[index]) return;
+              setState(() {
+                _bookingFilter = filters[index];
+                _bookingAnimationEpoch++;
+              });
+            },
+          ),
         ),
-      ),
-      Expanded(
-        child: RefreshIndicator(
-          key: const ValueKey('booking-history-refresh'),
-          onRefresh: () async {
-            if (!_busy) await _loadBookings(force: true);
-          },
-          child: visible.isEmpty
-              ? ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                  children: [
-                    if (!_bookingsLoading)
-                      Text(history.isEmpty
-                          ? (_bookingsIncomplete ? '暂无可显示的预约记录' : '暂无预约记录')
-                          : '没有符合条件的预约'),
-                  ],
-                )
-              : ListView.separated(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
-                  itemCount: visible.length,
-                  findItemIndexCallback: (key) => key is ValueKey<String>
-                      ? visibleIndices[key.value]
-                      : null,
-                  itemBuilder: (context, index) {
-                    final item = visible[index];
-                    final id = ThereBookingClient.string(item['id']);
-                    return _bookingTile(item, index,
-                        key: ValueKey<String>('$_bookingAnimationEpoch:$id'));
-                  },
-                  separatorBuilder: (context, index) =>
-                      CustomBackgroundScope.maybeOf(context) != null
-                          ? const SizedBox.shrink()
-                          : Divider(
-                              height: 1, color: context.shuyoColors.border),
-                ),
+        Expanded(
+          child: RefreshIndicator(
+            key: const ValueKey('booking-history-refresh'),
+            onRefresh: () async {
+              if (!_busy) await _loadBookings(force: true);
+            },
+            child: visible.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 24 + bottomInset),
+                    children: [
+                      if (!_bookingsLoading)
+                        Text(history.isEmpty
+                            ? (_bookingsIncomplete ? '暂无可显示的预约记录' : '暂无预约记录')
+                            : '没有符合条件的预约'),
+                    ],
+                  )
+                : ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(0, 8, 0, 24 + bottomInset),
+                    itemCount: visible.length,
+                    findItemIndexCallback: (key) => key is ValueKey<String>
+                        ? visibleIndices[key.value]
+                        : null,
+                    itemBuilder: (context, index) {
+                      final item = visible[index];
+                      final id = ThereBookingClient.string(item['id']);
+                      return _bookingTile(item, index,
+                          key: ValueKey<String>('$_bookingAnimationEpoch:$id'));
+                    },
+                    separatorBuilder: (context, index) =>
+                        CustomBackgroundScope.maybeOf(context) != null
+                            ? const SizedBox.shrink()
+                            : Divider(
+                                height: 1, color: context.shuyoColors.border),
+                  ),
+          ),
         ),
-      ),
-    ]);
+      ]),
+    );
   }
 
   void _retry() {
@@ -2596,7 +2998,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       _slideForward = true;
       _step = _BookingStep.area;
       _loading = true;
-      _loadingLabel = '正在连接至${LibraryBookingNames.venue(_venue)}';
+      _loadingLabel = '正在连接至${LibraryBookingNames.venue(_venue)}…';
       _error = null;
       _selectedArea = null;
       _selectedRoomId = null;
@@ -2648,7 +3050,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       _viewOnly = true;
       _loading = true;
       _loadingAllAreas = true;
-      _loadingLabel = '正在连接至座位预约系统';
+      _loadingLabel = '正在连接至座位预约系统…';
       _allAreasError = null;
       _allAreasByVenue.clear();
       _error = null;
@@ -2659,7 +3061,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         in BookingVenue.values.where(_viewVenueSelection.contains)) {
       if (!mounted || generation != _generation) return;
       setState(
-          () => _loadingLabel = '正在连接至${LibraryBookingNames.venue(venue)}');
+          () => _loadingLabel = '正在连接至${LibraryBookingNames.venue(venue)}…');
       try {
         await _read(() async {
           await _selectBookingVenue(venue);
@@ -2700,7 +3102,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     if (id == null) return;
     setState(() {
       _loading = true;
-      _loadingLabel = '正在加载可预约日期';
+      _loadingLabel = '正在加载可预约日期…';
       _error = null;
       _loadingAreaRules = false;
       _areaRulesError = null;
@@ -2717,7 +3119,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       }, venue: venue, client: client);
       if (!mounted || generation != _generation) return;
       final days = _bookingDays(overview);
-      setState(() => _loadingLabel = '正在准备可预约时段和座位数');
+      setState(() => _loadingLabel = '正在准备可预约时段和座位数…');
       Future<({String day, _PrefetchedBookingDay? data, String? error})>
           loadDay(String day) async {
         try {
@@ -2755,8 +3157,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
 
   Future<_PrefetchedBookingDay> _prefetchBookingDay(String day, String id,
       BookingVenue venue, LibraryBookingVenueData client) async {
-    final data = await _read(() => client.area(id, day, day),
-        venue: venue, client: client);
+    final data = await _read(() => _clientForVenue(venue).area(id, day, day),
+        venue: venue);
     final rules = ThereBookingClient.object(data['bookingTimes']) ?? const {};
     final choices = _timeChoices(rules);
     final explicitMin = rules['minDuration'];
@@ -2771,10 +3173,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         _earliestAllowedStartFor(day), minMinutes)) {
       try {
         final preview = await _read(
-            () => client.area(
+            () => _clientForVenue(venue).area(
                 id, '$day ${defaults.start}', '$day ${defaults.end}'),
-            venue: venue,
-            client: client);
+            venue: venue);
         rooms = ThereBookingClient.objects(preview['rooms']);
         available = rooms.where(_isBookable).length;
       } on Object catch (error) {
@@ -2837,7 +3238,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final client = _clientForVenue(venue);
     setState(() {
       _loadingSeats = true;
-      _loadingLabel = '正在加载分区座位情况';
+      _loadingLabel = '正在加载分区座位情况…';
       _seatSelectionDraftId = _selectedRoomId;
     });
     try {
@@ -2919,15 +3320,18 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
 
   Future<bool> _fetchVenueBookings(BookingVenue venue,
       {required bool interactiveAuth, required bool prefetchDetails}) async {
-    final client = _clientForVenue(venue);
     _bookingsUpdatedAt.remove(venue);
     try {
       await _read(() async {
-        await _ensureVenueSelected(venue, client);
-        await _checkAccount(await client.profile(), client: client);
-      }, venue: venue, client: client, interactiveAuth: interactiveAuth);
-      final recent = await _read(client.recent,
-          venue: venue, client: client, interactiveAuth: interactiveAuth);
+        final currentClient = _clientForVenue(venue);
+        await _ensureVenueSelected(venue, currentClient);
+        await _checkAccount(
+          await currentClient.profile(),
+          client: currentClient,
+        );
+      }, venue: venue, interactiveAuth: interactiveAuth);
+      final recent = await _read(() => _clientForVenue(venue).recent(),
+          venue: venue, interactiveAuth: interactiveAuth);
       if (!mounted) return false;
       final confirmed = <Map<String, dynamic>>[];
       var writeStatusPending = false;
@@ -2969,8 +3373,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
           }
           Map<String, dynamic>? detail;
           try {
-            detail = await _read(() => client.detail(id),
-                venue: venue, client: client, interactiveAuth: interactiveAuth);
+            detail = await _read(() => _clientForVenue(venue).detail(id),
+                venue: venue, interactiveAuth: interactiveAuth);
           } on Object {
             if (ThereBookingClient.strings(item['abilities'])
                 .contains('cancel')) {
@@ -3095,12 +3499,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         : widget.onCampusLoginRequired;
     if (login != null) return login();
     final result = await Navigator.of(context).push<NativeLoginResult>(
-      MaterialPageRoute(
-        builder: (_) => ShuYoRouteSurface(
-          child: chaoxing
-              ? const NativeLoginPage()
-              : const NativeLoginPage.there(),
-        ),
+      shuyoRoute(
+        builder: (_) =>
+            chaoxing ? const NativeLoginPage() : const NativeLoginPage.there(),
       ),
     );
     return result == NativeLoginResult.authenticated;
@@ -3136,31 +3537,118 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     BookingVenue? venue,
     LibraryBookingVenueData? client,
     bool interactiveAuth = true,
+    bool allowTransportFallback = true,
   }) async {
     if (_isDemo) return operation();
     final activeVenue = venue ?? _activeClientVenue;
-    final activeClient = client as ThereBookingClient? ??
-        _liveClientForVenue(_activeClientVenue);
+    final canFallback = allowTransportFallback &&
+        _supportsDynamicThereRouting &&
+        !activeVenue.isChaoxing &&
+        client == null;
+    if (!canFallback) {
+      return _readOnCurrentTransport(
+        operation,
+        validateAfterRecovery: validateAfterRecovery,
+        venue: activeVenue,
+        client: client,
+        interactiveAuth: interactiveAuth,
+      );
+    }
+
+    final startingTransport =
+        _routeController.preferredTransport(CampusService.there);
+    _thereTransport = startingTransport;
+    try {
+      final result = await _readOnCurrentTransport(
+        operation,
+        validateAfterRecovery: validateAfterRecovery,
+        venue: activeVenue,
+        interactiveAuth: interactiveAuth,
+      );
+      if (startingTransport == CampusTransport.direct) {
+        _routeController.markDirectReachable(CampusService.there);
+      }
+      return result;
+    } on ThereBookingException catch (error) {
+      final isTransportFailure = error.kind == ThereFailureKind.unreachable ||
+          (error.kind == ThereFailureKind.webVpnLoginRequired &&
+              _routeController.isWebVpnServiceUnavailable());
+      if (!isTransportFailure) rethrow;
+
+      if (startingTransport == CampusTransport.direct) {
+        final canTryWebVpn = _routeController.webVpnFallbackEnabled &&
+            !_routeController.isDirectPreferred(CampusService.there) &&
+            !_routeController.isWebVpnServiceUnavailable();
+        if (!canTryWebVpn) rethrow;
+        _routeController.markDirectUnreachable(CampusService.there);
+        _thereTransport = CampusTransport.webVpn;
+        return _readOnCurrentTransport(
+          operation,
+          validateAfterRecovery: validateAfterRecovery,
+          venue: activeVenue,
+          interactiveAuth: interactiveAuth,
+          ensureVenueBeforeRead: true,
+        );
+      }
+
+      // WebVPN failed — probe direct once in case the user returned to campus.
+      _routeController.markDirectReachable(CampusService.there);
+      _thereTransport = CampusTransport.direct;
+      try {
+        return await _readOnCurrentTransport(
+          operation,
+          validateAfterRecovery: validateAfterRecovery,
+          venue: activeVenue,
+          interactiveAuth: interactiveAuth,
+          ensureVenueBeforeRead: true,
+        );
+      } on Object {
+        _routeController.markDirectUnreachable(CampusService.there);
+        _thereTransport = CampusTransport.webVpn;
+        Error.throwWithStackTrace(error, StackTrace.current);
+      }
+    }
+  }
+
+  Future<T> _readOnCurrentTransport<T>(
+    Future<T> Function() operation, {
+    Future<void> Function(T)? validateAfterRecovery,
+    required BookingVenue venue,
+    LibraryBookingVenueData? client,
+    bool interactiveAuth = true,
+    bool ensureVenueBeforeRead = false,
+  }) async {
+    final activeClient =
+        client as ThereBookingClient? ?? _liveClientForVenue(venue);
     final revision = _authenticationRevision;
     try {
+      if (ensureVenueBeforeRead && !activeClient.hasBusinessSession) {
+        await _ensureVenueSelected(venue, activeClient);
+      }
       return await operation();
     } on ThereBookingException catch (error) {
       if (revision != _authenticationRevision) rethrow;
       if (error.kind == ThereFailureKind.webVpnLoginRequired &&
-          widget.useWebVpn) {
+          (activeClient.useWebVpn || widget.useWebVpn)) {
+        if (_routeController.isWebVpnServiceUnavailable()) {
+          throw const ThereBookingException(
+            ThereFailureKind.unreachable,
+            'WebVPN 服务暂时不可用，请连接校园网或学校 VPN 后重试',
+          );
+        }
         final restored = await _restoreWebVpn(interactiveAuth);
         if (!restored) rethrow;
         activeClient.resetSession();
         return _reportExpiredSession(() => _readAfterRecovery(
             operation, validateAfterRecovery,
-            venue: activeVenue,
+            venue: venue,
             client: activeClient,
-            selectGlobalVenue: client == null));
+            selectGlobalVenue: client == null && venue == _activeClientVenue));
       }
       if (error.kind != ThereFailureKind.loginRequired) rethrow;
     }
     final authenticated = await _authenticate(
-      venue: activeVenue,
+      venue: venue,
       client: activeClient,
       interactive: interactiveAuth,
       expectedRevision: revision,
@@ -3173,9 +3661,9 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     }
     return _reportExpiredSession(() => _readAfterRecovery(
         operation, validateAfterRecovery,
-        venue: activeVenue,
+        venue: venue,
         client: activeClient,
-        selectGlobalVenue: client == null));
+        selectGlobalVenue: client == null && venue == _activeClientVenue));
   }
 
   Future<T> _readAfterRecovery<T>(
@@ -3230,7 +3718,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
             title: Text(_isDemo ? '确认演示预约' : '确认预约'),
             content: Text('$_selectedAreaPath\n'
                 '${ThereBookingClient.string(room?['name']) ?? '座位'}\n'
-                '$_day  $_start—$_end'),
+                '$_day $_start–$_end'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -3324,7 +3812,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
         }
       }
       if (createdBooking == null && mounted) {
-        _showMessage('预约已创建，列表尚未同步，请稍后查看我的预约');
+        _showMessage('预约已创建，列表尚未同步，请稍后查看「我的预约」');
       }
     } on Object {
       if (mounted) _showMessage('预约已创建，但最新记录暂时无法加载，请稍后刷新');
@@ -3394,128 +3882,163 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
             '',
       );
       if (!mounted) return;
-      await showModalBottomSheet<void>(
+      await showShuYoAdaptiveSheet<void>(
         context: context,
-        isScrollControlled: true,
+        maxWidth: 520,
         backgroundColor: context.shuyoColors.surface,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         clipBehavior: Clip.antiAlias,
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width),
-        builder: (sheetContext) => SafeArea(
-          top: false,
-          child: Container(
-            width: double.infinity,
-            constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85),
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(22, 10, 22, 28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                        child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                          color: sheetContext.shuyoColors.borderStrong,
-                          borderRadius: BorderRadius.circular(4)),
-                    )),
-                    const SizedBox(height: 20),
-                    Text(
-                        ThereBookingClient.string(detail['roomName']) ?? '预约详情',
-                        style: Theme.of(sheetContext).textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    Row(children: [
-                      Container(
-                          width: 8,
-                          height: 8,
+        compactConstraints:
+            BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width),
+        builder: (sheetContext) {
+          final isForm = ShuYoSheetPresentation.isFormSheetOf(sheetContext) ||
+              usesExpandedLayout(sheetContext);
+          return SafeArea(
+            top: false,
+            bottom: !isForm,
+            child: Container(
+              width: double.infinity,
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85),
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: isForm
+                      ? const EdgeInsets.all(24)
+                      : const EdgeInsets.fromLTRB(22, 10, 22, 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!isForm) ...[
+                        Center(
+                            child: Container(
+                          width: 36,
+                          height: 4,
                           decoration: BoxDecoration(
-                              color: sheetContext.shuyoColors.accent,
-                              shape: BoxShape.circle)),
-                      const SizedBox(width: 7),
-                      Text(LibraryBookingRecord.category(detail, _schoolNow),
-                          style: Theme.of(sheetContext)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(
-                                  color: sheetContext.shuyoColors.accent)),
-                    ]),
-                    const SizedBox(height: 18),
-                    Divider(color: sheetContext.shuyoColors.border),
-                    const SizedBox(height: 12),
-                    _bookingDetailField(
-                        sheetContext, '场馆', _BookingCampus.venueLabel(venue)),
-                    _bookingDetailField(sheetContext, '分区', areaName),
-                    _bookingDetailField(
-                        sheetContext,
-                        '开始时间',
-                        LibraryBookingRecord.displayTime(
-                            detail['beginTime'], _schoolNow)),
-                    _bookingDetailField(
-                        sheetContext,
-                        '结束时间',
-                        LibraryBookingRecord.displayTime(
-                            detail['endTime'], _schoolNow)),
-                    if (ThereBookingClient.string(detail['createdAt'])
-                        case final String createdAt)
+                              color: sheetContext.shuyoColors.borderStrong,
+                              borderRadius: BorderRadius.circular(4)),
+                        )),
+                        const SizedBox(height: 20),
+                      ],
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                                ThereBookingClient.string(detail['roomName']) ??
+                                    '预约详情',
+                                style: Theme.of(sheetContext)
+                                    .textTheme
+                                    .titleLarge),
+                          ),
+                          if (isForm) ...[
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: '关闭',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 32, minHeight: 32),
+                              icon: Icon(Icons.close,
+                                  size: 20,
+                                  color:
+                                      sheetContext.shuyoColors.textSecondary),
+                              onPressed: () => Navigator.of(sheetContext).pop(),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                                color: sheetContext.shuyoColors.accent,
+                                shape: BoxShape.circle)),
+                        const SizedBox(width: 7),
+                        Text(LibraryBookingRecord.category(detail, _schoolNow),
+                            style: Theme.of(sheetContext)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                    color: sheetContext.shuyoColors.accent)),
+                      ]),
+                      const SizedBox(height: 18),
+                      Divider(color: sheetContext.shuyoColors.border),
+                      const SizedBox(height: 12),
+                      _bookingDetailField(
+                          sheetContext, '场馆', _BookingCampus.venueLabel(venue)),
+                      _bookingDetailField(sheetContext, '分区', areaName),
                       _bookingDetailField(
                           sheetContext,
-                          '预约时间',
-                          createdAt.length >= 16
-                              ? createdAt.substring(0, 16)
-                              : createdAt),
-                    if (canCancel || canSign) ...[
-                      const SizedBox(height: 6),
-                      Row(children: [
-                        if (canCancel)
-                          Expanded(
+                          '开始时间',
+                          LibraryBookingRecord.displayTime(
+                              detail['beginTime'], _schoolNow)),
+                      _bookingDetailField(
+                          sheetContext,
+                          '结束时间',
+                          LibraryBookingRecord.displayTime(
+                              detail['endTime'], _schoolNow)),
+                      if (ThereBookingClient.string(detail['createdAt'])
+                          case final String createdAt)
+                        _bookingDetailField(
+                            sheetContext,
+                            '预约时间',
+                            createdAt.length >= 16
+                                ? createdAt.substring(0, 16)
+                                : createdAt),
+                      if (canCancel || canSign) ...[
+                        const SizedBox(height: 6),
+                        Row(children: [
+                          if (canCancel)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(sheetContext);
+                                  unawaited(_cancelBooking(id, venue: venue));
+                                },
+                                icon: const Icon(Icons.event_busy_outlined),
+                                label: const Text('取消预约'),
+                              ),
+                            ),
+                          if (canCancel && canSign) const SizedBox(width: 12),
+                          if (canSign)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(sheetContext);
+                                  unawaited(_signBooking(id, venue: venue));
+                                },
+                                icon: const Icon(Icons.how_to_reg_outlined),
+                                label: const Text('签到'),
+                              ),
+                            ),
+                        ]),
+                      ],
+                      if (ThereBookingClient.strings(detail['abilities'])
+                          .contains('close')) ...[
+                        const SizedBox(height: 6),
+                        SizedBox(
+                            width: double.infinity,
                             child: OutlinedButton.icon(
                               onPressed: () {
                                 Navigator.pop(sheetContext);
-                                unawaited(_cancelBooking(id, venue: venue));
+                                unawaited(_finishBooking(id, venue: venue));
                               },
-                              icon: const Icon(Icons.event_busy_outlined),
-                              label: const Text('取消预约'),
-                            ),
-                          ),
-                        if (canCancel && canSign) const SizedBox(width: 12),
-                        if (canSign)
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.pop(sheetContext);
-                                unawaited(_signBooking(id, venue: venue));
-                              },
-                              icon: const Icon(Icons.how_to_reg_outlined),
-                              label: const Text('签到'),
-                            ),
-                          ),
-                      ]),
+                              icon: const Icon(Icons.chair_alt_outlined),
+                              label: const Text('退座'),
+                            )),
+                      ],
                     ],
-                    if (ThereBookingClient.strings(detail['abilities'])
-                        .contains('close')) ...[
-                      const SizedBox(height: 6),
-                      SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(sheetContext);
-                              unawaited(_finishBooking(id, venue: venue));
-                            },
-                            icon: const Icon(Icons.chair_alt_outlined),
-                            label: const Text('退座'),
-                          )),
-                    ],
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       );
     } on Object catch (error) {
       if (mounted) _showMessage(_friendlyError(error));
@@ -3574,7 +4097,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('确认'),
+                child: const Text('确定'),
               ),
             ],
           ),
@@ -3589,7 +4112,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final client = _clientForVenue(venue);
     try {
       await _read(() => _selectBookingVenue(venue, refresh: true),
-          venue: venue, client: client);
+          venue: venue, client: client, allowTransportFallback: false);
       await client.cancel(id);
       cancelled = true;
     } on ThereBookingException catch (error) {
@@ -3617,7 +4140,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       await _refreshAfterBookingWrite(venue);
     } on Object {
       if (mounted) {
-        _showMessage(cancelled ? '已取消预约，列表暂时无法刷新' : '取消结果暂未确认，请稍后刷新我的预约');
+        _showMessage(cancelled ? '已取消预约，列表暂时无法刷新' : '取消结果暂未确认，请稍后刷新「我的预约」');
       }
     }
   }
@@ -3627,8 +4150,8 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('确认退座'),
-            content: const Text('退座后本次预约将立即结束，座位会释放，且无法恢复。'),
+            title: const Text('提前退座'),
+            content: const Text('退座后本次预约将立即结束，座位会释放，且无法恢复'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -3636,7 +4159,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('确认'),
+                child: const Text('确定'),
               ),
             ],
           ),
@@ -3650,7 +4173,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final client = _liveClientForVenue(venue);
     try {
       await _read(() => _selectBookingVenue(venue, refresh: true),
-          venue: venue, client: client);
+          venue: venue, client: client, allowTransportFallback: false);
       await client.finish(id);
       finished = true;
     } on ThereBookingException catch (error) {
@@ -3668,13 +4191,13 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       if (mounted) setState(() => _busy = false);
     }
     if (!finished || !mounted) return;
-    _showMessage('已提交退座，正在读取最终状态');
+    _showMessage('退座已提交，正在更新状态…');
     _awaitingWriteStatus[id] = true;
     _removeBookingFromRecent(id);
     try {
       await _refreshAfterBookingWrite(venue);
     } on Object {
-      if (mounted) _showMessage('操作已提交，列表暂时无法刷新');
+      if (mounted) _showMessage('退座已提交，列表暂时无法刷新');
     }
   }
 
@@ -3688,7 +4211,7 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
     final client = _liveClientForVenue(venue) as ChaoxingBookingAdapter;
     try {
       await _read(() => _selectBookingVenue(venue, refresh: true),
-          venue: venue, client: client);
+          venue: venue, client: client, allowTransportFallback: false);
       await client.sign(id);
       signed = true;
     } on ThereBookingException catch (error) {
@@ -3707,12 +4230,12 @@ class _LibraryBookingPageState extends State<LibraryBookingPage> {
       if (mounted) setState(() => _busy = false);
     }
     if ((!signed && !uncertain) || !mounted) return;
-    if (signed) _showMessage('签到已提交，正在读取最新状态');
+    if (signed) _showMessage('签到已提交，正在更新状态…');
     try {
       await _refreshAfterBookingWrite(venue);
     } on Object {
       if (mounted) {
-        _showMessage(signed ? '签到已提交，列表暂时无法刷新' : '签到结果暂未确认，请稍后刷新我的预约');
+        _showMessage(signed ? '签到已提交，列表暂时无法刷新' : '签到结果暂未确认，请稍后刷新「我的预约」');
       }
     }
   }

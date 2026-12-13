@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/campus_system.dart';
 import '../../data/services/student_identity_service.dart';
+import '../../shared/layout/adaptive_layout.dart';
 import '../../shared/navigation/shuyo_route.dart';
 import '../auth/native_login_page.dart';
 
@@ -10,23 +11,35 @@ class PrivacyDataPage extends StatelessWidget {
     required this.identityService,
     required this.campusSystem,
     this.isDemo = false,
+    this.embedded = false,
   }) : assert(isDemo || identityService != null);
 
   final StudentIdentityService? identityService;
   final CampusSystem campusSystem;
   final bool isDemo;
+  final bool embedded;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('隐私与数据')),
-        body: ListView(
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: !embedded,
+        centerTitle: embedded ? false : null,
+        scrolledUnderElevation: embedded ? 0 : null,
+        title: const Text('隐私与数据'),
+      ),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView(
+          padding: EdgeInsets.only(bottom: 16 + bottomInset),
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
               child: Text(
                 isDemo
                     ? '当前为演示模式，所有演示数据仅保存在本地设备，不会在 ShuYo 服务器存储个人数据。登录真实校园账户后，可在此管理并删除服务器保存的数据。'
-                    : 'ShuYo 向学校核实当前登录账号的学号。撤销设备认证后，服务器会保留你使用反馈、课表分享等功能产生的数据。',
+                    : 'ShuYo 会向学校核实当前登录账户的学号。撤销设备认证后，服务器会保留你使用课评、课表分享和问题反馈等功能产生的数据。',
               ),
             ),
             ListTile(
@@ -48,7 +61,9 @@ class PrivacyDataPage extends StatelessWidget {
             ),
           ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _DeleteShuYoDataPage extends StatefulWidget {
@@ -86,7 +101,7 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('确认'),
+            title: const Text('删除 ShuYo 数据'),
             content: Text(
               '将删除学校核实的学号 ${grant.maskedStudentId} 对应的 ShuYo 数据。此操作不能撤销。',
             ),
@@ -117,20 +132,27 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
     } on StudentIdentityException catch (error) {
       if (mounted) setState(() => _message = error.message);
     } on Object {
-      if (mounted) setState(() => _message = '删除失败，请稍后再试。');
+      if (mounted) setState(() => _message = '删除失败，请稍后重试');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('删除 ShuYo 数据')),
-        body: ListView(
-          padding: const EdgeInsets.all(20),
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return Scaffold(
+      appBar: AppBar(
+        scrolledUnderElevation: usesExpandedLayout(context) ? 0 : null,
+        title: const Text('删除 ShuYo 数据'),
+      ),
+      body: ShuYoReadablePane(
+        maxWidth: ShuYoLayout.contentMaxWidth,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
           children: [
             if (_deleted) ...[
-              const Text('ShuYo 数据已删除。'),
+              const Text('ShuYo 数据已删除'),
               const SizedBox(height: 20),
               FilledButton(
                 onPressed: () => Navigator.of(context).pop(),
@@ -151,7 +173,7 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
                         dimension: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : Text(widget.isDemo ? '演示模式无云端数据' : '验证身份并继续'),
+                    : Text(widget.isDemo ? '演示模式无服务器数据' : '验证身份并继续'),
               ),
               if (_message != null) ...[
                 const SizedBox(height: 16),
@@ -160,5 +182,7 @@ class _DeleteShuYoDataPageState extends State<_DeleteShuYoDataPage> {
             ],
           ],
         ),
-      );
+      ),
+    );
+  }
 }

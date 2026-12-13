@@ -117,7 +117,7 @@ class AcademicProgressParser {
       );
     }
     if (nodes.isEmpty) {
-      throw const FormatException('教务系统未返回可识别的学业结构');
+      throw const FormatException('学业信息数据异常，请稍后重试');
     }
     return AcademicProgressIndex(
       studentId: formValues['xh_id'] ?? '',
@@ -134,7 +134,7 @@ class AcademicProgressParser {
   static List<AcademicProgressCourse> parseCourses(String source) {
     final decoded = jsonDecode(source);
     if (decoded is! List) {
-      throw const FormatException('教务系统返回了无法识别的学业课程数据');
+      throw const FormatException('学业课程数据异常，请稍后重试');
     }
     return decoded.whereType<JsonMap>().map((row) {
       return AcademicProgressCourse(
@@ -159,7 +159,7 @@ class AcademicProgressParser {
   static List<AcademicCertificate> parseCertificates(String source) {
     final decoded = jsonDecode(source);
     if (decoded is! List) {
-      throw const FormatException('教务系统返回了无法识别的资格证书数据');
+      throw const FormatException('资格证书数据异常，请稍后重试');
     }
     return decoded.whereType<JsonMap>().map((row) {
       return AcademicCertificate(

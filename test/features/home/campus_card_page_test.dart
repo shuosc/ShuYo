@@ -242,7 +242,7 @@ void main() {
     service.chartRequests.single.complete(const []);
     await tester.pumpAndSettle();
     expect(find.text(_firstBill.name), findsNothing);
-    expect(find.text('近一年暂无记录，可前往历史记录选择其他日期。'), findsOneWidget);
+    expect(find.text('近一年暂无记录，可前往历史记录选择其他日期'), findsOneWidget);
     expect(cache.snapshot!.recent!.bills, isEmpty);
     expect(cache.snapshot!.recent!.balances, isEmpty);
     expect(cache.snapshot!.chart!.bills, isEmpty);
@@ -1201,7 +1201,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(launchCalls, 1);
-      expect(find.text('无法打开企业微信，请安装企业微信后在工作台打开“校园卡”'), findsOneWidget);
+      expect(find.text('无法打开企业微信，请安装企业微信后在工作台打开「校园卡」'), findsOneWidget);
       expect(tester.widget<FilledButton>(recharge).onPressed, isNotNull);
       expect(service.cardRequestCount, 1);
       expect(service.requests, hasLength(1));

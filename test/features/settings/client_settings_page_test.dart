@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shuyo/core/campus_service_route.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shuyo/core/app_tab.dart';
 import 'package:shuyo/data/models/announcement_source.dart';
+import 'package:shuyo/data/models/home_layout.dart';
 import 'package:shuyo/data/repositories/academic_schedule_repository.dart';
 import 'package:shuyo/data/repositories/client_backend_repository.dart';
 import 'package:shuyo/data/services/academic_schedule_notification_service.dart';
@@ -16,6 +18,7 @@ import 'package:shuyo/data/services/academic_auth_service.dart';
 import 'package:shuyo/data/services/client_settings_service.dart';
 import 'package:shuyo/data/services/student_identity_service.dart';
 import 'package:shuyo/features/auth/native_login_page.dart';
+import 'package:shuyo/features/home/home_layout_page.dart';
 import 'package:shuyo/features/settings/client_settings_page.dart';
 import 'package:shuyo/features/settings/contributors_page.dart';
 import 'package:shuyo/features/settings/privacy_data_page.dart';
@@ -554,7 +557,7 @@ void main() {
     expect(find.text('检查更新'), findsNothing);
     expect(find.text('通知设置'), findsNothing);
     expect(find.text('课表提醒'), findsNothing);
-    expect(find.text('关于ShuYo'), findsOneWidget);
+    expect(find.text('关于 ShuYo'), findsOneWidget);
   });
 
   testWidgets('default announcement setting saves one college source',
@@ -591,8 +594,8 @@ void main() {
     await _pumpSettings(tester, webVpnController: controller);
 
     expect(tester.getTopLeft(find.text('主题切换')).dy,
-        lessThan(tester.getTopLeft(find.text('WebVPN连接')).dy));
-    await tester.tap(find.text('WebVPN连接'));
+        lessThan(tester.getTopLeft(find.text('WebVPN 连接')).dy));
+    await tester.tap(find.text('WebVPN 连接'));
     await tester.pumpAndSettle();
     expect(find.text('WebVPN'), findsOneWidget);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
@@ -621,7 +624,7 @@ void main() {
     expect(tester.getTopLeft(find.text('主题切换')).dy,
         lessThan(tester.getTopLeft(find.text('启动显示')).dy));
     expect(tester.getTopLeft(find.text('启动显示')).dy,
-        lessThan(tester.getTopLeft(find.text('WebVPN连接')).dy));
+        lessThan(tester.getTopLeft(find.text('WebVPN 连接')).dy));
     await tester.tap(find.text('启动显示'));
     await tester.pumpAndSettle();
     expect(find.text('首页'), findsOneWidget);
@@ -647,7 +650,7 @@ void main() {
     final pending = Completer<bool>();
     controller.setWebVpnChangeHandler((_) => pending.future);
     await _pumpSettings(tester, webVpnController: controller);
-    await tester.tap(find.text('WebVPN连接'));
+    await tester.tap(find.text('WebVPN 连接'));
     await tester.pumpAndSettle();
     final labelWidth = tester.getSize(find.text('WebVPN')).width;
 
@@ -679,7 +682,7 @@ void main() {
       (tester) async {
     await _pumpSettings(tester);
 
-    await tester.tap(find.text('关于ShuYo'));
+    await tester.tap(find.text('关于 ShuYo'));
     await tester.pumpAndSettle();
 
     expect(
@@ -746,7 +749,7 @@ void main() {
   testWidgets('third-party licenses open with the shared child-page route',
       (tester) async {
     await _pumpSettings(tester);
-    await tester.tap(find.text('关于ShuYo'));
+    await tester.tap(find.text('关于 ShuYo'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('第三方开源许可'), 200);
     await tester.tap(find.text('第三方开源许可'));
@@ -763,12 +766,12 @@ void main() {
     );
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('关于ShuYo'), findsOneWidget);
+    expect(find.text('关于 ShuYo'), findsOneWidget);
   });
 
   testWidgets('about page opens the contributors page', (tester) async {
     await _pumpSettings(tester);
-    await tester.tap(find.text('关于ShuYo'));
+    await tester.tap(find.text('关于 ShuYo'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('贡献者'), 200);
     await tester.tap(find.text('贡献者'));
@@ -781,7 +784,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       await _pumpSettings(tester);
-      await tester.tap(find.text('关于ShuYo'));
+      await tester.tap(find.text('关于 ShuYo'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('权限说明'), 250);
       await tester.tap(find.text('权限说明'));
@@ -803,14 +806,14 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
       await _pumpSettings(tester);
-      await tester.tap(find.text('关于ShuYo'));
+      await tester.tap(find.text('关于 ShuYo'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('权限说明'), 250);
       await tester.tap(find.text('权限说明'));
       await tester.pumpAndSettle();
 
       expect(find.text('闹钟'), findsOneWidget);
-      expect(find.textContaining('AlarmKit'), findsOneWidget);
+      expect(find.text('用于为早课设置系统闹钟。'), findsOneWidget);
       expect(find.text('精确闹钟'), findsNothing);
       await _expectLocationPermissionLast(tester);
       expect(find.text('开机后恢复提醒'), findsNothing);
@@ -821,7 +824,7 @@ void main() {
 
   testWidgets('demo about page hides online support actions', (tester) async {
     await _pumpSettings(tester, isDemo: true);
-    await tester.tap(find.text('关于ShuYo'));
+    await tester.tap(find.text('关于 ShuYo'));
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -1200));
     await tester.pumpAndSettle();
@@ -859,7 +862,13 @@ void main() {
     expect(find.text('退出登录'), findsOneWidget);
     await tester.tap(find.text('退出登录'));
     await tester.pumpAndSettle();
-    expect(find.text('确认退出'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('退出登录'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('退出后将需要重新登录，仍可查看已保存的课表和学业信息'), findsOneWidget);
     expect(find.text('选择要退出的会话'), findsNothing);
     expect(logoutCalls, 0);
@@ -873,9 +882,203 @@ void main() {
     await tester.tap(find.text('退出'));
     await tester.pumpAndSettle();
     expect(logoutCalls, 1);
-    expect(find.text('已退出上大校园账户'), findsOneWidget);
+    expect(find.text('已退出校园账户'), findsOneWidget);
     expect(tester.widget<ListTile>(find.widgetWithText(ListTile, '退出登录')).onTap,
         isNull);
+  });
+
+  testWidgets(
+      'iPad split settings renders single top bar, direct home layout jump, no sidebar chevrons, and flash-free switching',
+      (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPadding();
+    });
+
+    final identity = StudentIdentityService();
+    addTearDown(identity.dispose);
+    var externalHomeLayoutOpens = 0;
+
+    for (final themeId in [ShuYoThemes.defaultId, ShuYoThemes.systemDarkId]) {
+      externalHomeLayoutOpens = 0;
+      await _pumpSettings(
+        tester,
+        themeId: themeId,
+        hasAcademicAccount: true,
+        onAcademicLogout: () async => true,
+        studentIdentityService: identity,
+        onOpenHomeLayout: () => externalHomeLayoutOpens++,
+        homeLayout: HomeLayout.defaults(),
+      );
+
+      // Single unified top bar (no outer Scaffold AppBar stacked above detail AppBar).
+      final outerScaffold =
+          tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(outerScaffold.appBar, isNull);
+      expect(find.byType(AppBar), findsOneWidget);
+      final leftHeaderCenterY = tester.getCenter(find.text('设置')).dy;
+      final rightAppBarRect = tester.getRect(find.byType(AppBar));
+      expect(rightAppBarRect.top, 0);
+      expect(leftHeaderCenterY, closeTo(24 + kToolbarHeight / 2, 1.0));
+
+      // Vertical divider runs edge-to-edge from top to bottom under Home Indicator.
+      final dividerRect = tester.getRect(find.byType(VerticalDivider));
+      expect(dividerRect.top, 0);
+      expect(dividerRect.bottom, 834);
+
+      // Left sidebar has zero trailing '>' chevrons (including 首页布局 and 退出登录).
+      final masterList = find.byType(ListView).first;
+      expect(
+        find.descendant(
+          of: masterList,
+          matching: find.byIcon(Icons.chevron_right),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('settings-split-item-homeLayout')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('settings-split-item-logout')),
+        findsOneWidget,
+      );
+
+      // Left rail InkWells use NoSplash and crisp non-animated DecoratedBox (no grey lerp flash).
+      final sidebarInkWell = tester.widget<InkWell>(
+        find.byKey(const ValueKey('settings-split-item-homeLayout')),
+      );
+      expect(sidebarInkWell.splashFactory, NoSplash.splashFactory);
+      expect(sidebarInkWell.splashColor, Colors.transparent);
+      expect(
+        find.descendant(
+            of: masterList, matching: find.byType(AnimatedContainer)),
+        findsNothing,
+      );
+
+      // Verify unselected row background uses accentSoft with alpha 0 (never transparent black).
+      final colors = ShuYoThemes.byId(themeId).colors;
+      final homeLayoutBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-split-item-homeLayout')),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      expect(
+        (homeLayoutBox.decoration as BoxDecoration).color,
+        colors.accentSoft.withValues(alpha: 0),
+      );
+
+      // Persistent detail Navigator stays mounted across all section switches.
+      final detailNavigator = tester.state<NavigatorState>(
+        find.byType(Navigator).last,
+      );
+
+      // Tapping 首页布局 in split view directly invokes onOpenHomeLayout (no intermediate page)
+      // and keeps the active right detail pane intact.
+      await tester
+          .tap(find.byKey(const ValueKey('settings-split-item-homeLayout')));
+      await tester.pump();
+      expect(externalHomeLayoutOpens, 1);
+      expect(find.text('前往首页编辑布局'), findsNothing);
+      expect(find.text('跟随系统'), findsOneWidget);
+      expect(
+        tester.state<NavigatorState>(find.byType(Navigator).last),
+        same(detailNavigator),
+      );
+
+      // Switching to another section snaps selection cleanly in 1 frame with zero dual-grey flash.
+      await tester.tap(
+          find.byKey(const ValueKey('settings-split-item-startupDisplay')));
+      await tester.pump();
+      final selectedStartupBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-split-item-startupDisplay')),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      final unselectedThemeBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-split-item-theme')),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      expect(
+        (selectedStartupBox.decoration as BoxDecoration).color,
+        colors.accentSoft,
+      );
+      expect(
+        (unselectedThemeBox.decoration as BoxDecoration).color,
+        colors.accentSoft.withValues(alpha: 0),
+      );
+
+      // Switch across all remaining sections instantaneously without tearing down Navigator.
+      for (final sectionKey in [
+        'defaultAnnouncement',
+        'webVpn',
+        'privacy',
+        'about',
+        'theme',
+      ]) {
+        await tester
+            .tap(find.byKey(ValueKey('settings-split-item-$sectionKey')));
+        await tester.pump();
+        expect(find.byType(AppBar), findsOneWidget);
+        expect(
+          tester.widget<AppBar>(find.byType(AppBar)).automaticallyImplyLeading,
+          isFalse,
+        );
+        expect(
+          tester.state<NavigatorState>(find.byType(Navigator).last),
+          same(detailNavigator),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets(
+      'standalone settings without onOpenHomeLayout falls back to HomeLayoutPage',
+      (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    HomeLayout? savedHomeLayout;
+    await _pumpSettings(
+      tester,
+      homeLayout: HomeLayout.defaults(),
+      onHomeLayoutChanged: (layout) async => savedHomeLayout = layout,
+    );
+
+    await tester
+        .tap(find.byKey(const ValueKey('settings-split-item-homeLayout')));
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeLayoutPage), findsOneWidget);
+    await tester.tap(find.text('恢复默认'));
+    await tester.pumpAndSettle();
+    expect(savedHomeLayout, isNotNull);
+  });
+
+  testWidgets('compact settings home layout row invokes onOpenHomeLayout',
+      (tester) async {
+    var openCount = 0;
+    await _pumpSettings(
+      tester,
+      onOpenHomeLayout: () => openCount++,
+    );
+
+    await tester.tap(find.text('首页布局'));
+    await tester.pumpAndSettle();
+    expect(openCount, 1);
+    expect(find.text('前往首页编辑布局'), findsNothing);
   });
 }
 
@@ -890,10 +1093,14 @@ Future<void> _expectLocationPermissionLast(WidgetTester tester) async {
 
 Future<void> _pumpSettings(
   WidgetTester tester, {
+  String themeId = 'default',
   bool isDemo = false,
   bool hasAcademicAccount = false,
   bool hasWebVpnSession = false,
   Future<bool> Function()? onAcademicLogout,
+  VoidCallback? onOpenHomeLayout,
+  HomeLayout? homeLayout,
+  Future<void> Function(HomeLayout)? onHomeLayoutChanged,
   StartupOnboardingController? webVpnController,
   AppTab selectedStartupTab = AppTab.home,
   Future<void> Function(AppTab)? onStartupTabChanged,
@@ -904,10 +1111,16 @@ Future<void> _pumpSettings(
 }) async {
   final controller = webVpnController ?? StartupOnboardingController();
   if (webVpnController == null) addTearDown(controller.dispose);
+  final theme =
+      themeId == 'default' ? null : ShuYoThemes.byId(themeId).themeData();
   await tester.pumpWidget(
     MaterialApp(
+      theme: theme,
       home: ClientSettingsPage(
         settingsService: ClientSettingsService(),
+        onOpenHomeLayout: onOpenHomeLayout,
+        homeLayout: homeLayout,
+        onHomeLayoutChanged: onHomeLayoutChanged,
         scheduleNotificationService: AcademicScheduleNotificationService(
           repository: AcademicScheduleRepository(
             apiClient: AcademicScheduleApiClient(
@@ -917,7 +1130,7 @@ Future<void> _pumpSettings(
           ),
         ),
         backendRepository: ClientBackendRepository(),
-        selectedThemeId: 'default',
+        selectedThemeId: themeId,
         followSystemTheme: false,
         onThemeChanged: onThemeChanged ?? (_) async {},
         onFollowSystemThemeChanged: (_) async {},
@@ -945,10 +1158,28 @@ class _FakeAcademicAuthService implements AcademicAuthService {
   Future<Set<String>> clearCookies() async => {};
 
   @override
+  Future<Set<String>> clearCookiesForTransport(CampusTransport transport) async =>
+      {};
+
+  @override
   Future<void> markLoggedIn() async {}
 
   @override
   Future<String?> cookieHeader({Uri? targetUri}) async => null;
+
+  @override
+  Future<({String? cookieHeader, bool missingWebVpnToken})>
+      resolveCookieHeaderForTransport({
+    Uri? targetUri,
+    required CampusTransport transport,
+  }) async =>
+          (cookieHeader: null, missingWebVpnToken: false);
+
+  @override
+  Future<WebVpnSessionStatus> validateAcademicSession({
+    CampusTransport transport = CampusTransport.direct,
+  }) async =>
+      WebVpnSessionStatus.loginRequired;
 
   @override
   Future<String?> cookieHeaderForIdentityVerification(
