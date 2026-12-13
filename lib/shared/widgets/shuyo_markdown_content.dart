@@ -124,6 +124,10 @@ class ShuyoMarkdownContent extends StatelessWidget {
         data: data,
         selectable: selectable,
         styleSheet: styleSheet,
+        contextMenuBuilder: (_, editableTextState) =>
+            AdaptiveTextSelectionToolbar.editableText(
+          editableTextState: editableTextState,
+        ),
         imageBuilder: (uri, title, alt) {
           final safe = _safeImage(uri);
           if (safe == null) return const Text('图片地址不可用');

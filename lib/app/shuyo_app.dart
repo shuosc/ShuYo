@@ -29,6 +29,7 @@ import '../features/onboarding/startup_onboarding.dart';
 import '../shared/theme/shuyo_theme.dart';
 import '../shared/theme/custom_background.dart';
 import '../shared/user_error_message.dart';
+import '../shared/widgets/legacy_material_bridge.dart';
 import '../shared/widgets/shuyo_launch_surface.dart';
 
 class ShuYoApp extends StatefulWidget {
@@ -180,9 +181,11 @@ class _ShuYoAppState extends State<ShuYoApp> with WidgetsBindingObserver {
       supportedLocales: const [Locale('zh', 'CN')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: theme.themeData(),
-      builder: (context, child) => CustomBackgroundFrame(
-        settings: background,
-        child: child ?? const SizedBox.shrink(),
+      builder: (context, child) => LegacyMaterialBridge(
+        child: CustomBackgroundFrame(
+          settings: background,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
       home: FutureBuilder<_StartupData>(
         future: _startupFuture,

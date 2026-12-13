@@ -1,3 +1,6 @@
+// Verifies ShuYoApp provides legacy localizations above the root Overlay.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shuyo/app/shuyo_app.dart';
@@ -14,6 +17,27 @@ void main() {
     expect(localizations.copyButtonLabel, '复制');
     expect(localizations.pasteButtonLabel, '粘贴');
     expect(localizations.selectAllButtonLabel, '全选');
+  });
+
+  testWidgets('app root overlay exposes legacy Chinese localizations',
+      (tester) async {
+    await tester.pumpWidget(const ShuYoApp());
+
+    final hostContext = tester.element(find.byType(Scaffold));
+    final overlay = Overlay.of(hostContext, rootOverlay: true);
+    const probeKey = ValueKey('shuyo-app-root-overlay-probe');
+    final entry = OverlayEntry(
+      builder: (_) => const SizedBox(key: probeKey),
+    );
+    addTearDown(() {
+      entry.remove();
+      entry.dispose();
+    });
+    overlay.insert(entry);
+    await tester.pump();
+
+    final overlayContext = tester.element(find.byKey(probeKey));
+    expect(legacy.MaterialLocalizations.of(overlayContext).copyButtonLabel, '复制');
   });
 
   testWidgets('app shows startup icon state', (tester) async {

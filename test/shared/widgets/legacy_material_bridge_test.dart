@@ -1,11 +1,30 @@
-// This import models third-party packages that have not migrated yet.
+// These imports model third-party packages that have not migrated yet.
+// ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart' as legacy_cupertino;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' as legacy;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shuyo/data/models/client_backend.dart';
+import 'package:shuyo/data/repositories/client_backend_repository.dart';
+import 'package:shuyo/features/settings/changelog_page.dart';
+import 'package:shuyo/shared/theme/shuyo_theme.dart';
 import 'package:shuyo/shared/widgets/legacy_material_bridge.dart';
+import 'package:shuyo/shared/widgets/shuyo_markdown_content.dart';
 
 const _probeKey = ValueKey('legacy-material-probe');
+const _overlayProbeKey = ValueKey('legacy-overlay-probe');
+
+class _FakeReleasesRepository extends ClientBackendRepository {
+  _FakeReleasesRepository(this._items);
+
+  final List<ClientReleaseInfo> _items;
+
+  @override
+  Future<ClientReleasesLoad> loadReleases({String? platform}) async {
+    return ClientReleasesLoad(_items);
+  }
+}
 
 void main() {
   testWidgets('keeps modern and legacy Chinese localizations available',
@@ -55,6 +74,103 @@ void main() {
       expect(legacy.MaterialLocalizations.of(context).cutButtonLabel, cutLabel);
     }
   });
+
+  testWidgets('builder-level bridge exposes legacy localizations in root overlay',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const [Locale('zh', 'CN')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) => LegacyMaterialBridge(
+        child: child ?? const SizedBox.shrink(),
+      ),
+      home: const SizedBox(key: _probeKey),
+    ));
+    await tester.pumpAndSettle();
+
+    final hostContext = tester.element(find.byKey(_probeKey));
+    final overlay = Overlay.of(hostContext, rootOverlay: true);
+    final entry = OverlayEntry(
+      builder: (_) => const SizedBox(key: _overlayProbeKey),
+    );
+    addTearDown(() {
+      entry.remove();
+      entry.dispose();
+    });
+    overlay.insert(entry);
+    await tester.pump();
+
+    final overlayContext = tester.element(find.byKey(_overlayProbeKey));
+    expect(legacy.MaterialLocalizations.of(overlayContext).copyButtonLabel, '复制');
+    expect(
+      legacy_cupertino.CupertinoLocalizations.of(overlayContext).copyButtonLabel,
+      '复制',
+    );
+  });
+
+  testWidgets(
+    'ChangelogPage markdown selection toolbar opens cleanly on Android and iOS',
+    (tester) async {
+      final release = ClientReleaseInfo(
+        id: 'rel_27',
+        version: '1.0.1',
+        build: 27,
+        title: 'ShuYo 1.0.1',
+        changelog: '- 修复更新日志选择复制异常',
+        plainSummary: '修复更新日志选择复制异常',
+        publishedAt: DateTime.utc(2026, 12, 13),
+        createdAt: DateTime.utc(2026, 12, 13),
+        updatedAt: DateTime.utc(2026, 12, 13),
+        android: const ClientReleaseAndroid(
+          status: 'published',
+          build: 27,
+          publishedAt: null,
+          artifacts: {},
+          fallbackUrl: '',
+        ),
+        ios: const ClientReleaseIos(
+          status: 'published',
+          version: '1.0.1',
+          build: 27,
+          publishedAt: null,
+          promptMode: 'auto_direct',
+          noDownloadLink: false,
+          appStoreUrl: '',
+        ),
+      );
+
+      await tester.pumpWidget(MaterialApp(
+        theme: ShuYoThemes.byId('blue_light').themeData(),
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: ChangelogPage(
+          repository: _FakeReleasesRepository([release]),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final selectable = find.descendant(
+        of: find.byType(ShuyoMarkdownContent),
+        matching: find.byType(legacy.SelectableText),
+      );
+      expect(selectable, findsOneWidget);
+
+      await tester.tap(selectable);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.longPress(selectable);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('复制'), findsOneWidget);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+    },
+    variant: TargetPlatformVariant(
+      {TargetPlatform.android, TargetPlatform.iOS},
+    ),
+  );
 }
 
 Future<void> _pumpBridge(
