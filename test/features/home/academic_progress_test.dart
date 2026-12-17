@@ -890,4 +890,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('大学英语'), findsNothing);
   });
+
+  testWidgets('expanding a branch grows its trunk before revealing children',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: AcademicProgressPage(
+        repository: DemoAcademicProgressRepository(),
+        onLoginRequired: () async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('大学英语'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('progress-node-demo-basic')));
+    await tester.pump();
+    // The stem grows out of the dot first; the children are not built until
+    // the stem has reached the bottom of the header.
+    await tester.pump(const Duration(milliseconds: 8));
+    expect(find.text('大学英语'), findsNothing);
+    // Afterwards the trunk below the header and the children unfold together.
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.text('大学英语'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('大学英语'), findsOneWidget);
+  });
 }

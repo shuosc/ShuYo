@@ -552,118 +552,133 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
               : FontWeight.w400,
       color: depth >= 2 ? colors.textSecondary : colors.textPrimary,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GestureDetector(
-          key: ValueKey('progress-node-${node.id}'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() {
-            if (expanded) {
-              _expandedNodes.remove(node.id);
-            } else {
-              _expandedNodes.add(node.id);
-            }
-          }),
-          child: CustomPaint(
-            painter: _TreeConnectorPainter(
-              color: colors.borderStrong,
-              horizontalEnd: depth > 0 ? dotX : null,
-              verticalX: expanded ? dotX : null,
-              verticalFromCenter: true,
-              incomingRailX: depth > 0 ? 0 : null,
-              incomingRailStopsAtJunction: isLastSibling,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 11),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: dotX + 10,
-                    height: 20,
-                    child: Stack(
-                      children: [
-                        Positioned(
-                          left: dotX - dotSize / 2,
-                          top: 10 - dotSize / 2,
-                          child: AnimatedContainer(
-                            key: ValueKey('progress-node-dot-${node.id}'),
-                            duration: const Duration(milliseconds: 220),
-                            width: dotSize,
-                            height: dotSize,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: completed
-                                  ? colors.success
-                                  : expanded
-                                      ? colors.accent
-                                      : colors.surface,
-                              border: Border.all(
-                                color: completed
-                                    ? colors.success
-                                    : expanded
-                                        ? colors.accent
-                                        : colors.borderStrong,
-                                width: 1.5,
+    // The whole node shares one controller so that the connector can never
+    // detach from the expanding children: the vertical stem grows out of the
+    // dot first, then the single trunk below it reveals together with the
+    // branch content (all the way down to the last child's junction).
+    return _AnimatedProgressBranch(
+      key: ValueKey('progress-branch-${node.id}'),
+      expanded: expanded,
+      builder: (context, reveal) {
+        final stemReveal = _progressStemReveal(reveal);
+        final childrenReveal = _progressChildrenReveal(reveal);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            GestureDetector(
+              key: ValueKey('progress-node-${node.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() {
+                if (expanded) {
+                  _expandedNodes.remove(node.id);
+                } else {
+                  _expandedNodes.add(node.id);
+                }
+              }),
+              child: CustomPaint(
+                painter: _TreeConnectorPainter(
+                  color: colors.borderStrong,
+                  horizontalEnd: depth > 0 ? dotX : null,
+                  verticalX: dotX,
+                  verticalFromCenter: true,
+                  verticalReveal: stemReveal,
+                  incomingRailX: depth > 0 ? 0 : null,
+                  incomingRailStopsAtJunction: isLastSibling,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: dotX + 10,
+                        height: 20,
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              left: dotX - dotSize / 2,
+                              top: 10 - dotSize / 2,
+                              child: AnimatedContainer(
+                                key: ValueKey('progress-node-dot-${node.id}'),
+                                duration: const Duration(milliseconds: 220),
+                                width: dotSize,
+                                height: dotSize,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: completed
+                                      ? colors.success
+                                      : expanded
+                                          ? colors.accent
+                                          : colors.surface,
+                                  border: Border.all(
+                                    color: completed
+                                        ? colors.success
+                                        : expanded
+                                            ? colors.accent
+                                            : colors.borderStrong,
+                                    width: 1.5,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(node.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: titleStyle),
+                            if (credits != null) ...[
+                              const SizedBox(height: 2),
+                              Text(credits,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color: colors.textTertiary,
+                                      )),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (completed)
+                        Icon(Icons.check_circle_rounded,
+                            size: 15, color: colors.success),
+                      const SizedBox(width: 4),
+                      AnimatedRotation(
+                        turns: expanded ? 0.25 : 0,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(Icons.chevron_right,
+                            size: 20, color: colors.textMuted),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(node.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: titleStyle),
-                        if (credits != null) ...[
-                          const SizedBox(height: 2),
-                          Text(credits,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                    color: colors.textTertiary,
-                                  )),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (completed)
-                    Icon(Icons.check_circle_rounded,
-                        size: 15, color: colors.success),
-                  const SizedBox(width: 4),
-                  AnimatedRotation(
-                    turns: expanded ? 0.25 : 0,
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    child: Icon(Icons.chevron_right,
-                        size: 20, color: colors.textMuted),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-        CustomPaint(
-          painter: _TreeConnectorPainter(
-            color: colors.borderStrong,
-            verticalX: depth > 0 && !isLastSibling ? 0 : null,
-          ),
-          child: _AnimatedProgressBranch(
-            key: ValueKey('progress-branch-${node.id}'),
-            expanded: expanded,
-            child: expanded
-                ? _branchChildren(progress, node, depth + 1, railOffset: dotX)
-                : null,
-          ),
-        ),
-      ],
+            if (childrenReveal > 0)
+              CustomPaint(
+                painter: _TreeConnectorPainter(
+                  color: colors.borderStrong,
+                  verticalX: depth > 0 && !isLastSibling ? 0 : null,
+                ),
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: childrenReveal,
+                    child: _branchChildren(progress, node, depth + 1,
+                        railOffset: dotX),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -1282,15 +1297,28 @@ class _ProgressDisplaySettingsSheetState
   }
 }
 
+/// First part of the reveal: the vertical stem grows out of the node's dot
+/// down to the bottom of its header. Only after that does the branch below
+/// unfold, so the stem and the children's rails always stay joined.
+const double _progressStemShare = 0.18;
+
+double _progressStemReveal(double reveal) =>
+    (reveal / _progressStemShare).clamp(0.0, 1.0).toDouble();
+
+double _progressChildrenReveal(double reveal) =>
+    ((reveal - _progressStemShare) / (1 - _progressStemShare))
+        .clamp(0.0, 1.0)
+        .toDouble();
+
 class _AnimatedProgressBranch extends StatefulWidget {
   const _AnimatedProgressBranch({
     super.key,
     required this.expanded,
-    required this.child,
+    required this.builder,
   });
 
   final bool expanded;
-  final Widget? child;
+  final Widget Function(BuildContext context, double reveal) builder;
 
   @override
   State<_AnimatedProgressBranch> createState() =>
@@ -1301,21 +1329,15 @@ class _AnimatedProgressBranchState extends State<_AnimatedProgressBranch>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final CurvedAnimation _progress;
-  Widget? _content;
 
   @override
   void initState() {
     super.initState();
-    _content = widget.child;
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 250),
+      duration: const Duration(milliseconds: 260),
       value: widget.expanded ? 1 : 0,
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.dismissed && mounted) {
-          setState(() => _content = null);
-        }
-      });
+    );
     _progress = CurvedAnimation(
       parent: _controller,
       curve: Curves.easeOutCubic,
@@ -1326,7 +1348,6 @@ class _AnimatedProgressBranchState extends State<_AnimatedProgressBranch>
   @override
   void didUpdateWidget(covariant _AnimatedProgressBranch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.child != null) _content = widget.child;
     if (widget.expanded == oldWidget.expanded) return;
     if (widget.expanded) {
       _controller.forward();
@@ -1347,23 +1368,11 @@ class _AnimatedProgressBranchState extends State<_AnimatedProgressBranch>
     return AnimatedBuilder(
       animation: _progress,
       builder: (context, _) {
-        final content = _content;
-        if (content == null || _controller.isDismissed) {
-          return const SizedBox(width: double.infinity);
-        }
-        final value = _progress.value;
-        return ClipRect(
-          child: Align(
-            alignment: Alignment.topCenter,
-            heightFactor: value,
-            child: Opacity(
-              opacity: value,
-              child: Transform.translate(
-                offset: Offset(0, 8 * (1 - value)),
-                child: content,
-              ),
-            ),
-          ),
+        final reveal =
+            _controller.isDismissed ? 0.0 : _progress.value.clamp(0.0, 1.0);
+        return widget.builder(
+          context,
+          reveal.toDouble(),
         );
       },
     );
@@ -1377,6 +1386,7 @@ class _TreeConnectorPainter extends CustomPainter {
     this.horizontalY,
     this.verticalX,
     this.verticalFromCenter = false,
+    this.verticalReveal = 1,
     this.incomingRailX,
     this.incomingRailStopsAtJunction = false,
   });
@@ -1386,6 +1396,7 @@ class _TreeConnectorPainter extends CustomPainter {
   final double? horizontalY;
   final double? verticalX;
   final bool verticalFromCenter;
+  final double verticalReveal;
   final double? incomingRailX;
   final bool incomingRailStopsAtJunction;
 
@@ -1411,12 +1422,16 @@ class _TreeConnectorPainter extends CustomPainter {
       );
     }
     final x = verticalX;
-    if (x != null) {
-      canvas.drawLine(
-        Offset(x, verticalFromCenter ? size.height / 2 : 0),
-        Offset(x, size.height),
-        pen,
-      );
+    if (x != null && verticalReveal > 0) {
+      if (verticalFromCenter) {
+        final startY = size.height / 2;
+        final endY =
+            startY + (size.height - startY) * verticalReveal.clamp(0.0, 1.0);
+        canvas.drawLine(Offset(x, startY), Offset(x, endY), pen);
+      } else {
+        final endY = size.height * verticalReveal.clamp(0.0, 1.0);
+        canvas.drawLine(Offset(x, 0), Offset(x, endY), pen);
+      }
     }
   }
 
@@ -1427,6 +1442,7 @@ class _TreeConnectorPainter extends CustomPainter {
       horizontalY != oldDelegate.horizontalY ||
       verticalX != oldDelegate.verticalX ||
       verticalFromCenter != oldDelegate.verticalFromCenter ||
+      verticalReveal != oldDelegate.verticalReveal ||
       incomingRailX != oldDelegate.incomingRailX ||
       incomingRailStopsAtJunction != oldDelegate.incomingRailStopsAtJunction;
 }
