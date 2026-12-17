@@ -562,6 +562,7 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
       builder: (context, reveal) {
         final stemReveal = _progressStemReveal(reveal);
         final childrenReveal = _progressChildrenReveal(reveal);
+        final slideOffset = _progressSlideDistance * (1 - childrenReveal);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -668,11 +669,32 @@ class _AcademicProgressPageState extends State<AcademicProgressPage> {
                   verticalX: depth > 0 && !isLastSibling ? 0 : null,
                 ),
                 child: ClipRect(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    heightFactor: childrenReveal,
-                    child: _branchChildren(progress, node, depth + 1,
-                        railOffset: dotX),
+                  child: Stack(
+                    children: [
+                      Align(
+                        alignment: Alignment.topCenter,
+                        heightFactor: childrenReveal,
+                        child: Transform.translate(
+                          offset: Offset(0, slideOffset),
+                          child: _branchChildren(progress, node, depth + 1,
+                              railOffset: dotX),
+                        ),
+                      ),
+                      // Children slide up while they unfold. Bridge the gap
+                      // between the header stem and the shifted branch so
+                      // the connector stays joined on every frame; the
+                      // surrounding ClipRect trims the bridge as it closes.
+                      if (slideOffset > 0)
+                        Positioned(
+                          left: dotX - 0.65,
+                          top: 0,
+                          width: 1.3,
+                          height: slideOffset,
+                          child: IgnorePointer(
+                            child: ColoredBox(color: colors.borderStrong),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -1301,6 +1323,9 @@ class _ProgressDisplaySettingsSheetState
 /// down to the bottom of its header. Only after that does the branch below
 /// unfold, so the stem and the children's rails always stay joined.
 const double _progressStemShare = 0.18;
+
+/// Vertical distance the children travel upwards while a branch unfolds.
+const double _progressSlideDistance = 8;
 
 double _progressStemReveal(double reveal) =>
     (reveal / _progressStemShare).clamp(0.0, 1.0).toDouble();
