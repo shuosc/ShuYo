@@ -18,6 +18,9 @@ Android 版本可以打开 [release 页面](https://github.com/shuosc/ShuYo/rele
 ### iOS/iPadOS
 从 [App Store](https://apps.apple.com/cn/app/shuyo/id6818388248) 下载。
 
+### HarmonyOS
+HarmonyOS 版本可查看由社区开发者独立维护的原生移植项目 [ShuYoHarmony](https://github.com/rskzayton/ShuYoHarmony)（基于 ArkTS 与 ArkUI V2，沿用 GPL-3.0 协议）。暂未上架应用市场，当前在 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases) 提供未签名 `.hap` 安装包，具体系统要求、安装方式及问题反馈请前往该项目仓库。
+
 如果您遇到了本应用中不符合预期的行为，欢迎先查看已有的 [Issues](https://github.com/shuosc/ShuYo/issues)，也可以[新建 Issue](https://github.com/shuosc/ShuYo/issues/new/choose) 反馈问题或提出建议。修复问题或新增功能时，欢迎提交 Pull Request。
 
 ## 编译说明
